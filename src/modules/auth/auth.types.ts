@@ -16,6 +16,8 @@ export interface UpdateProfileDTO {
   fullName?: string;
   username?: string;
   profilePhoto?: string;
+  coverImage?: string;
+  bio?: string;
   interests?: string[];
 }
 

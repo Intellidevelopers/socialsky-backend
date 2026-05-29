@@ -39,19 +39,16 @@ export const resetPasswordSchema = [
 export const updateProfileSchema = [
   body('fullName').optional().notEmpty().withMessage('Full name cannot be empty'),
   body('username').optional().notEmpty().withMessage('Username cannot be empty'),
+  body('bio').optional().isLength({ max: 160 }).withMessage('Bio cannot exceed 160 characters'),
   body('profilePhoto').optional(),
+  body('coverImage').optional(),
   body('interests')
     .optional()
     .customSanitizer((value) => {
       if (typeof value === 'string') {
-        try {
-          return JSON.parse(value);
-        } catch (e) {
-          return value;
-        }
+        try { return JSON.parse(value); } catch { return value; }
       }
       return value;
     })
-    .isArray()
-    .withMessage('Interests must be an array'),
+    .isArray().withMessage('Interests must be an array'),
 ];

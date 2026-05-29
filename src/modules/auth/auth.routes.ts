@@ -28,6 +28,15 @@ router.post('/reset-password', validate(resetPasswordSchema), AuthController.res
 router.get('/me', authenticate, AuthController.getProfile);
 router.post('/logout', authenticate, AuthController.logout);
 router.post('/push-token', authenticate, validate(pushTokenSchema), AuthController.registerPushToken);
-router.patch('/profile', authenticate, upload.single('profilePhoto'), validate(updateProfileSchema), AuthController.updateProfile);
+router.patch(
+  '/profile',
+  authenticate,
+  upload.fields([
+    { name: 'profilePhoto', maxCount: 1 },
+    { name: 'coverImage', maxCount: 1 },
+  ]),
+  validate(updateProfileSchema),
+  AuthController.updateProfile
+);
 
 export default router;

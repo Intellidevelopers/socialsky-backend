@@ -93,7 +93,10 @@ export const registerPushToken = async (req: Request, res: Response, next: NextF
 export const updateProfile = async (req: Request, res: Response, next: NextFunction) => {
   try {
     const userId = (req as any).user.id;
-    const profilePhotoBuffer = req.file?.buffer;
+    const files = req.files as { [fieldname: string]: Express.Multer.File[] } | undefined;
+    
+    const profilePhotoBuffer = files?.profilePhoto?.[0]?.buffer;
+    const coverImageBuffer = files?.coverImage?.[0]?.buffer;
     
     // Handle interests if sent as a string (common in multipart/form-data)
     if (typeof req.body.interests === 'string') {
@@ -104,7 +107,10 @@ export const updateProfile = async (req: Request, res: Response, next: NextFunct
       }
     }
 
-    const result = await AuthService.updateProfile(userId, req.body, profilePhotoBuffer);
+    const result = await AuthService.updateProfile(userId, req.body, {
+      profilePhoto: profilePhotoBuffer,
+      coverImage: coverImageBuffer,
+    });
     res.status(200).json({
       status: 'success',
       data: result,

@@ -13,6 +13,8 @@ const userSchema = new Schema<IUser>(
     isEmailVerified: { type: Boolean, default: false },
     pushToken: { type: String, default: null },
     profilePhoto: { type: String, default: null },
+    coverImage: { type: String, default: null },
+    bio: { type: String, default: null },
     interests: { type: [String], default: [] },
     passwordResetToken: { type: String, default: null },
     passwordResetExpires: { type: Date, default: null },

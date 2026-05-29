@@ -163,7 +163,11 @@ export const registerPushToken = async (userId: string, pushToken: string) => {
   return { message: 'Push token registered successfully' };
 };
 
-export const updateProfile = async (userId: string, profileData: UpdateProfileDTO, profilePhotoBuffer?: Buffer) => {
+export const updateProfile = async (
+  userId: string, 
+  profileData: UpdateProfileDTO, 
+  files?: { profilePhoto?: Buffer; coverImage?: Buffer }
+) => {
   const existingUser = await AuthRepository.findUserById(userId);
   if (!existingUser) {
     throw new Error('User not found');
@@ -171,9 +175,14 @@ export const updateProfile = async (userId: string, profileData: UpdateProfileDT
 
   const wasProfileIncomplete = !existingUser.fullName || !existingUser.username;
 
-  if (profilePhotoBuffer) {
-    const photoUrl = await uploadToCloudinary(profilePhotoBuffer, 'profile_photos');
+  if (files?.profilePhoto) {
+    const photoUrl = await uploadToCloudinary(files.profilePhoto, 'profile_photos');
     profileData.profilePhoto = photoUrl;
+  }
+
+  if (files?.coverImage) {
+    const coverUrl = await uploadToCloudinary(files.coverImage, 'cover_images');
+    profileData.coverImage = coverUrl;
   }
   
   const user = await AuthRepository.updateProfile(userId, profileData);
@@ -198,10 +207,13 @@ export const updateProfile = async (userId: string, profileData: UpdateProfileDT
     user: {
       id: user._id,
       fullName: user.fullName,
+      email: user.email,
       username: user.username,
       profilePhoto: user.profilePhoto,
+      coverImage: user.coverImage,
+      bio: user.bio,
       interests: user.interests,
-    }
+    },
   };
 };
 
