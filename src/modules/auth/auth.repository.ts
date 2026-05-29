@@ -22,11 +22,11 @@ export const findUserByResetToken = async (token: string) => {
 };
 
 export const markEmailAsVerified = async (email: string) => {
-  return User.findOneAndUpdate({ email }, { isEmailVerified: true }, { new: true });
+  return User.findOneAndUpdate({ email }, { isEmailVerified: true }, { returnDocument: 'after' });
 };
 
 export const updatePushToken = async (userId: string, pushToken: string) => {
-  return User.findByIdAndUpdate(userId, { pushToken }, { new: true });
+  return User.findByIdAndUpdate(userId, { pushToken }, { returnDocument: 'after' });
 };
 
 export const updatePassword = async (userId: string, password: string) => {
@@ -39,13 +39,13 @@ export const updatePassword = async (userId: string, password: string) => {
 };
 
 export const updateProfile = async (userId: string, profileData: UpdateProfileDTO) => {
-  return User.findByIdAndUpdate(userId, profileData, { new: true });
+  return User.findByIdAndUpdate(userId, profileData, { returnDocument: 'after' });
 };
 
 export const setResetToken = async (email: string, token: string, expires: Date) => {
   return User.findOneAndUpdate(
     { email },
     { passwordResetToken: token, passwordResetExpires: expires },
-    { new: true }
+    { returnDocument: 'after' }
   );
 };
