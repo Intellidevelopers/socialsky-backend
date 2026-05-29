@@ -94,7 +94,43 @@ export const updateProfile = async (req: Request, res: Response, next: NextFunct
   try {
     const userId = (req as any).user.id;
     const profilePhotoBuffer = req.file?.buffer;
+    
+    // Handle interests if sent as a string (common in multipart/form-data)
+    if (typeof req.body.interests === 'string') {
+      try {
+        req.body.interests = JSON.parse(req.body.interests);
+      } catch (e) {
+        // If it's not a JSON string, keep it as is or handle error
+      }
+    }
+
     const result = await AuthService.updateProfile(userId, req.body, profilePhotoBuffer);
+    res.status(200).json({
+      status: 'success',
+      data: result,
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+export const getProfile = async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const userId = (req as any).user.id;
+    const result = await AuthService.getProfile(userId);
+    res.status(200).json({
+      status: 'success',
+      data: result,
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+export const logout = async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const token = (req as any).token;
+    const result = await AuthService.logout(token);
     res.status(200).json({
       status: 'success',
       data: result,

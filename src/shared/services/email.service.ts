@@ -77,4 +77,65 @@ export class EmailService {
       throw new Error('Could not send password reset email');
     }
   }
+
+  /**
+   * Send Welcome Email
+   */
+  static async sendWelcomeEmail(email: string, fullName: string): Promise<void> {
+    try {
+      const mailOptions = {
+        from: env.SMTP.FROM,
+        to: email,
+        subject: 'Welcome to SocialSky!',
+        html: `
+          <div style="font-family: Arial, sans-serif; max-width: 600px; margin: auto; padding: 20px; border: 1px solid #ddd; border-radius: 10px;">
+            <h2 style="color: #333;">Welcome, ${fullName}!</h2>
+            <p>Your profile is all set. We're excited to have you in the SocialSky community!</p>
+            <p>Start exploring reels, stories, and connect with your friends today.</p>
+            <div style="text-align: center; margin: 30px 0;">
+              <a href="${env.FRONTEND_URL}" style="background-color: #007bff; color: white; padding: 12px 24px; text-decoration: none; border-radius: 5px; font-weight: bold;">Start Exploring</a>
+            </div>
+            <hr style="border: 0; border-top: 1px solid #eee; margin: 20px 0;">
+            <p style="font-size: 12px; color: #777;">&copy; 2026 SocialSky Inc.</p>
+          </div>
+        `,
+      };
+
+      await this.transporter.sendMail(mailOptions);
+      logger.info(`Welcome email sent to ${email}`);
+    } catch (error) {
+      logger.error('Error sending welcome email:', error);
+    }
+  }
+
+  /**
+   * Send Login Alert Email
+   */
+  static async sendLoginAlertEmail(email: string, deviceDetails: string): Promise<void> {
+    try {
+      const mailOptions = {
+        from: env.SMTP.FROM,
+        to: email,
+        subject: 'SocialSky - New Login Detected',
+        html: `
+          <div style="font-family: Arial, sans-serif; max-width: 600px; margin: auto; padding: 20px; border: 1px solid #ddd; border-radius: 10px;">
+            <h2 style="color: #d9534f;">Security Alert: New Login</h2>
+            <p>A new login was detected on your SocialSky account.</p>
+            <div style="background: #f9f9f9; padding: 15px; border-radius: 5px; margin: 20px 0;">
+              <strong>Time:</strong> ${new Date().toLocaleString()}<br>
+              <strong>Device:</strong> ${deviceDetails}
+            </div>
+            <p>If this was you, you can safely ignore this email. If not, please reset your password immediately.</p>
+            <hr style="border: 0; border-top: 1px solid #eee; margin: 20px 0;">
+            <p style="font-size: 12px; color: #777;">&copy; 2026 SocialSky Inc.</p>
+          </div>
+        `,
+      };
+
+      await this.transporter.sendMail(mailOptions);
+      logger.info(`Login alert email sent to ${email}`);
+    } catch (error) {
+      logger.error('Error sending login alert email:', error);
+    }
+  }
 }

@@ -25,6 +25,8 @@ router.post('/forgot-password', validate(forgotPasswordSchema), AuthController.f
 router.post('/reset-password', validate(resetPasswordSchema), AuthController.resetPassword);
 
 // Protected routes
+router.get('/me', authenticate, AuthController.getProfile);
+router.post('/logout', authenticate, AuthController.logout);
 router.post('/push-token', authenticate, validate(pushTokenSchema), AuthController.registerPushToken);
 router.patch('/profile', authenticate, upload.single('profilePhoto'), validate(updateProfileSchema), AuthController.updateProfile);
 

@@ -5,6 +5,7 @@ import * as AuthRepository from './auth.repository';
 import { RegisterDTO, LoginDTO, ForgotPasswordDTO, ResetPasswordDTO, UpdateProfileDTO } from './auth.types';
 import { OTPService } from '../../shared/services/otp.service';
 import { EmailService } from '../../shared/services/email.service';
+import { PushNotificationService } from '../../shared/services/push-notification.service';
 import { env } from '../../config/env';
 import cloudinary from '../../config/cloudinary';
 
@@ -104,6 +105,16 @@ export const login = async (credentials: LoginDTO) => {
 
   const token = generateToken(user._id.toString());
 
+  // Send Login Notifications
+  if (user.pushToken) {
+    await PushNotificationService.sendPushNotification(
+      user.pushToken,
+      'New Login Detected',
+      'A new login was detected on your account. If this was not you, please secure your account.'
+    );
+  }
+  await EmailService.sendLoginAlertEmail(user.email, 'Mobile App');
+
   return {
     user: {
       id: user._id,
@@ -153,6 +164,13 @@ export const registerPushToken = async (userId: string, pushToken: string) => {
 };
 
 export const updateProfile = async (userId: string, profileData: UpdateProfileDTO, profilePhotoBuffer?: Buffer) => {
+  const existingUser = await AuthRepository.findUserById(userId);
+  if (!existingUser) {
+    throw new Error('User not found');
+  }
+
+  const wasProfileIncomplete = !existingUser.fullName || !existingUser.username;
+
   if (profilePhotoBuffer) {
     const photoUrl = await uploadToCloudinary(profilePhotoBuffer, 'profile_photos');
     profileData.profilePhoto = photoUrl;
@@ -162,6 +180,19 @@ export const updateProfile = async (userId: string, profileData: UpdateProfileDT
   if (!user) {
     throw new Error('User not found');
   }
+
+  // Send Welcome Email if profile is now complete
+  if (wasProfileIncomplete && user.fullName && user.username) {
+    await EmailService.sendWelcomeEmail(user.email, user.fullName);
+    if (user.pushToken) {
+      await PushNotificationService.sendPushNotification(
+        user.pushToken,
+        'Welcome to SocialSky!',
+        `Hey ${user.fullName}, your profile is all set. Welcome to the community!`
+      );
+    }
+  }
+
   return {
     message: 'Profile updated successfully',
     user: {
@@ -172,4 +203,29 @@ export const updateProfile = async (userId: string, profileData: UpdateProfileDT
       interests: user.interests,
     }
   };
+};
+
+export const getProfile = async (userId: string) => {
+  const user = await AuthRepository.findUserById(userId);
+  if (!user) {
+    throw new Error('User not found');
+  }
+  return { user };
+};
+
+export const logout = async (token: string) => {
+  // Decode token to get expiry
+  const decoded: any = jwt.decode(token);
+  if (decoded && decoded.exp) {
+    const now = Math.floor(Date.now() / 1000);
+    const ttl = decoded.exp - now;
+    if (ttl > 0) {
+      // Blacklist token in Redis until it expires
+      const { redisClient } = await import('../../config/redis.js');
+      await redisClient.set(`blacklist:${token}`, 'true', {
+        EX: ttl,
+      });
+    }
+  }
+  return { message: 'Logged out successfully' };
 };
