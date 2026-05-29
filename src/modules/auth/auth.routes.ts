@@ -1,0 +1,31 @@
+import { Router } from 'express';
+import * as AuthController from './auth.controller';
+import { validate } from '../../shared/middleware/validate.middleware';
+import { authenticate } from '../../shared/middleware/auth.middleware';
+import { upload } from '../../shared/middleware/upload.middleware';
+import {
+  loginSchema,
+  registerSchema,
+  verifyOTPSchema,
+  resendOTPSchema,
+  pushTokenSchema,
+  forgotPasswordSchema,
+  resetPasswordSchema,
+  updateProfileSchema,
+} from './auth.validation';
+
+const router = Router();
+
+// Public routes
+router.post('/register', validate(registerSchema), AuthController.register);
+router.post('/login', validate(loginSchema), AuthController.login);
+router.post('/verify-otp', validate(verifyOTPSchema), AuthController.verifyOTP);
+router.post('/resend-otp', validate(resendOTPSchema), AuthController.resendOTP);
+router.post('/forgot-password', validate(forgotPasswordSchema), AuthController.forgotPassword);
+router.post('/reset-password', validate(resetPasswordSchema), AuthController.resetPassword);
+
+// Protected routes
+router.post('/push-token', authenticate, validate(pushTokenSchema), AuthController.registerPushToken);
+router.patch('/profile', authenticate, upload.single('profilePhoto'), validate(updateProfileSchema), AuthController.updateProfile);
+
+export default router;

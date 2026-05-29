@@ -1,0 +1,57 @@
+import { body } from 'express-validator';
+
+export const registerSchema = [
+  body('email').isEmail().withMessage('Please provide a valid email'),
+  body('password')
+    .isLength({ min: 8 })
+    .withMessage('Password must be at least 8 characters long'),
+];
+
+export const loginSchema = [
+  body('email').isEmail().withMessage('Please provide a valid email'),
+  body('password').notEmpty().withMessage('Password is required'),
+];
+
+export const verifyOTPSchema = [
+  body('email').isEmail().withMessage('Please provide a valid email'),
+  body('otp').isLength({ min: 4, max: 4 }).withMessage('OTP must be 4 digits'),
+];
+
+export const resendOTPSchema = [
+  body('email').isEmail().withMessage('Please provide a valid email'),
+];
+
+export const pushTokenSchema = [
+  body('pushToken').notEmpty().withMessage('Push token is required'),
+];
+
+export const forgotPasswordSchema = [
+  body('email').isEmail().withMessage('Please provide a valid email'),
+];
+
+export const resetPasswordSchema = [
+  body('token').notEmpty().withMessage('Reset token is required'),
+  body('password')
+    .isLength({ min: 8 })
+    .withMessage('Password must be at least 8 characters long'),
+];
+
+export const updateProfileSchema = [
+  body('fullName').optional().notEmpty().withMessage('Full name cannot be empty'),
+  body('username').optional().notEmpty().withMessage('Username cannot be empty'),
+  body('profilePhoto').optional(),
+  body('interests')
+    .optional()
+    .customSanitizer((value) => {
+      if (typeof value === 'string') {
+        try {
+          return JSON.parse(value);
+        } catch (e) {
+          return value;
+        }
+      }
+      return value;
+    })
+    .isArray()
+    .withMessage('Interests must be an array'),
+];

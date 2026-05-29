@@ -1,0 +1,105 @@
+import { Request, Response, NextFunction } from 'express';
+import * as AuthService from './auth.service';
+
+export const register = async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const result = await AuthService.register(req.body);
+    res.status(201).json({
+      status: 'success',
+      message: 'Registration successful. Please check your email for the verification code.',
+      data: result,
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+export const verifyOTP = async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const { email, otp } = req.body;
+    const result = await AuthService.verifyOTP(email, otp);
+    res.status(200).json({
+      status: 'success',
+      data: result,
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+export const resendOTP = async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const { email } = req.body;
+    const result = await AuthService.resendOTP(email);
+    res.status(200).json({
+      status: 'success',
+      data: result,
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+export const login = async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const result = await AuthService.login(req.body);
+    res.status(200).json({
+      status: 'success',
+      data: result,
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+export const forgotPassword = async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const result = await AuthService.forgotPassword(req.body);
+    res.status(200).json({
+      status: 'success',
+      data: result,
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+export const resetPassword = async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const result = await AuthService.resetPassword(req.body);
+    res.status(200).json({
+      status: 'success',
+      data: result,
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+export const registerPushToken = async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const { pushToken } = req.body;
+    const userId = (req as any).user.id;
+    const result = await AuthService.registerPushToken(userId, pushToken);
+    res.status(200).json({
+      status: 'success',
+      data: result,
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+export const updateProfile = async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const userId = (req as any).user.id;
+    const profilePhotoBuffer = req.file?.buffer;
+    const result = await AuthService.updateProfile(userId, req.body, profilePhotoBuffer);
+    res.status(200).json({
+      status: 'success',
+      data: result,
+    });
+  } catch (error) {
+    next(error);
+  }
+};

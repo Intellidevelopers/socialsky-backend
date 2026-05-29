@@ -1,0 +1,34 @@
+import mongoose, { Schema } from 'mongoose';
+import bcrypt from 'bcrypt';
+import { IUser } from './auth.interface';
+
+const SALT_ROUNDS = 10;
+
+const userSchema = new Schema<IUser>(
+  {
+    fullName: { type: String, default: null },
+    username: { type: String, unique: true, sparse: true },
+    email: { type: String, required: true, unique: true },
+    password: { type: String, required: true },
+    isEmailVerified: { type: Boolean, default: false },
+    pushToken: { type: String, default: null },
+    profilePhoto: { type: String, default: null },
+    interests: { type: [String], default: [] },
+    passwordResetToken: { type: String, default: null },
+    passwordResetExpires: { type: Date, default: null },
+  },
+  { timestamps: true }
+);
+
+// Pre-save hook to hash password
+userSchema.pre('save', async function () {
+  if (!this.isModified('password')) return;
+  try {
+    const salt = await bcrypt.genSalt(SALT_ROUNDS);
+    this.password = await bcrypt.hash(this.password, salt);
+  } catch (error: any) {
+    throw error;
+  }
+});
+
+export const User = mongoose.model<IUser>('User', userSchema);

@@ -1,0 +1,175 @@
+import bcrypt from 'bcrypt';
+import jwt from 'jsonwebtoken';
+import crypto from 'crypto';
+import * as AuthRepository from './auth.repository';
+import { RegisterDTO, LoginDTO, ForgotPasswordDTO, ResetPasswordDTO, UpdateProfileDTO } from './auth.types';
+import { OTPService } from '../../shared/services/otp.service';
+import { EmailService } from '../../shared/services/email.service';
+import { env } from '../../config/env';
+import cloudinary from '../../config/cloudinary';
+
+const generateToken = (id: string) => {
+  return jwt.sign({ id }, env.JWT.SECRET as string, {
+    expiresIn: env.JWT.EXPIRES_IN as any,
+  });
+};
+
+const uploadToCloudinary = (fileBuffer: Buffer, folder: string): Promise<string> => {
+  return new Promise((resolve, reject) => {
+    cloudinary.uploader.upload_stream(
+      { folder },
+      (error, result) => {
+        if (error) return reject(error);
+        resolve(result?.secure_url || '');
+      }
+    ).end(fileBuffer);
+  });
+};
+
+export const register = async (userData: RegisterDTO) => {
+  const existingUser = await AuthRepository.findUserByEmail(userData.email);
+  if (existingUser) {
+    throw new Error('User already exists');
+  }
+
+  const user = await AuthRepository.createUser(userData);
+
+  // Generate and send OTP
+  const otp = OTPService.generateOTP();
+  await OTPService.storeOTP(user.email, otp);
+  await EmailService.sendOTPEmail(user.email, otp);
+
+  return {
+    user: {
+      id: user._id,
+      fullName: user.fullName,
+      email: user.email,
+      username: user.username,
+      isEmailVerified: user.isEmailVerified,
+    },
+  };
+};
+
+export const verifyOTP = async (email: string, otp: string) => {
+  const isValid = await OTPService.verifyOTP(email, otp);
+  if (!isValid) {
+    throw new Error('Invalid or expired OTP');
+  }
+
+  const user = await AuthRepository.markEmailAsVerified(email);
+  if (!user) {
+    throw new Error('User not found');
+  }
+
+  const token = generateToken(user._id.toString());
+
+  return { 
+    message: 'Email verified successfully',
+    token,
+    user: {
+      id: user._id,
+      fullName: user.fullName,
+      email: user.email,
+    }
+  };
+};
+
+export const resendOTP = async (email: string) => {
+  const user = await AuthRepository.findUserByEmail(email);
+  if (!user) {
+    throw new Error('User not found');
+  }
+
+  const otp = OTPService.generateOTP();
+  await OTPService.storeOTP(email, otp);
+  await EmailService.sendOTPEmail(email, otp);
+
+  return { message: 'OTP resent successfully' };
+};
+
+export const login = async (credentials: LoginDTO) => {
+  const user = await AuthRepository.findUserByEmail(credentials.email);
+  if (!user) {
+    throw new Error('Invalid credentials');
+  }
+
+  const isMatch = await bcrypt.compare(credentials.password, user.password);
+  if (!isMatch) {
+    throw new Error('Invalid credentials');
+  }
+
+  if (!user.isEmailVerified) {
+    throw new Error('Please verify your email first');
+  }
+
+  const token = generateToken(user._id.toString());
+
+  return {
+    user: {
+      id: user._id,
+      fullName: user.fullName,
+      email: user.email,
+      username: user.username,
+    },
+    token,
+  };
+};
+
+export const forgotPassword = async (data: ForgotPasswordDTO) => {
+  const user = await AuthRepository.findUserByEmail(data.email);
+  if (!user) {
+    throw new Error('User not found');
+  }
+
+  const resetToken = crypto.randomBytes(32).toString('hex');
+  const hashedToken = crypto.createHash('sha256').update(resetToken).digest('hex');
+  const expires = new Date(Date.now() + 3600000); // 1 hour
+
+  await AuthRepository.setResetToken(data.email, hashedToken, expires);
+  await EmailService.sendPasswordResetEmail(data.email, resetToken);
+
+  return { message: 'Password reset email sent' };
+};
+
+export const resetPassword = async (data: ResetPasswordDTO) => {
+  const hashedToken = crypto.createHash('sha256').update(data.token).digest('hex');
+  const user = await AuthRepository.findUserByResetToken(hashedToken);
+
+  if (!user) {
+    throw new Error('Invalid or expired reset token');
+  }
+
+  await AuthRepository.updatePassword(user._id.toString(), data.password);
+
+  return { message: 'Password reset successfully' };
+};
+
+export const registerPushToken = async (userId: string, pushToken: string) => {
+  const user = await AuthRepository.updatePushToken(userId, pushToken);
+  if (!user) {
+    throw new Error('User not found');
+  }
+  return { message: 'Push token registered successfully' };
+};
+
+export const updateProfile = async (userId: string, profileData: UpdateProfileDTO, profilePhotoBuffer?: Buffer) => {
+  if (profilePhotoBuffer) {
+    const photoUrl = await uploadToCloudinary(profilePhotoBuffer, 'profile_photos');
+    profileData.profilePhoto = photoUrl;
+  }
+  
+  const user = await AuthRepository.updateProfile(userId, profileData);
+  if (!user) {
+    throw new Error('User not found');
+  }
+  return {
+    message: 'Profile updated successfully',
+    user: {
+      id: user._id,
+      fullName: user.fullName,
+      username: user.username,
+      profilePhoto: user.profilePhoto,
+      interests: user.interests,
+    }
+  };
+};
