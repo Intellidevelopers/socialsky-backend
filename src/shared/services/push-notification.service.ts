@@ -1,30 +1,28 @@
 import logger from '../logger';
 
-let Expo: any;
 let expo: any;
 
 const getExpoInstance = async () => {
-  if (!expo) {
-    try {
-      const sdk = await import('expo-server-sdk');
-      if (sdk.Expo) {
-        Expo = sdk.Expo;
-      } else if ((sdk as any).default?.Expo) {
-        Expo = (sdk as any).default.Expo;
-      } else if (typeof (sdk as any).default === 'function') {
-        Expo = (sdk as any).default;
-      }
-      if (!Expo || typeof Expo !== 'function') {
-        throw new Error('Could not find Expo class in expo-server-sdk');
-      }
-      expo = new Expo();
-      logger.info('Expo SDK initialized successfully');
-    } catch (error) {
-      logger.error('Failed to initialize Expo SDK:', error);
-      throw error;
+  if (expo) return expo;
+  
+  try {
+    // Standard import for expo-server-sdk
+    const { Expo } = await import('expo-server-sdk');
+    
+    if (!Expo || typeof Expo !== 'function') {
+      throw new Error('Expo class not found in expo-server-sdk');
     }
+    
+    expo = new Expo({
+      accessToken: process.env.EXPO_ACCESS_TOKEN, // Optional but recommended
+    });
+    
+    logger.info('Expo SDK initialized');
+    return expo;
+  } catch (error) {
+    logger.error('Failed to initialize Expo SDK:', error);
+    throw error;
   }
-  return { expo, Expo };
 };
 
 export class PushNotificationService {
@@ -35,11 +33,13 @@ export class PushNotificationService {
     data?: object
   ): Promise<void> {
     try {
-      logger.info(`Sending push notification to: ${pushToken}`);
-      const { expo, Expo } = await getExpoInstance();
+      logger.info(`[PUSH] Sending to: ${pushToken}`);
+      
+      const expo = await getExpoInstance();
 
-      if (!Expo.isExpoPushToken(pushToken)) {
-        logger.error(`Invalid Expo push token: ${pushToken}`);
+      // Validate token format
+      if (!expo.isExpoPushToken(pushToken)) {
+        logger.error(`[PUSH] Invalid token: ${pushToken}`);
         return;
       }
 
@@ -51,58 +51,45 @@ export class PushNotificationService {
           body,
           data: data ?? {},
           priority: 'high' as const,
-          channelId: 'default', // required on Android
+          channelId: 'default',
         },
       ];
 
-      const chunks = expo.chunkPushNotifications(messages);
+      logger.info('[PUSH] Sending message...');
+      const tickets = await expo.sendPushNotificationsAsync(messages);
+      logger.info('[PUSH] Tickets:', JSON.stringify(tickets));
 
-      for (const chunk of chunks) {
-        const tickets = await expo.sendPushNotificationsAsync(chunk);
-        logger.info('Tickets:', JSON.stringify(tickets, null, 2));
+      // Extract successful receipt IDs
+      const receiptIds = tickets
+        .filter((t: any) => t.status === 'ok' && t.id)
+        .map((t: any) => t.id);
 
-        // ── Check receipts after a short delay ──
-        const receiptIds = tickets
-          .filter((t: any) => t.status === 'ok' && t.id)
-          .map((t: any) => t.id);
+      if (receiptIds.length === 0) {
+        tickets.forEach((t: any) => {
+          if (t.status === 'error') {
+            logger.error(`[PUSH] Ticket error: ${t.details?.error}`);
+          }
+        });
+        return;
+      }
 
-        if (receiptIds.length === 0) {
-          // Log any errors from tickets directly
-          tickets.forEach((t: any) => {
-            if (t.status === 'error') {
-              logger.error(`Ticket error — ${t.details?.error}: ${t.message}`);
+      // Check receipts asynchronously (don't block)
+      setImmediate(async () => {
+        try {
+          const receipts = await expo.getPushNotificationReceiptsAsync(receiptIds);
+          logger.info('[PUSH] Receipts:', JSON.stringify(receipts));
+
+          Object.entries(receipts).forEach(([id, receipt]: any) => {
+            if (receipt.status === 'error') {
+              logger.error(`[PUSH] Receipt error for ${id}: ${receipt.details?.error}`);
             }
           });
-          continue;
+        } catch (err) {
+          logger.error('[PUSH] Error checking receipts:', err);
         }
-
-        // Wait 3s then check receipts (Expo processes them async)
-        setTimeout(async () => {
-          try {
-            const receiptChunks = expo.chunkPushNotificationReceiptIds(receiptIds);
-            for (const chunk of receiptChunks) {
-              const receipts = await expo.getPushNotificationReceiptsAsync(chunk);
-              logger.info('Receipts:', JSON.stringify(receipts, null, 2));
-
-              for (const [id, receipt] of Object.entries(receipts) as any) {
-                if (receipt.status === 'error') {
-                  logger.error(
-                    `Receipt error for ${id} — ${receipt.details?.error}: ${receipt.message}`
-                  );
-                  // DeviceNotRegistered means the token is stale — remove it
-                  if (receipt.details?.error === 'DeviceNotRegistered') {
-                    logger.warn(`Token ${pushToken} is no longer registered — should be removed`);
-                  }
-                }
-              }
-            }
-          } catch (err) {
-            logger.error('Error fetching receipts:', err);
-          }
-        }, 3000);
-      }
+      });
     } catch (error) {
-      logger.error('Error in sendPushNotification:', error);
+      logger.error('[PUSH] Fatal error:', error);
     }
   }
 }
