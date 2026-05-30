@@ -21,6 +21,21 @@ export class PostController {
     }
   };
 
+  getMyPosts = async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const userId = (req as any).user.id;
+      const result = await postService.getUserPosts(new Types.ObjectId(userId), req.query as any);
+      res.status(200).json({
+        status: 'success',
+        message: 'My posts retrieved',
+        data: result
+      });
+    } catch (err) {
+      logger.error('Error in getMyPosts:', err);
+      next(err);
+    }
+  };
+
   // ── Single post ────────────────────────────────────────────────────────────
 
   getPost = async (req: Request, res: Response, next: NextFunction) => {

@@ -45,6 +45,33 @@ export class PostRepository {
     return { posts, total };
   }
 
+  async getUserPosts(
+    userId: Types.ObjectId,
+    query: FeedQueryDto
+  ) {
+    const page = Number(query.page) || 1;
+    const limit = Number(query.limit) || 10;
+
+    const skip = (page - 1) * limit;
+
+    const baseFilter: Record<string, unknown> = {
+      user: userId,
+      isDeleted: false,
+    };
+
+    const [posts, total] = await Promise.all([
+      Post.find(baseFilter)
+        .populate('user', USER_SELECT)
+        .sort({ createdAt: -1 })
+        .skip(skip)
+        .limit(limit)
+        .lean(),
+      Post.countDocuments(baseFilter),
+    ]);
+
+    return { posts, total };
+  }
+
   // ── Single post (with comments) ────────────────────────────────────────────
 
   async findById(postId: Types.ObjectId): Promise<IPost | null> {

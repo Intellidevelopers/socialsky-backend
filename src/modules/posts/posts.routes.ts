@@ -22,6 +22,8 @@ router.use(authenticate);
 // ── Feed & Single post ─────────────────────────────────────────────────────────
 router.get('/', validate(feedQuerySchema), postController.getFeed);
 
+router.get('/me', validate(feedQuerySchema), postController.getMyPosts);
+
 router.get('/:id', validate(postIdParamSchema), postController.getPost);
 
 // ── Create / Update / Delete post ─────────────────────────────────────────────

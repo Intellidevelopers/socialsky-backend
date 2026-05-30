@@ -139,6 +139,29 @@ export class PostService {
     };
   }
 
+  async getUserPosts(
+    userId: Types.ObjectId,
+    query: FeedQueryDto
+  ): Promise<PaginatedResult<IPopulatedPost>> {
+    const { posts, total } = await postRepository.getUserPosts(userId, query);
+    const page  = Number(query.page)  || 1;
+    const limit = Number(query.limit) || 10;
+
+    return {
+      data: (posts as unknown as IPost[]).map((p) =>
+        this.formatPost(p, userId)
+      ),
+      pagination: {
+        page,
+        limit,
+        total,
+        totalPages:  Math.ceil(total / limit) || 0,
+        hasNextPage: page < (Math.ceil(total / limit) || 0),
+        hasPrevPage: page > 1,
+      },
+    };
+  }
+
   // ── Get single post ────────────────────────────────────────────────────────
 
   async getPost(
