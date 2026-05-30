@@ -2,7 +2,7 @@ import { Router } from 'express';
 import * as AuthController from './auth.controller';
 import { validate } from '../../shared/middleware/validate.middleware';
 import { authenticate } from '../../shared/middleware/auth.middleware';
-import { upload } from '../../shared/middleware/upload.middleware';
+import { imageUpload } from '../../shared/middleware/upload.middleware';
 import {
   loginSchema,
   registerSchema,
@@ -33,7 +33,7 @@ router.post('/push-token', authenticate, validate(pushTokenSchema), AuthControll
 router.patch(
   '/profile',
   authenticate,
-  upload.fields([
+  imageUpload.fields([
     { name: 'profilePhoto', maxCount: 1 },
     { name: 'coverImage', maxCount: 1 },
   ]),

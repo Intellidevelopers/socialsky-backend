@@ -1,0 +1,313 @@
+import { Request, Response, NextFunction } from 'express';
+import { Types } from 'mongoose';
+import { postService } from './posts.service';
+import logger from '../../shared/logger';
+
+export class PostController {
+  // ── Feed ───────────────────────────────────────────────────────────────────
+
+  getFeed = async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const userId = (req as any).user.id;
+      const result = await postService.getFeed(new Types.ObjectId(userId), req.query as any);
+      res.status(200).json({
+        status: 'success',
+        message: 'Feed retrieved',
+        data: result
+      });
+    } catch (err) {
+      logger.error('Error in getFeed:', err);
+      next(err);
+    }
+  };
+
+  // ── Single post ────────────────────────────────────────────────────────────
+
+  getPost = async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const userId = (req as any).user.id;
+      const { post, comments } = await postService.getPost(
+        req.params.id as string,
+        new Types.ObjectId(userId)
+      );
+      res.status(200).json({
+        status: 'success',
+        message: 'Post retrieved',
+        data: { post, comments }
+      });
+    } catch (err) {
+      logger.error('Error in getPost:', err);
+      next(err);
+    }
+  };
+
+  // ── Create post ────────────────────────────────────────────────────────────
+
+  createPost = async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const userId = (req as any).user.id;
+      const post = await postService.createPost(new Types.ObjectId(userId), req.body, req.file);
+      res.status(201).json({
+        status: 'success',
+        message: 'Post created',
+        data: { post }
+      });
+    } catch (err) {
+      logger.error('Error in createPost:', err);
+      next(err);
+    }
+  };
+
+  // ── Update post ────────────────────────────────────────────────────────────
+
+  updatePost = async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const userId = (req as any).user.id;
+      const post = await postService.updatePost(req.params.id as string, new Types.ObjectId(userId), req.body);
+      res.status(200).json({
+        status: 'success',
+        message: 'Post updated',
+        data: { post }
+      });
+    } catch (err) {
+      logger.error('Error in updatePost:', err);
+      next(err);
+    }
+  };
+
+  // ── Delete post ────────────────────────────────────────────────────────────
+
+  deletePost = async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const userId = (req as any).user.id;
+      await postService.deletePost(req.params.id as string, new Types.ObjectId(userId));
+      res.status(200).json({
+        status: 'success',
+        message: 'Post deleted'
+      });
+    } catch (err) {
+      logger.error('Error in deletePost:', err);
+      next(err);
+    }
+  };
+
+  // ── Like / Unlike post ─────────────────────────────────────────────────────
+
+  likePost = async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const userId = (req as any).user.id;
+      const data = await postService.likePost(req.params.id as string, new Types.ObjectId(userId));
+      res.status(200).json({
+        status: 'success',
+        message: 'Post liked',
+        data
+      });
+    } catch (err) {
+      logger.error('Error in likePost:', err);
+      next(err);
+    }
+  };
+
+  unlikePost = async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const userId = (req as any).user.id;
+      const data = await postService.unlikePost(req.params.id as string, new Types.ObjectId(userId));
+      res.status(200).json({
+        status: 'success',
+        message: 'Post unliked',
+        data
+      });
+    } catch (err) {
+      logger.error('Error in unlikePost:', err);
+      next(err);
+    }
+  };
+
+  // ── Bookmark / Unbookmark ──────────────────────────────────────────────────
+
+  bookmarkPost = async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const userId = (req as any).user.id;
+      const data = await postService.bookmarkPost(req.params.id as string, new Types.ObjectId(userId));
+      res.status(200).json({
+        status: 'success',
+        message: 'Post bookmarked',
+        data
+      });
+    } catch (err) {
+      logger.error('Error in bookmarkPost:', err);
+      next(err);
+    }
+  };
+
+  unbookmarkPost = async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const userId = (req as any).user.id;
+      const data = await postService.unbookmarkPost(req.params.id as string, new Types.ObjectId(userId));
+      res.status(200).json({
+        status: 'success',
+        message: 'Post unbookmarked',
+        data
+      });
+    } catch (err) {
+      logger.error('Error in unbookmarkPost:', err);
+      next(err);
+    }
+  };
+
+  // ── Comments ───────────────────────────────────────────────────────────────
+
+  addComment = async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const userId = (req as any).user.id;
+      const comment = await postService.addComment(req.params.id as string, new Types.ObjectId(userId), req.body.text);
+      res.status(201).json({
+        status: 'success',
+        message: 'Comment added',
+        data: { comment }
+      });
+    } catch (err) {
+      logger.error('Error in addComment:', err);
+      next(err);
+    }
+  };
+
+  addReply = async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const userId = (req as any).user.id;
+      const { text, mentionedUserId } = req.body;
+      const reply = await postService.addReply(
+        req.params.id as string,
+        req.params.cId as string,
+        new Types.ObjectId(userId),
+        text,
+        mentionedUserId
+      );
+      res.status(201).json({
+        status: 'success',
+        message: 'Reply added',
+        data: { reply }
+      });
+    } catch (err) {
+      logger.error('Error in addReply:', err);
+      next(err);
+    }
+  };
+
+  deleteComment = async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const userId = (req as any).user.id;
+      const { rId } = req.query as { rId?: string };
+
+      if (rId) {
+        await postService.deleteReply(
+          req.params.id as string,
+          req.params.cId as string,
+          rId,
+          new Types.ObjectId(userId)
+        );
+        return res.status(200).json({
+          status: 'success',
+          message: 'Reply deleted'
+        });
+      }
+
+      await postService.deleteComment(
+        req.params.id as string,
+        req.params.cId as string,
+        new Types.ObjectId(userId)
+      );
+      res.status(200).json({
+        status: 'success',
+        message: 'Comment deleted'
+      });
+    } catch (err) {
+      logger.error('Error in deleteComment:', err);
+      next(err);
+    }
+  };
+
+  // ── Like / Unlike comment ──────────────────────────────────────────────────
+
+  likeComment = async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const userId = (req as any).user.id;
+      const data = await postService.likeComment(
+        req.params.id as string,
+        req.params.cId as string,
+        new Types.ObjectId(userId)
+      );
+      res.status(200).json({
+        status: 'success',
+        message: 'Comment liked',
+        data
+      });
+    } catch (err) {
+      logger.error('Error in likeComment:', err);
+      next(err);
+    }
+  };
+
+  unlikeComment = async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const userId = (req as any).user.id;
+      const data = await postService.unlikeComment(
+        req.params.id as string,
+        req.params.cId as string,
+        new Types.ObjectId(userId)
+      );
+      res.status(200).json({
+        status: 'success',
+        message: 'Comment unliked',
+        data
+      });
+    } catch (err) {
+      logger.error('Error in unlikeComment:', err);
+      next(err);
+    }
+  };
+
+  // ── Like / Unlike reply ────────────────────────────────────────────────────
+
+  likeReply = async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const userId = (req as any).user.id;
+      const data = await postService.likeReply(
+        req.params.id as string,
+        req.params.cId as string,
+        req.params.rId as string,
+        new Types.ObjectId(userId)
+      );
+      res.status(200).json({
+        status: 'success',
+        message: 'Reply liked',
+        data
+      });
+    } catch (err) {
+      logger.error('Error in likeReply:', err);
+      next(err);
+    }
+  };
+
+  unlikeReply = async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const userId = (req as any).user.id;
+      const data = await postService.unlikeReply(
+        req.params.id as string,
+        req.params.cId as string,
+        req.params.rId as string,
+        new Types.ObjectId(userId)
+      );
+      res.status(200).json({
+        status: 'success',
+        message: 'Reply unliked',
+        data
+      });
+    } catch (err) {
+      logger.error('Error in unlikeReply:', err);
+      next(err);
+    }
+  };
+}
+
+export const postController = new PostController();

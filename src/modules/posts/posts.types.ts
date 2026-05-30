@@ -1,0 +1,79 @@
+import { MediaType, Visibility } from './posts.interface';
+
+// ── Create Post DTO ────────────────────────────────────────────────────────────
+export interface CreatePostDto {
+  text?: string;
+  mediaType: MediaType;
+
+  /**
+   * isReel = true is only accepted when:
+   *  - mediaType === 'video'
+   *  - video duration <= 60 seconds
+   * The service enforces this; validation rejects isReel=true on image/text posts.
+   */
+  isReel?: boolean;
+  visibility?: Visibility;
+}
+
+// ── Update Post DTO ────────────────────────────────────────────────────────────
+export interface UpdatePostDto {
+  text?: string;
+  visibility?: Visibility;
+}
+
+// ── Create Comment DTO ─────────────────────────────────────────────────────────
+export interface CreateCommentDto {
+  text: string;
+}
+
+// ── Create Reply DTO ───────────────────────────────────────────────────────────
+export interface CreateReplyDto {
+  text: string;
+  /** Optional: the userId being @mentioned */
+  mentionedUserId?: string;
+}
+
+// ── Feed Query Params ──────────────────────────────────────────────────────────
+export interface FeedQueryDto {
+  page?: number;
+  limit?: number;
+  /** If true, return only reels. Used by the ReelsScreen. */
+  reelsOnly?: boolean;
+}
+
+// ── Paginated Response ─────────────────────────────────────────────────────────
+export interface PaginatedResult<T> {
+  data: T[];
+  pagination: {
+    page: number;
+    limit: number;
+    total: number;
+    totalPages: number;
+    hasNextPage: boolean;
+    hasPrevPage: boolean;
+  };
+}
+
+// ── Upload result from multer/cloudinary ───────────────────────────────────────
+export interface UploadedFile {
+  url: string;
+  publicId: string;
+  resourceType: 'image' | 'video';
+  /** Duration in seconds — populated for video uploads */
+  duration?: number;
+  /** Thumbnail URL — auto-generated for video uploads */
+  thumbnailUrl?: string;
+  /** Width of the media */
+  width?: number;
+  /** Height of the media */
+  height?: number;
+}
+
+// ── Video processing result ────────────────────────────────────────────────────
+export interface ProcessedVideo {
+  url: string;
+  thumbnailUrl: string;
+  duration: number;        // final duration after trim (≤60s for reels)
+  wasTrimmed: boolean;     // true if the original exceeded 60s and was cut
+  publicId: string;
+}

@@ -1,8 +1,10 @@
 import { Router } from 'express';
-import authRoutes from '../modules/auth/auth.routes';
+import authRoutes  from '../modules/auth/auth.routes';
+import postRoutes  from '../modules/posts/posts.routes';
 
 const router = Router();
 
-router.use('/auth', authRoutes);
+router.use('/auth',  authRoutes);
+router.use('/posts', postRoutes);
 
 export default router;

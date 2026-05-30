@@ -1,0 +1,467 @@
+import { Types } from 'mongoose';
+import { postRepository } from './posts.repository';
+import {
+  CreatePostDto,
+  UpdatePostDto,
+  FeedQueryDto,
+  PaginatedResult,
+  ProcessedVideo,
+} from './posts.types';
+import {
+  IPopulatedPost,
+  IPopulatedComment,
+  IPopulatedReply,
+  IPopulatedUser,
+  IPost,
+  IComment,
+  IReply,
+} from './posts.interface';
+import cloudinary from '../../config/cloudinary';
+import { trimVideoToMaxDuration } from '../../shared/services/video.service';
+import logger from '../../shared/logger';
+
+// Maximum reel duration enforced server-side (seconds)
+const REEL_MAX_DURATION = 60;
+
+const uploadToCloudinary = (fileBuffer: Buffer, options: any): Promise<any> => {
+  return new Promise((resolve, reject) => {
+    cloudinary.uploader.upload_stream(
+      options,
+      (error, result) => {
+        if (error) return reject(error);
+        resolve({
+          url: result?.secure_url,
+          publicId: result?.public_id,
+          duration: result?.duration,
+          thumbnailUrl: result?.secure_url?.replace(/\.[^/.]+$/, ".jpg"), // Basic thumbnail derivation
+        });
+      }
+    ).end(fileBuffer);
+  });
+};
+
+const deleteFromCloudinary = async (publicId: string, resourceType: string) => {
+  try {
+    await cloudinary.uploader.destroy(publicId, { resource_type: resourceType });
+  } catch (error) {
+    logger.error(`Failed to delete ${publicId} from Cloudinary:`, error);
+  }
+};
+
+export class PostService {
+  // ── Helpers ────────────────────────────────────────────────────────────────
+
+  private formatPost(post: IPost, requestingUserId: Types.ObjectId): IPopulatedPost {
+    const userId = requestingUserId.toString();
+    const likes = post.likes || [];
+    const bookmarks = post.bookmarks || [];
+    const comments = post.comments || [];
+
+    return {
+      _id:           post._id,
+      user:          post.user as unknown as IPopulatedUser,
+      text:          post.text,
+      mediaType:     post.mediaType,
+      mediaUrl:      post.mediaUrl,
+      mediaThumbnail: post.mediaThumbnail,
+      mediaDuration: post.mediaDuration,
+      isReel:        post.isReel,
+      visibility:    post.visibility,
+      likesCount:    likes.length,
+      commentsCount: comments.filter((c) => !c.isDeleted).length,
+      isLiked:       likes.map(String).includes(userId),
+      isBookmarked:  bookmarks.map(String).includes(userId),
+      createdAt:     post.createdAt,
+      updatedAt:     post.updatedAt,
+    };
+  }
+
+  private formatComment(comment: IComment, requestingUserId: Types.ObjectId): IPopulatedComment {
+    const userId = requestingUserId.toString();
+    const likes = comment.likes || [];
+    const replies = comment.replies || [];
+
+    return {
+      _id:          comment._id,
+      user:         comment.user as unknown as IPopulatedUser,
+      text:         comment.text,
+      likes:        likes,
+      likesCount:   likes.length,
+      isLiked:      likes.map(String).includes(userId),
+      repliesCount: replies.filter((r) => !r.isDeleted).length,
+      replies:      replies
+        .filter((r) => !r.isDeleted)
+        .map((r) => this.formatReply(r, requestingUserId)),
+      createdAt:    comment.createdAt,
+    };
+  }
+
+  private formatReply(reply: IReply, requestingUserId: Types.ObjectId): IPopulatedReply {
+    const userId = requestingUserId.toString();
+    const likes = reply.likes || [];
+
+    return {
+      _id:           reply._id,
+      user:          reply.user as unknown as IPopulatedUser,
+      text:          reply.text,
+      likes:         likes,
+      likesCount:    likes.length,
+      isLiked:       likes.map(String).includes(userId),
+      mentionedUser: reply.mentionedUser as unknown as IPopulatedUser | null,
+      createdAt:     reply.createdAt,
+    };
+  }
+
+  // ── Feed ───────────────────────────────────────────────────────────────────
+
+  async getFeed(
+    requestingUserId: Types.ObjectId,
+    query: FeedQueryDto
+  ): Promise<PaginatedResult<IPopulatedPost>> {
+    const { posts, total } = await postRepository.getFeed(requestingUserId, query);
+    const page  = Number(query.page)  || 1;
+    const limit = Number(query.limit) || 10;
+
+    return {
+      data: (posts as unknown as IPost[]).map((p) =>
+        this.formatPost(p, requestingUserId)
+      ),
+      pagination: {
+        page,
+        limit,
+        total,
+        totalPages:  Math.ceil(total / limit) || 0,
+        hasNextPage: page < (Math.ceil(total / limit) || 0),
+        hasPrevPage: page > 1,
+      },
+    };
+  }
+
+  // ── Get single post ────────────────────────────────────────────────────────
+
+  async getPost(
+    postId: string,
+    requestingUserId: Types.ObjectId
+  ): Promise<{ post: IPopulatedPost; comments: IPopulatedComment[] }> {
+    const post = await postRepository.findById(new Types.ObjectId(postId));
+    if (!post) throw new Error('Post not found');
+
+    return {
+      post:     this.formatPost(post, requestingUserId),
+      comments: post.comments
+        .filter((c) => !c.isDeleted)
+        .map((c) => this.formatComment(c, requestingUserId)),
+    };
+  }
+
+  // ── Create post ────────────────────────────────────────────────────────────
+
+  async createPost(
+    userId: Types.ObjectId,
+    dto: CreatePostDto,
+    file?: Express.Multer.File
+  ): Promise<IPopulatedPost> {
+    const { text, mediaType, visibility = 'public' } = dto;
+    let { isReel = false } = dto;
+
+    if (mediaType !== 'text' && !file) {
+      throw new Error(`A ${mediaType} file is required for this post type`);
+    }
+    if (!text && mediaType === 'text') {
+      throw new Error('Text content is required for text posts');
+    }
+
+    if (isReel && mediaType !== 'video') {
+      isReel = false;
+    }
+
+    let mediaUrl:      string | null = null;
+    let mediaThumbnail: string | null = null;
+    let mediaDuration:  number | null = null;
+
+    if (file) {
+      if (mediaType === 'image') {
+        const uploaded = await uploadToCloudinary(file.buffer, {
+          folder:       'posts/images',
+          resource_type: 'image',
+        });
+        mediaUrl = uploaded.url;
+
+      } else if (mediaType === 'video') {
+        let uploaded = await uploadToCloudinary(file.buffer, {
+          folder:       'posts/videos',
+          resource_type: 'video',
+          eager:        [{ format: 'jpg', transformation: [{ start_offset: '1' }] }],
+        });
+
+        mediaDuration  = uploaded.duration ?? null;
+        mediaThumbnail = uploaded.thumbnailUrl ?? null;
+        mediaUrl       = uploaded.url;
+
+        if (isReel && mediaDuration !== null && mediaDuration > REEL_MAX_DURATION) {
+          const trimmed: ProcessedVideo = await trimVideoToMaxDuration(
+            file.buffer,
+            REEL_MAX_DURATION
+          );
+
+          await deleteFromCloudinary(uploaded.publicId, 'video');
+
+          const trimmedUpload = await uploadToCloudinary(
+            Buffer.from(trimmed.url), 
+            {
+              folder:       'posts/reels',
+              resource_type: 'video',
+              eager:        [{ format: 'jpg', transformation: [{ start_offset: '1' }] }],
+            }
+          );
+
+          mediaUrl       = trimmedUpload.url;
+          mediaThumbnail = trimmedUpload.thumbnailUrl ?? mediaThumbnail;
+          mediaDuration  = trimmed.duration;
+        }
+
+        if (isReel && mediaDuration !== null && mediaDuration > REEL_MAX_DURATION) {
+          isReel = false;
+        }
+      }
+    }
+
+    const post = await postRepository.create({
+      user: userId,
+      text: text || '',
+      mediaType,
+      mediaUrl,
+      mediaThumbnail,
+      mediaDuration,
+      isReel,
+      visibility,
+    });
+
+    const populated = await postRepository.findById(post._id as Types.ObjectId);
+    if (!populated) throw new Error('Failed to create post');
+
+    return this.formatPost(populated, userId);
+  }
+
+  // ── Update post ────────────────────────────────────────────────────────────
+
+  async updatePost(
+    postId: string,
+    userId: Types.ObjectId,
+    dto: UpdatePostDto
+  ): Promise<IPopulatedPost> {
+    const post = await postRepository.update(
+      new Types.ObjectId(postId),
+      userId,
+      dto
+    );
+    if (!post) throw new Error('Post not found or not authorized');
+    return this.formatPost(post, userId);
+  }
+
+  // ── Delete post ────────────────────────────────────────────────────────────
+
+  async deletePost(postId: string, userId: Types.ObjectId): Promise<void> {
+    const deleted = await postRepository.softDelete(
+      new Types.ObjectId(postId),
+      userId
+    );
+    if (!deleted) throw new Error('Post not found or not authorized');
+  }
+
+  // ── Like / Unlike post ─────────────────────────────────────────────────────
+
+  async likePost(postId: string, userId: Types.ObjectId) {
+    const post = await postRepository.likePost(
+      new Types.ObjectId(postId),
+      userId
+    );
+    if (!post) throw new Error('Post not found');
+    return {
+      likesCount: post.likes.length,
+      isLiked: true,
+    };
+  }
+
+  async unlikePost(postId: string, userId: Types.ObjectId) {
+    const post = await postRepository.unlikePost(
+      new Types.ObjectId(postId),
+      userId
+    );
+    if (!post) throw new Error('Post not found');
+    return {
+      likesCount: post.likes.length,
+      isLiked: false,
+    };
+  }
+
+  // ── Bookmark / Unbookmark ──────────────────────────────────────────────────
+
+  async bookmarkPost(postId: string, userId: Types.ObjectId) {
+    const post = await postRepository.bookmarkPost(
+      new Types.ObjectId(postId),
+      userId
+    );
+    if (!post) throw new Error('Post not found');
+    return { isBookmarked: true };
+  }
+
+  async unbookmarkPost(postId: string, userId: Types.ObjectId) {
+    const post = await postRepository.unbookmarkPost(
+      new Types.ObjectId(postId),
+      userId
+    );
+    if (!post) throw new Error('Post not found');
+    return { isBookmarked: false };
+  }
+
+  // ── Comment on post ────────────────────────────────────────────────────────
+
+  async addComment(
+    postId: string,
+    userId: Types.ObjectId,
+    text: string
+  ): Promise<IPopulatedComment> {
+    const post = await postRepository.addComment(
+      new Types.ObjectId(postId),
+      { user: userId, text, likes: [], replies: [], isDeleted: false } as Partial<IComment>
+    );
+    if (!post) throw new Error('Post not found');
+
+    const newComment = post.comments[0]; 
+    return this.formatComment(newComment, userId);
+  }
+
+  // ── Reply to comment ───────────────────────────────────────────────────────
+
+  async addReply(
+    postId: string,
+    commentId: string,
+    userId: Types.ObjectId,
+    text: string,
+    mentionedUserId?: string
+  ): Promise<IPopulatedReply> {
+    const replyData: Partial<IReply> = {
+      user:          userId,
+      text,
+      likes:         [],
+      isDeleted:     false,
+      mentionedUser: mentionedUserId
+        ? new Types.ObjectId(mentionedUserId)
+        : null,
+    };
+
+    const post = await postRepository.addReply(
+      new Types.ObjectId(postId),
+      new Types.ObjectId(commentId),
+      replyData
+    );
+    if (!post) throw new Error('Post or comment not found');
+
+    const comment = post.comments.find(
+      (c) => c._id.toString() === commentId
+    );
+    if (!comment) throw new Error('Comment not found');
+
+    const newReply = comment.replies[comment.replies.length - 1];
+    return this.formatReply(newReply, userId);
+  }
+
+  // ── Delete comment or reply ────────────────────────────────────────────────
+
+  async deleteComment(
+    postId: string,
+    commentId: string,
+    userId: Types.ObjectId
+  ): Promise<void> {
+    const post = await postRepository.deleteComment(
+      new Types.ObjectId(postId),
+      new Types.ObjectId(commentId),
+      userId
+    );
+    if (!post) throw new Error('Comment not found or not authorized');
+  }
+
+  async deleteReply(
+    postId: string,
+    commentId: string,
+    replyId: string,
+    userId: Types.ObjectId
+  ): Promise<void> {
+    const post = await postRepository.deleteReply(
+      new Types.ObjectId(postId),
+      new Types.ObjectId(commentId),
+      new Types.ObjectId(replyId),
+      userId
+    );
+    if (!post) throw new Error('Reply not found or not authorized');
+  }
+
+  // ── Like / Unlike comment ──────────────────────────────────────────────────
+
+  async likeComment(postId: string, commentId: string, userId: Types.ObjectId) {
+    const post = await postRepository.likeComment(
+      new Types.ObjectId(postId),
+      new Types.ObjectId(commentId),
+      userId
+    );
+    if (!post) throw new Error('Post or comment not found');
+
+    const comment = post.comments.find((c) => c._id.toString() === commentId);
+    return { likesCount: comment?.likes.length ?? 0, isLiked: true };
+  }
+
+  async unlikeComment(postId: string, commentId: string, userId: Types.ObjectId) {
+    const post = await postRepository.unlikeComment(
+      new Types.ObjectId(postId),
+      new Types.ObjectId(commentId),
+      userId
+    );
+    if (!post) throw new Error('Post or comment not found');
+
+    const comment = post.comments.find((c) => c._id.toString() === commentId);
+    return { likesCount: comment?.likes.length ?? 0, isLiked: false };
+  }
+
+  // ── Like / Unlike reply ────────────────────────────────────────────────────
+
+  async likeReply(
+    postId: string,
+    commentId: string,
+    replyId: string,
+    userId: Types.ObjectId
+  ) {
+    const post = await postRepository.likeReply(
+      new Types.ObjectId(postId),
+      new Types.ObjectId(commentId),
+      new Types.ObjectId(replyId),
+      userId
+    );
+    if (!post) throw new Error('Post, comment or reply not found');
+
+    const comment = post.comments.find((c) => c._id.toString() === commentId);
+    const reply   = comment?.replies.find((r) => r._id.toString() === replyId);
+    return { likesCount: reply?.likes.length ?? 0, isLiked: true };
+  }
+
+  async unlikeReply(
+    postId: string,
+    commentId: string,
+    replyId: string,
+    userId: Types.ObjectId
+  ) {
+    const post = await postRepository.unlikeReply(
+      new Types.ObjectId(postId),
+      new Types.ObjectId(commentId),
+      new Types.ObjectId(replyId),
+      userId
+    );
+    if (!post) throw new Error('Post, comment or reply not found');
+
+    const comment = post.comments.find((c) => c._id.toString() === commentId);
+    const reply   = comment?.replies.find((r) => r._id.toString() === replyId);
+    return { likesCount: reply?.likes.length ?? 0, isLiked: false };
+  }
+}
+
+export const postService = new PostService();

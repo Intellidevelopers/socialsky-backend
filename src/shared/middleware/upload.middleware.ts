@@ -1,19 +1,42 @@
 import multer from 'multer';
 
-const storage = multer.memoryStorage();
+// ── Allowed MIME types ─────────────────────────────────────────────────────────
+const ALLOWED_IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/webp', 'image/gif'];
+const ALLOWED_VIDEO_TYPES = ['video/mp4', 'video/quicktime', 'video/x-msvideo', 'video/webm'];
 
-const fileFilter = (req: any, file: any, cb: any) => {
-  if (file.mimetype.startsWith('image/')) {
-    cb(null, true);
-  } else {
-    cb(new Error('Only images are allowed'), false);
-  }
-};
+// ── Size limits ────────────────────────────────────────────────────────────────
+const IMAGE_MAX_SIZE = 10 * 1024 * 1024;  // 10 MB
+const VIDEO_MAX_SIZE = 200 * 1024 * 1024; // 200 MB (trimmed server-side for reels)
 
-export const upload = multer({
-  storage,
-  fileFilter,
+// ── Generic post upload (image OR video) ──────────────────────────────────────
+export const postUpload = multer({
+  storage: multer.memoryStorage(),
   limits: {
-    fileSize: 5 * 1024 * 1024, // 5MB
+    fileSize: VIDEO_MAX_SIZE, // generous limit; video.service trims reels
+  },
+  fileFilter: (_req, file, cb) => {
+    const allowed = [...ALLOWED_IMAGE_TYPES, ...ALLOWED_VIDEO_TYPES];
+    if (allowed.includes(file.mimetype)) {
+      cb(null, true);
+    } else {
+      cb(
+        new Error(
+          `Unsupported file type: ${file.mimetype}. Allowed: jpg, png, webp, gif, mp4, mov, avi, webm`
+        ) as any
+      );
+    }
+  },
+});
+
+// ── Image-only upload (kept for other modules e.g. avatar) ────────────────────
+export const imageUpload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: IMAGE_MAX_SIZE },
+  fileFilter: (_req, file, cb) => {
+    if (ALLOWED_IMAGE_TYPES.includes(file.mimetype)) {
+      cb(null, true);
+    } else {
+      cb(new Error('Only image files are allowed (jpg, png, webp, gif)') as any);
+    }
   },
 });

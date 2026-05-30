@@ -1,0 +1,288 @@
+import { Types } from 'mongoose';
+import Post from './posts.schema';
+import { IPost, IComment, IReply } from './posts.interface';
+import { FeedQueryDto } from './posts.types';
+
+// Fields to populate on the post owner and comment/reply authors
+const USER_SELECT = '_id username fullName profilePhoto';
+
+export class PostRepository {
+  // ── Feed ───────────────────────────────────────────────────────────────────
+
+  async getFeed(
+    requestingUserId: Types.ObjectId,
+    query: FeedQueryDto
+  ) {
+    const page = Number(query.page) || 1;
+    const limit = Number(query.limit) || 10;
+    const reelsOnly = String(query.reelsOnly) === 'true';
+
+    const skip = (page - 1) * limit;
+
+    const baseFilter: Record<string, unknown> = {
+      isDeleted: false,
+      visibility: { $in: ['public', 'friends'] },
+    };
+
+    if (reelsOnly) {
+      baseFilter.isReel = true;
+      baseFilter.mediaType = 'video';
+    } else {
+      // Return normal posts (not reels)
+      baseFilter.isReel = { $ne: true };
+    }
+
+    const [posts, total] = await Promise.all([
+      Post.find(baseFilter)
+        .populate('user', USER_SELECT)
+        .sort({ createdAt: -1 })
+        .skip(skip)
+        .limit(limit)
+        .lean(),
+      Post.countDocuments(baseFilter),
+    ]);
+
+    return { posts, total };
+  }
+
+  // ── Single post (with comments) ────────────────────────────────────────────
+
+  async findById(postId: Types.ObjectId): Promise<IPost | null> {
+    return Post.findOne({ _id: postId, isDeleted: false })
+      .populate('user', USER_SELECT)
+      .populate('comments.user', USER_SELECT)
+      .populate('comments.replies.user', USER_SELECT)
+      .populate('comments.replies.mentionedUser', USER_SELECT);
+  }
+
+  // ── Create ─────────────────────────────────────────────────────────────────
+
+  async create(data: Partial<IPost>): Promise<IPost> {
+    const post = new Post(data);
+    return post.save();
+  }
+
+  // ── Update ─────────────────────────────────────────────────────────────────
+
+  async update(
+    postId: Types.ObjectId,
+    userId: Types.ObjectId,
+    data: Partial<Pick<IPost, 'text' | 'visibility'>>
+  ): Promise<IPost | null> {
+    return Post.findOneAndUpdate(
+      { _id: postId, user: userId, isDeleted: false },
+      { $set: data },
+      { returnDocument: 'after' }
+    ).populate('user', USER_SELECT);
+  }
+
+  // ── Soft delete ────────────────────────────────────────────────────────────
+
+  async softDelete(
+    postId: Types.ObjectId,
+    userId: Types.ObjectId
+  ): Promise<boolean> {
+    const result = await Post.updateOne(
+      { _id: postId, user: userId, isDeleted: false },
+      { $set: { isDeleted: true } }
+    );
+    return result.modifiedCount > 0;
+  }
+
+  // ── Like / Unlike post ─────────────────────────────────────────────────────
+
+  async likePost(
+    postId: Types.ObjectId,
+    userId: Types.ObjectId
+  ): Promise<IPost | null> {
+    return Post.findOneAndUpdate(
+      { _id: postId, isDeleted: false },
+      { $addToSet: { likes: userId } },
+      { returnDocument: 'after' }
+    );
+  }
+
+  async unlikePost(
+    postId: Types.ObjectId,
+    userId: Types.ObjectId
+  ): Promise<IPost | null> {
+    return Post.findOneAndUpdate(
+      { _id: postId, isDeleted: false },
+      { $pull: { likes: userId } },
+      { returnDocument: 'after' }
+    );
+  }
+
+  // ── Bookmark / Unbookmark ──────────────────────────────────────────────────
+
+  async bookmarkPost(
+    postId: Types.ObjectId,
+    userId: Types.ObjectId
+  ): Promise<IPost | null> {
+    return Post.findOneAndUpdate(
+      { _id: postId, isDeleted: false },
+      { $addToSet: { bookmarks: userId } },
+      { returnDocument: 'after' }
+    );
+  }
+
+  async unbookmarkPost(
+    postId: Types.ObjectId,
+    userId: Types.ObjectId
+  ): Promise<IPost | null> {
+    return Post.findOneAndUpdate(
+      { _id: postId, isDeleted: false },
+      { $pull: { bookmarks: userId } },
+      { returnDocument: 'after' }
+    );
+  }
+
+  // ── Comments ───────────────────────────────────────────────────────────────
+
+  async addComment(
+    postId: Types.ObjectId,
+    comment: Partial<IComment>
+  ): Promise<IPost | null> {
+    return Post.findOneAndUpdate(
+      { _id: postId, isDeleted: false },
+      { $push: { comments: { $each: [comment], $position: 0 } } },
+      { returnDocument: 'after' }
+    )
+      .populate('comments.user', USER_SELECT)
+      .populate('comments.replies.user', USER_SELECT);
+  }
+
+  async deleteComment(
+    postId: Types.ObjectId,
+    commentId: Types.ObjectId,
+    userId: Types.ObjectId
+  ): Promise<IPost | null> {
+    return Post.findOneAndUpdate(
+      {
+        _id: postId,
+        isDeleted: false,
+        'comments._id': commentId,
+        'comments.user': userId,
+      },
+      { $set: { 'comments.$.isDeleted': true } },
+      { returnDocument: 'after' }
+    );
+  }
+
+  // ── Replies ────────────────────────────────────────────────────────────────
+
+  async addReply(
+    postId: Types.ObjectId,
+    commentId: Types.ObjectId,
+    reply: Partial<IReply>
+  ): Promise<IPost | null> {
+    return Post.findOneAndUpdate(
+      {
+        _id: postId,
+        isDeleted: false,
+        'comments._id': commentId,
+        'comments.isDeleted': false,
+      },
+      { $push: { 'comments.$.replies': reply } },
+      { returnDocument: 'after' }
+    )
+      .populate('comments.user', USER_SELECT)
+      .populate('comments.replies.user', USER_SELECT)
+      .populate('comments.replies.mentionedUser', USER_SELECT);
+  }
+
+  async deleteReply(
+    postId: Types.ObjectId,
+    commentId: Types.ObjectId,
+    replyId: Types.ObjectId,
+    userId: Types.ObjectId
+  ): Promise<IPost | null> {
+    return Post.findOneAndUpdate(
+      {
+        _id: postId,
+        isDeleted: false,
+        'comments._id': commentId,
+      },
+      {
+        $set: {
+          'comments.$[comment].replies.$[reply].isDeleted': true,
+        },
+      },
+      {
+        arrayFilters: [
+          { 'comment._id': commentId },
+          { 'reply._id': replyId, 'reply.user': userId },
+        ],
+        returnDocument: 'after',
+      }
+    );
+  }
+
+  // ── Like / Unlike comment ──────────────────────────────────────────────────
+
+  async likeComment(
+    postId: Types.ObjectId,
+    commentId: Types.ObjectId,
+    userId: Types.ObjectId
+  ): Promise<IPost | null> {
+    return Post.findOneAndUpdate(
+      { _id: postId, isDeleted: false, 'comments._id': commentId },
+      { $addToSet: { 'comments.$.likes': userId } },
+      { returnDocument: 'after' }
+    );
+  }
+
+  async unlikeComment(
+    postId: Types.ObjectId,
+    commentId: Types.ObjectId,
+    userId: Types.ObjectId
+  ): Promise<IPost | null> {
+    return Post.findOneAndUpdate(
+      { _id: postId, isDeleted: false, 'comments._id': commentId },
+      { $pull: { 'comments.$.likes': userId } },
+      { returnDocument: 'after' }
+    );
+  }
+
+  // ── Like / Unlike reply ────────────────────────────────────────────────────
+
+  async likeReply(
+    postId: Types.ObjectId,
+    commentId: Types.ObjectId,
+    replyId: Types.ObjectId,
+    userId: Types.ObjectId
+  ): Promise<IPost | null> {
+    return Post.findOneAndUpdate(
+      { _id: postId, isDeleted: false, 'comments._id': commentId },
+      { $addToSet: { 'comments.$[comment].replies.$[reply].likes': userId } },
+      {
+        arrayFilters: [
+          { 'comment._id': commentId },
+          { 'reply._id': replyId },
+        ],
+        returnDocument: 'after',
+      }
+    );
+  }
+
+  async unlikeReply(
+    postId: Types.ObjectId,
+    commentId: Types.ObjectId,
+    replyId: Types.ObjectId,
+    userId: Types.ObjectId
+  ): Promise<IPost | null> {
+    return Post.findOneAndUpdate(
+      { _id: postId, isDeleted: false, 'comments._id': commentId },
+      { $pull: { 'comments.$[comment].replies.$[reply].likes': userId } },
+      {
+        arrayFilters: [
+          { 'comment._id': commentId },
+          { 'reply._id': replyId },
+        ],
+        returnDocument: 'after',
+      }
+    );
+  }
+}
+
+export const postRepository = new PostRepository();

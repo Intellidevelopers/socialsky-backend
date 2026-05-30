@@ -1,0 +1,243 @@
+i want to create Post module for my backend that match my frontend structure, comment, reply to comment, like, bookmark, like comment.
+
+here is my related frontend codes. go through it the i will provide my backend structure or you tell me part of my backend to provide.
+
+here is the structure.
+backend/
+│
+├── src/
+│   │
+│   ├── app.ts
+│   ├── server.ts
+│   │
+│   ├── config/
+│   │   ├── env.ts
+│   │   ├── database.ts
+│   │   ├── redis.ts
+│   │   └── socket.ts
+│   │
+│   ├── shared/
+│   │   ├── middleware/
+│   │   ├── utils/
+│   │   ├── constants/
+│   │   ├── errors/
+│   │   ├── logger/
+│   │   ├── services/
+│   │   ├── types/
+│   │   └── responses/
+│   │
+│   ├── modules/
+│   │
+│   │   ├── auth/
+│   │   │   ├── auth.controller.ts
+│   │   │   ├── auth.service.ts
+│   │   │   ├── auth.repository.ts
+│   │   │   ├── auth.routes.ts
+│   │   │   ├── auth.validation.ts
+│   │   │   ├── auth.interface.ts
+│   │   │   ├── auth.schema.ts
+│   │   │   └── auth.types.ts
+│   │   │
+│   │   ├── users/
+│   │   ├── reels/
+│   │   ├── posts/
+│   │   ├── stories/
+│   │   ├── chat/
+│   │   ├── notifications/
+│   │   ├── recommendations/
+│   │   ├── sounds/
+│   │   ├── ai/
+│   │   └── settings/
+│   │
+│   ├── jobs/
+│   │   ├── queues/
+│   │   ├── workers/
+│   │   └── processors/
+│   │
+│   ├── websocket/
+│   │   ├── handlers/
+│   │   ├── events/
+│   │   └── socket.server.ts
+│   │
+│   └── routes/
+│       └── index.ts
+│
+├── uploads/
+│
+├── docker/
+│
+├── .env
+├── .gitignore
+├── docker-compose.yml
+├── package.json
+├── tsconfig.json
+└── README.md
+      
+
+
+```typescriptreact
+import React from 'react';
+import { 
+  ScrollView, 
+  StyleSheet, 
+} from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import { useThemeStore } from '../../store/themeStore';
+
+// Components
+import Header from '../../components/Home/Header';
+import Stories from '../../components/Home/Stories';
+import PostList from '../../components/Home/PostList';
+
+const STORIES = [
+  { id: 1, name: 'Me', image: require('../../assets/me.png'), hasStory: true, isMe: true },
+  { id: 2, name: 'Uday', image: require('../../assets/images/8.jpg'), hasStory: true, isLive: false },
+  { id: 3, name: 'Liam', image: require('../../assets/images/1.jpg'), hasStory: true },
+  { id: 4, name: 'Emma', image: require('../../assets/images/2.jpg'), hasStory: true },
+  { id: 5, name: 'Noah', image: require('../../assets/images/3.jpg'), hasStory: true },
+  { id: 6, name: 'Sola', image: require('../../assets/images/4.jpg'), hasStory: true },
+  { id: 7, name: 'Racheal', image: require('../../assets/images/5.jpg'), hasStory: true },
+  { id: 8, name: 'Cyndy', image: require('../../assets/images/6.jpg'), hasStory: true },
+  { id: 9, name: 'Bliss', image: require('../../assets/images/7.jpg'), hasStory: true },
+];
+
+const POSTS = [
+  {
+    id: 1,
+    user: 'Uday Dholakiya',
+    avatar: require('../../assets/images/8.jpg'),
+    time: '1h ago',
+    text: 'Art and cultural pilgrimages: Explore destinations through the lens of art, whether it\'s street art...',
+    image: require('../../assets/images/post1.jpg'),
+    likes: '50K',
+    comments: '2K',
+    shares: '850',
+  },
+  {
+    id: 2,
+    user: 'Imran Ali Dina',
+    avatar: require('../../assets/images/1.jpg'),
+    time: '1h ago',
+    text: 'Music and festival tours: Travel to experience the music culture—think global festivals...',
+    image: require('../../assets/images/post2.jpg'),
+    likes: '42K',
+    comments: '1.5K',
+    shares: '600',
+  },
+    {
+    id: 3,
+    user: 'Cyndy Blessing',
+    avatar: require('../../assets/images/6.jpg'),
+    time: '1h ago',
+    text: 'Music and festival tours: Travel to experience the music culture—think global festivals...',
+    image: require('../../assets/images/post3.jpg'),
+    likes: '42K',
+    comments: '1.5K',
+    shares: '600',
+  }
+];
+
+const FeedsScreen = ({ navigation }: any) => {
+  const { theme } = useThemeStore() as any;
+
+  return (
+    <SafeAreaView style={[styles.container, { backgroundColor: theme.background }]}>
+      <Header theme={theme} navigation={navigation} />
+
+      <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.scrollContent}>
+        <Stories theme={theme} stories={STORIES} />
+        <PostList theme={theme} posts={POSTS} navigation={navigation} />
+      </ScrollView>
+    </SafeAreaView>
+  );
+};
+
+const styles = StyleSheet.create({
+  container: { flex: 1 },
+  scrollContent: { paddingBottom: 100 },
+});
+
+export default FeedsScreen;
+
+```
+
+
+```typescriptreact
+import React from 'react';
+import { View } from 'react-native';
+import { ThemeType } from '../../constants/theme';
+import PostItem from './PostItem';
+import { ImageSourcePropType } from 'react-native';
+
+
+
+interface Post {
+  id: number;
+  user: string;
+  avatar: ImageSourcePropType;
+  time: string;
+  text: string;
+  image: ImageSourcePropType;
+  likes: string;
+  comments: string;
+  shares: string;
+}
+
+interface PostListProps {
+  theme: ThemeType;
+  posts: Post[];
+  navigation: any;
+}
+
+const PostList = ({ theme, posts, navigation }: PostListProps) => {
+  return (
+    <View>
+      {posts.map((post) => (
+        <PostItem 
+          key={post.id} 
+          theme={theme} 
+          post={{
+            ...post,
+            avatar: post.avatar,
+            image: post.image
+          }} 
+          navigation={navigation} 
+        />
+      ))}
+    </View>
+  );
+};
+
+export default PostList;
+
+```
+
+posts/
+├── posts.schema.ts          (MongoDB schemas)
+├── posts.interface.ts       (TypeScript interfaces)
+├── posts.types.ts           (DTOs & request types)
+├── posts.repository.ts      (Database queries)
+├── posts.service.ts         (Business logic)
+├── posts.controller.ts      (Route handlers)
+├── posts.routes.ts          (Express routes)
+└── posts.validation.ts      (Input validation)
+
+POST   /api/v1/posts                  - Create post
+GET    /api/v1/posts                  - Get feed (paginated)
+GET    /api/v1/posts/:id              - Get single post with comments
+PATCH  /api/v1/posts/:id              - Edit post
+DELETE /api/v1/posts/:id              - Delete post
+
+POST   /api/v1/posts/:id/like         - Like post
+DELETE /api/v1/posts/:id/like         - Unlike post
+POST   /api/v1/posts/:id/bookmark     - Bookmark post
+DELETE /api/v1/posts/:id/bookmark     - Unbookmark post
+
+POST   /api/v1/posts/:id/comments           - Comment on post
+POST   /api/v1/posts/:id/comments/:cId      - Reply to comment
+DELETE /api/v1/posts/:id/comments/:cId      - Delete comment/reply
+
+POST   /api/v1/posts/:id/comments/:cId/like       - Like comment
+DELETE /api/v1/posts/:id/comments/:cId/like       - Unlike comment
+POST   /api/v1/posts/:id/comments/:cId/replies/:rId/like  - Like reply
+DELETE /api/v1/posts/:id/comments/:cId/replies/:rId/like  - Unlike reply

@@ -1,0 +1,52 @@
+import { body, query, param } from 'express-validator';
+
+const visibilityEnum = ['public', 'friends', 'private'];
+const mediaTypeEnum = ['image', 'video', 'text'];
+
+export const createPostSchema = [
+  body('text').optional().trim().isLength({ max: 2000 }).withMessage('Text too long'),
+  body('mediaType').isIn(mediaTypeEnum).withMessage('Invalid media type'),
+  body('isReel')
+    .optional()
+    .customSanitizer((v) => v === 'true' || v === true)
+    .isBoolean()
+    .withMessage('isReel must be a boolean'),
+  body('visibility').optional().isIn(visibilityEnum).withMessage('Invalid visibility'),
+];
+
+export const updatePostSchema = [
+  body('text').optional().trim().isLength({ max: 2000 }).withMessage('Text too long'),
+  body('visibility').optional().isIn(visibilityEnum).withMessage('Invalid visibility'),
+];
+
+export const createCommentSchema = [
+  body('text').trim().notEmpty().withMessage('Comment cannot be empty').isLength({ max: 300 }).withMessage('Comment too long'),
+];
+
+export const createReplySchema = [
+  body('text').trim().notEmpty().withMessage('Reply cannot be empty').isLength({ max: 300 }).withMessage('Reply too long'),
+  body('mentionedUserId').optional().isMongoId().withMessage('Invalid user ID'),
+];
+
+export const feedQuerySchema = [
+  query('page').optional().isInt({ min: 1 }).toInt().default(1),
+  query('limit').optional().isInt({ min: 1, max: 50 }).toInt().default(10),
+  query('reelsOnly')
+    .optional()
+    .customSanitizer((v) => v === 'true' || v === true),
+];
+
+export const postIdParamSchema = [
+  param('id').isMongoId().withMessage('Invalid post ID'),
+];
+
+export const commentParamSchema = [
+  param('id').isMongoId().withMessage('Invalid post ID'),
+  param('cId').isMongoId().withMessage('Invalid comment ID'),
+];
+
+export const replyParamSchema = [
+  param('id').isMongoId().withMessage('Invalid post ID'),
+  param('cId').isMongoId().withMessage('Invalid comment ID'),
+  param('rId').isMongoId().withMessage('Invalid reply ID'),
+];

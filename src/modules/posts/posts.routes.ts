@@ -1,0 +1,81 @@
+import { Router } from 'express';
+import { postController } from './posts.controller';
+import { authenticate } from '../../shared/middleware/auth.middleware';
+import { validate } from '../../shared/middleware/validate.middleware';
+import {
+  createPostSchema,
+  updatePostSchema,
+  createCommentSchema,
+  createReplySchema,
+  feedQuerySchema,
+  postIdParamSchema,
+  commentParamSchema,
+  replyParamSchema,
+} from './posts.validation';
+import { postUpload } from '../../shared/middleware/upload.middleware';
+
+const router = Router();
+
+// All post routes require authentication
+router.use(authenticate);
+
+// ── Feed & Single post ─────────────────────────────────────────────────────────
+router.get('/', validate(feedQuerySchema), postController.getFeed);
+
+router.get('/:id', validate(postIdParamSchema), postController.getPost);
+
+// ── Create / Update / Delete post ─────────────────────────────────────────────
+router.post('/', postUpload.single('file'), validate(createPostSchema), postController.createPost);
+
+router.patch('/:id', validate([...postIdParamSchema, ...updatePostSchema]), postController.updatePost);
+
+router.delete('/:id', validate(postIdParamSchema), postController.deletePost);
+
+// ── Like / Unlike post ─────────────────────────────────────────────────────────
+router.post('/:id/like',    validate(postIdParamSchema), postController.likePost);
+router.delete('/:id/like',  validate(postIdParamSchema), postController.unlikePost);
+
+// ── Bookmark / Unbookmark ──────────────────────────────────────────────────────
+router.post('/:id/bookmark',   validate(postIdParamSchema), postController.bookmarkPost);
+router.delete('/:id/bookmark', validate(postIdParamSchema), postController.unbookmarkPost);
+
+// ── Comments ───────────────────────────────────────────────────────────────────
+router.post('/:id/comments', validate([...postIdParamSchema, ...createCommentSchema]), postController.addComment);
+
+router.post(
+  '/:id/comments/:cId',
+  validate([...commentParamSchema, ...createReplySchema]),
+  postController.addReply
+);
+
+router.delete(
+  '/:id/comments/:cId',
+  validate(commentParamSchema),
+  postController.deleteComment
+);
+
+// ── Like / Unlike comment ──────────────────────────────────────────────────────
+router.post(
+  '/:id/comments/:cId/like',
+  validate(commentParamSchema),
+  postController.likeComment
+);
+router.delete(
+  '/:id/comments/:cId/like',
+  validate(commentParamSchema),
+  postController.unlikeComment
+);
+
+// ── Like / Unlike reply ────────────────────────────────────────────────────────
+router.post(
+  '/:id/comments/:cId/replies/:rId/like',
+  validate(replyParamSchema),
+  postController.likeReply
+);
+router.delete(
+  '/:id/comments/:cId/replies/:rId/like',
+  validate(replyParamSchema),
+  postController.unlikeReply
+);
+
+export default router;
