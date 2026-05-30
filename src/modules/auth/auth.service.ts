@@ -257,6 +257,16 @@ export const getProfile = async (userId: string) => {
   return { user };
 };
 
+export const getPublicProfile = async (userId: string) => {
+  const user = await AuthRepository.findUserById(userId);
+  if (!user) {
+    const error: any = new Error('User not found');
+    error.statusCode = 404;
+    throw error;
+  }
+  return { user };
+};
+
 export const logout = async (token: string) => {
   // Decode token to get expiry
   const decoded: any = jwt.decode(token);

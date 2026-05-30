@@ -1,4 +1,4 @@
-import { body } from 'express-validator';
+import { body, param } from 'express-validator';
 
 export const registerSchema = [
   body('email').isEmail().withMessage('Please provide a valid email'),
@@ -57,4 +57,8 @@ export const updateProfileSchema = [
       return value;
     })
     .isArray().withMessage('Interests must be an array'),
+];
+
+export const publicProfileSchema = [
+  param('userId').isMongoId().withMessage('Invalid user ID'),
 ];

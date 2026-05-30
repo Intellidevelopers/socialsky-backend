@@ -149,6 +149,19 @@ export const getProfile = async (req: Request, res: Response, next: NextFunction
   }
 };
 
+export const getPublicProfile = async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const userId = req.params.userId as string;
+    const result = await AuthService.getPublicProfile(userId);
+    res.status(200).json({
+      status: 'success',
+      data: result,
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
 export const logout = async (req: Request, res: Response, next: NextFunction) => {
   try {
     const token = (req as any).token;
