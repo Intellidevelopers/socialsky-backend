@@ -177,6 +177,7 @@ export const resetPassword = async (data: ResetPasswordDTO) => {
 };
 
 export const registerPushToken = async (userId: string, pushToken: string) => {
+  console.log(`Registering push token for user ${userId}: ${pushToken}`);
   const user = await AuthRepository.updatePushToken(userId, pushToken);
   if (!user) {
     throw new Error('User not found');

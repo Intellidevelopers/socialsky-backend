@@ -26,6 +26,7 @@ export const authenticate = async (req: Request, res: Response, next: NextFuncti
     }
 
     const decoded = jwt.verify(token, env.JWT.SECRET) as { id: string };
+    console.log(`Authenticated user ID: ${decoded.id}`);
     (req as any).user = decoded;
     (req as any).token = token; // Store token for logout
     next();
