@@ -7,6 +7,9 @@ import { EmailService } from '../../shared/services/email.service';
 import { sendPushNotification } from '../../shared/services/push-notification.service';
 import { env } from '../../config/env';
 import cloudinary from '../../config/cloudinary';
+import { postService } from '../posts/posts.service';
+import { followService } from '../follow/follow.service';
+import { Types } from 'mongoose';
 
 const generateToken = (id: string) => {
   return jwt.sign({ id }, env.JWT.SECRET as string, {
@@ -254,7 +257,8 @@ export const getProfile = async (userId: string) => {
   if (!user) {
     throw new Error('User not found');
   }
-  return { user };
+  const stats = await followService.getStats(userId);
+  return { user, stats };
 };
 
 export const getPublicProfile = async (userId: string) => {
@@ -264,7 +268,25 @@ export const getPublicProfile = async (userId: string) => {
     error.statusCode = 404;
     throw error;
   }
-  return { user };
+
+  const [stats, posts] = await Promise.all([
+    followService.getStats(userId),
+    postService.getUserPosts(new Types.ObjectId(userId), { page: 1, limit: 10 })
+  ]);
+
+  return { 
+    user: {
+      id: user._id,
+      fullName: user.fullName,
+      username: user.username,
+      profilePhoto: user.profilePhoto,
+      coverImage: user.coverImage,
+      bio: user.bio,
+      interests: user.interests,
+    },
+    stats,
+    posts: posts.data
+  };
 };
 
 export const logout = async (token: string) => {

@@ -1,0 +1,73 @@
+import { Types } from 'mongoose';
+import { followRepository } from './follow.repository';
+import { FollowQueryDto, FollowStats } from './follow.types';
+
+export class FollowService {
+  async followUser(followerId: Types.ObjectId, followingId: string) {
+    if (followerId.toString() === followingId) {
+      throw new Error('You cannot follow yourself');
+    }
+
+    const followingObjectId = new Types.ObjectId(followingId);
+    const alreadyFollowing = await followRepository.isFollowing(followerId, followingObjectId);
+    
+    if (alreadyFollowing) {
+      throw new Error('Already following this user');
+    }
+
+    return followRepository.follow(followerId, followingObjectId);
+  }
+
+  async unfollowUser(followerId: Types.ObjectId, followingId: string) {
+    const followingObjectId = new Types.ObjectId(followingId);
+    const result = await followRepository.unfollow(followerId, followingObjectId);
+    
+    if (!result) {
+      throw new Error('You are not following this user');
+    }
+    
+    return result;
+  }
+
+  async getFollowers(userId: string, query: FollowQueryDto) {
+    const { followers, total } = await followRepository.getFollowers(new Types.ObjectId(userId), query);
+    const page = Number(query.page) || 1;
+    const limit = Number(query.limit) || 10;
+
+    return {
+      data: followers.map((f: any) => f.follower),
+      pagination: {
+        page,
+        limit,
+        total,
+        totalPages: Math.ceil(total / limit) || 0,
+        hasNextPage: page < (Math.ceil(total / limit) || 0),
+        hasPrevPage: page > 1,
+      },
+    };
+  }
+
+  async getFollowing(userId: string, query: FollowQueryDto) {
+    const { following, total } = await followRepository.getFollowing(new Types.ObjectId(userId), query);
+    const page = Number(query.page) || 1;
+    const limit = Number(query.limit) || 10;
+
+    return {
+      data: following.map((f: any) => f.following),
+      pagination: {
+        page,
+        limit,
+        total,
+        totalPages: Math.ceil(total / limit) || 0,
+        hasNextPage: page < (Math.ceil(total / limit) || 0),
+        hasPrevPage: page > 1,
+      },
+    };
+  }
+
+  async getStats(userId: string): Promise<FollowStats> {
+    return followRepository.getStats(new Types.ObjectId(userId));
+  }
+}
+
+export const followService = new FollowService();
