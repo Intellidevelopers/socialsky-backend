@@ -96,12 +96,21 @@ export class FollowController {
 
   getStats = async (req: Request, res: Response, next: NextFunction) => {
     try {
-      const userId = (req.params.userId || (req as any).user.id) as string;
-      const stats = await followService.getStats(userId);
+      const targetUserId = (req.params.userId || (req as any).user.id) as string;
+      const requestingUserId = (req as any).user.id as string;
+      
+      const [stats, isFollowing] = await Promise.all([
+        followService.getStats(targetUserId),
+        followService.isFollowing(requestingUserId, targetUserId)
+      ]);
+
       res.status(200).json({
         status: 'success',
         message: 'Follow stats retrieved',
-        data: stats,
+        data: {
+          ...stats,
+          isFollowing
+        },
       });
     } catch (err) {
       logger.error('Error in getStats:', err);

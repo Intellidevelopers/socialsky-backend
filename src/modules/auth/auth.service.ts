@@ -258,10 +258,16 @@ export const getProfile = async (userId: string) => {
     throw new Error('User not found');
   }
   const stats = await followService.getStats(userId);
-  return { user, stats };
+  return { 
+    user, 
+    stats: {
+      ...stats,
+      isFollowing: false // Cannot follow oneself
+    } 
+  };
 };
 
-export const getPublicProfile = async (userId: string) => {
+export const getPublicProfile = async (userId: string, requestingUserId: string) => {
   const user = await AuthRepository.findUserById(userId);
   if (!user) {
     const error: any = new Error('User not found');
@@ -269,9 +275,10 @@ export const getPublicProfile = async (userId: string) => {
     throw error;
   }
 
-  const [stats, posts] = await Promise.all([
+  const [stats, posts, isFollowing] = await Promise.all([
     followService.getStats(userId),
-    postService.getUserPosts(new Types.ObjectId(userId), { page: 1, limit: 10 })
+    postService.getUserPosts(new Types.ObjectId(userId), { page: 1, limit: 10 }),
+    followService.isFollowing(requestingUserId, userId)
   ]);
 
   return { 
@@ -284,7 +291,10 @@ export const getPublicProfile = async (userId: string) => {
       bio: user.bio,
       interests: user.interests,
     },
-    stats,
+    stats: {
+      ...stats,
+      isFollowing
+    },
     posts: posts.data
   };
 };

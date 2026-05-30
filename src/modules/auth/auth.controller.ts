@@ -152,7 +152,8 @@ export const getProfile = async (req: Request, res: Response, next: NextFunction
 export const getPublicProfile = async (req: Request, res: Response, next: NextFunction) => {
   try {
     const userId = req.params.userId as string;
-    const result = await AuthService.getPublicProfile(userId);
+    const requestingUserId = (req as any).user?.id as string;
+    const result = await AuthService.getPublicProfile(userId, requestingUserId);
     res.status(200).json({
       status: 'success',
       data: result,

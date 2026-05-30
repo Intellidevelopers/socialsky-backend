@@ -68,6 +68,14 @@ export class FollowService {
   async getStats(userId: string): Promise<FollowStats> {
     return followRepository.getStats(new Types.ObjectId(userId));
   }
+
+  async isFollowing(followerId: string, followingId: string): Promise<boolean> {
+    if (followerId === followingId) return false;
+    return followRepository.isFollowing(
+      new Types.ObjectId(followerId),
+      new Types.ObjectId(followingId)
+    );
+  }
 }
 
 export const followService = new FollowService();
