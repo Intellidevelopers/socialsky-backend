@@ -1,6 +1,5 @@
 import bcrypt from 'bcrypt';
 import jwt from 'jsonwebtoken';
-import crypto from 'crypto';
 import * as AuthRepository from './auth.repository';
 import { RegisterDTO, LoginDTO, ForgotPasswordDTO, ResetPasswordDTO, UpdateProfileDTO } from './auth.types';
 import { OTPService } from '../../shared/services/otp.service';
@@ -132,22 +131,31 @@ export const forgotPassword = async (data: ForgotPasswordDTO) => {
     throw new Error('User not found');
   }
 
-  const resetToken = crypto.randomBytes(32).toString('hex');
-  const hashedToken = crypto.createHash('sha256').update(resetToken).digest('hex');
-  const expires = new Date(Date.now() + 3600000); // 1 hour
+  const otp = OTPService.generateOTP();
+  await OTPService.storeOTP(data.email, otp, 'password');
+  await EmailService.sendPasswordResetOTPEmail(data.email, otp);
 
-  await AuthRepository.setResetToken(data.email, hashedToken, expires);
-  await EmailService.sendPasswordResetEmail(data.email, resetToken);
+  return { message: 'Password reset OTP sent to your email' };
+};
 
-  return { message: 'Password reset email sent' };
+export const verifyPasswordResetOTP = async (email: string, otp: string) => {
+  const isValid = await OTPService.verifyOTP(email, otp, 'password');
+  if (!isValid) {
+    throw new Error('Invalid or expired OTP');
+  }
+
+  return { message: 'OTP verified successfully' };
 };
 
 export const resetPassword = async (data: ResetPasswordDTO) => {
-  const hashedToken = crypto.createHash('sha256').update(data.token).digest('hex');
-  const user = await AuthRepository.findUserByResetToken(hashedToken);
+  const isValid = await OTPService.verifyOTP(data.email, data.otp, 'password');
+  if (!isValid) {
+    throw new Error('Invalid or expired OTP');
+  }
 
+  const user = await AuthRepository.findUserByEmail(data.email);
   if (!user) {
-    throw new Error('Invalid or expired reset token');
+    throw new Error('User not found');
   }
 
   await AuthRepository.updatePassword(user._id.toString(), data.password);

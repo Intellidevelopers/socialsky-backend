@@ -8,7 +8,8 @@ export interface ForgotPasswordDTO {
 }
 
 export interface ResetPasswordDTO {
-  token: string;
+  email: string;
+  otp: string;
   password: string;
 }
 

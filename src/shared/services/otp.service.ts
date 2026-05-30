@@ -14,13 +14,13 @@ export class OTPService {
   /**
    * Store OTP in Redis
    */
-  static async storeOTP(email: string, otp: string): Promise<void> {
+  static async storeOTP(email: string, otp: string, type: 'auth' | 'password' = 'auth'): Promise<void> {
     try {
-      await redisClient.set(`otp:${email}`, otp, {
+      await redisClient.set(`otp:${type}:${email}`, otp, {
         EX: this.OTP_EXPIRY,
       });
     } catch (error) {
-      logger.error('Error storing OTP in Redis:', error);
+      logger.error(`Error storing ${type} OTP in Redis:`, error);
       throw new Error('Could not store OTP');
     }
   }
@@ -28,16 +28,16 @@ export class OTPService {
   /**
    * Verify OTP from Redis
    */
-  static async verifyOTP(email: string, otp: string): Promise<boolean> {
+  static async verifyOTP(email: string, otp: string, type: 'auth' | 'password' = 'auth'): Promise<boolean> {
     try {
-      const storedOTP = await redisClient.get(`otp:${email}`);
+      const storedOTP = await redisClient.get(`otp:${type}:${email}`);
       if (storedOTP === otp) {
-        await redisClient.del(`otp:${email}`);
+        await redisClient.del(`otp:${type}:${email}`);
         return true;
       }
       return false;
     } catch (error) {
-      logger.error('Error verifying OTP in Redis:', error);
+      logger.error(`Error verifying ${type} OTP in Redis:`, error);
       throw new Error('Could not verify OTP');
     }
   }

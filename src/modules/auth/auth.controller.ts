@@ -76,6 +76,19 @@ export const resetPassword = async (req: Request, res: Response, next: NextFunct
   }
 };
 
+export const verifyPasswordResetOTP = async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const { email, otp } = req.body;
+    const result = await AuthService.verifyPasswordResetOTP(email, otp);
+    res.status(200).json({
+      status: 'success',
+      data: result,
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
 export const registerPushToken = async (req: Request, res: Response, next: NextFunction) => {
   try {
     const { pushToken } = req.body;

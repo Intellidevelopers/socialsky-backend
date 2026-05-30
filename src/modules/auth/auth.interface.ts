@@ -11,8 +11,6 @@ export interface IUser extends Document {
   coverImage?: string;
   bio?: string;
   interests?: string[];
-  passwordResetToken?: string;
-  passwordResetExpires?: Date;
   createdAt: Date;
   updatedAt: Date;
 }

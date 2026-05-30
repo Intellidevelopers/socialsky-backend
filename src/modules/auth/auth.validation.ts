@@ -30,10 +30,16 @@ export const forgotPasswordSchema = [
 ];
 
 export const resetPasswordSchema = [
-  body('token').notEmpty().withMessage('Reset token is required'),
+  body('email').isEmail().withMessage('Please provide a valid email'),
+  body('otp').isLength({ min: 4, max: 4 }).withMessage('OTP must be 4 digits'),
   body('password')
     .isLength({ min: 8 })
     .withMessage('Password must be at least 8 characters long'),
+];
+
+export const verifyPasswordResetOTPSchema = [
+  body('email').isEmail().withMessage('Please provide a valid email'),
+  body('otp').isLength({ min: 4, max: 4 }).withMessage('OTP must be 4 digits'),
 ];
 
 export const updateProfileSchema = [

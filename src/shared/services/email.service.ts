@@ -46,24 +46,23 @@ export class EmailService {
   }
 
   /**
-   * Send Password Reset Email
+   * Send Password Reset OTP Email
    */
-  static async sendPasswordResetEmail(email: string, token: string): Promise<void> {
+  static async sendPasswordResetOTPEmail(email: string, otp: string): Promise<void> {
     try {
-      const resetURL = `${env.FRONTEND_URL}/reset-password?token=${token}`;
       const mailOptions = {
         from: env.SMTP.FROM,
         to: email,
-        subject: 'SocialSky - Password Reset Request',
+        subject: 'SocialSky - Password Reset Verification Code',
         html: `
           <div style="font-family: Arial, sans-serif; max-width: 600px; margin: auto; padding: 20px; border: 1px solid #ddd; border-radius: 10px;">
-            <h2 style="color: #333;">Password Reset</h2>
-            <p>You requested a password reset. Please click the link below to set a new password:</p>
-            <div style="text-align: center; margin: 30px 0;">
-              <a href="${resetURL}" style="background-color: #007bff; color: white; padding: 12px 24px; text-decoration: none; border-radius: 5px; font-weight: bold;">Reset Password</a>
+            <h2 style="color: #333;">Password Reset Request</h2>
+            <p>You requested to reset your password. Please use the following 4-digit verification code:</p>
+            <div style="font-size: 32px; font-weight: bold; color: #d9534f; letter-spacing: 5px; text-align: center; padding: 20px; background: #f9f9f9; border-radius: 5px; margin: 20px 0;">
+              ${otp}
             </div>
-            <p>This link will expire in 1 hour.</p>
-            <p>If you didn't request this, you can safely ignore this email.</p>
+            <p>This code will expire in 10 minutes.</p>
+            <p>If you didn't request this, please secure your account.</p>
             <hr style="border: 0; border-top: 1px solid #eee; margin: 20px 0;">
             <p style="font-size: 12px; color: #777;">&copy; 2026 SocialSky Inc.</p>
           </div>
@@ -71,10 +70,10 @@ export class EmailService {
       };
 
       await this.transporter.sendMail(mailOptions);
-      logger.info(`Password reset email sent to ${email}`);
+      logger.info(`Password reset OTP email sent to ${email}`);
     } catch (error) {
-      logger.error('Error sending password reset email:', error);
-      throw new Error('Could not send password reset email');
+      logger.error('Error sending password reset OTP email:', error);
+      throw new Error('Could not send password reset OTP email');
     }
   }
 

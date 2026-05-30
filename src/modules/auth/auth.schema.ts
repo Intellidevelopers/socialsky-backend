@@ -16,8 +16,6 @@ const userSchema = new Schema<IUser>(
     coverImage: { type: String, default: null },
     bio: { type: String, default: null },
     interests: { type: [String], default: [] },
-    passwordResetToken: { type: String, default: null },
-    passwordResetExpires: { type: Date, default: null },
   },
   { timestamps: true }
 );

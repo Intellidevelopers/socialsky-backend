@@ -11,6 +11,7 @@ import {
   pushTokenSchema,
   forgotPasswordSchema,
   resetPasswordSchema,
+  verifyPasswordResetOTPSchema,
   updateProfileSchema,
 } from './auth.validation';
 
@@ -22,6 +23,7 @@ router.post('/login', validate(loginSchema), AuthController.login);
 router.post('/verify-otp', validate(verifyOTPSchema), AuthController.verifyOTP);
 router.post('/resend-otp', validate(resendOTPSchema), AuthController.resendOTP);
 router.post('/forgot-password', validate(forgotPasswordSchema), AuthController.forgotPassword);
+router.post('/verify-password-otp', validate(verifyPasswordResetOTPSchema), AuthController.verifyPasswordResetOTP);
 router.post('/reset-password', validate(resetPasswordSchema), AuthController.resetPassword);
 
 // Protected routes
