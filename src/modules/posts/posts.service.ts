@@ -1,5 +1,6 @@
 import { Types } from 'mongoose';
 import { postRepository } from './posts.repository';
+import * as authRepository from '../auth/auth.repository';
 import {
   CreatePostDto,
   UpdatePostDto,
@@ -108,6 +109,7 @@ export class PostService {
       likesCount:    likes.length,
       isLiked:       likes.map(String).includes(userId),
       mentionedUser: reply.mentionedUser as unknown as IPopulatedUser | null,
+      replyId:       reply.replyId || null,
       createdAt:     reply.createdAt,
     };
   }
@@ -339,16 +341,32 @@ export class PostService {
     commentId: string,
     userId: Types.ObjectId,
     text: string,
-    mentionedUserId?: string
+    mentionedUserId?: string,
+    replyId?: string
   ): Promise<IPopulatedReply> {
+    let updatedText = text;
+
+    // If there's a mention, try to replace @username with @FullName
+    if (mentionedUserId) {
+      const mentionedUser = await authRepository.findUserById(mentionedUserId);
+      if (mentionedUser) {
+        const nameToUse = mentionedUser.fullName || mentionedUser.username;
+        if (mentionedUser.username) {
+          const mentionRegex = new RegExp(`@${mentionedUser.username}`, 'g');
+          updatedText = updatedText.replace(mentionRegex, `@${nameToUse}`);
+        }
+      }
+    }
+
     const replyData: Partial<IReply> = {
       user:          userId,
-      text,
+      text:          updatedText,
       likes:         [],
       isDeleted:     false,
       mentionedUser: mentionedUserId
         ? new Types.ObjectId(mentionedUserId)
         : null,
+      replyId: replyId ? new Types.ObjectId(replyId) : null,
     };
 
     const post = await postRepository.addReply(

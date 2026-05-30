@@ -26,6 +26,10 @@ const ReplySchema = new Schema<IReply>(
       ref: 'User',
       default: null,
     },
+    replyId: {
+      type: Schema.Types.ObjectId,
+      default: null,
+    },
     isDeleted: {
       type: Boolean,
       default: false,

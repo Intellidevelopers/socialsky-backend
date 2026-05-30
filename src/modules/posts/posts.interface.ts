@@ -13,6 +13,7 @@ export interface IReply extends Document {
   text: string;
   likes: Types.ObjectId[];
   mentionedUser: Types.ObjectId | null;
+  replyId: Types.ObjectId | null;
   isDeleted: boolean;
   createdAt: Date;
   updatedAt: Date;
@@ -83,6 +84,7 @@ export interface IPopulatedReply {
   likesCount: number;
   isLiked: boolean;
   mentionedUser: IPopulatedUser | null;
+  replyId: Types.ObjectId | null;
   createdAt: Date;
 }
 

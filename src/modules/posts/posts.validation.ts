@@ -26,6 +26,7 @@ export const createCommentSchema = [
 export const createReplySchema = [
   body('text').trim().notEmpty().withMessage('Reply cannot be empty').isLength({ max: 300 }).withMessage('Reply too long'),
   body('mentionedUserId').optional().isMongoId().withMessage('Invalid user ID'),
+  body('replyId').optional().isMongoId().withMessage('Invalid reply ID'),
 ];
 
 export const feedQuerySchema = [

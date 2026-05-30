@@ -175,13 +175,14 @@ export class PostController {
   addReply = async (req: Request, res: Response, next: NextFunction) => {
     try {
       const userId = (req as any).user.id;
-      const { text, mentionedUserId } = req.body;
+      const { text, mentionedUserId, replyId } = req.body;
       const reply = await postService.addReply(
         req.params.id as string,
         req.params.cId as string,
         new Types.ObjectId(userId),
         text,
-        mentionedUserId
+        mentionedUserId,
+        replyId
       );
       res.status(201).json({
         status: 'success',
