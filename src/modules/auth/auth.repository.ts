@@ -19,7 +19,13 @@ export const markEmailAsVerified = async (email: string) => {
 };
 
 export const updatePushToken = async (userId: string, pushToken: string) => {
-  return User.findByIdAndUpdate(userId, { pushToken }, { returnDocument: 'after' });
+  console.log('updatePushToken called with:', { userId, pushToken });
+  console.log('userId type:', typeof userId, 'length:', userId?.length);
+  
+  const user = await User.findByIdAndUpdate(userId, { pushToken }, { returnDocument: 'after' });
+  
+  console.log('Updated user result:', user ? `ID: ${user._id}, token: ${user.pushToken}` : 'null');
+  return user;
 };
 
 export const updatePassword = async (userId: string, password: string) => {
