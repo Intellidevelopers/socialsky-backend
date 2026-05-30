@@ -28,11 +28,18 @@ export class OTPService {
   /**
    * Verify OTP from Redis
    */
-  static async verifyOTP(email: string, otp: string, type: 'auth' | 'password' = 'auth'): Promise<boolean> {
+  static async verifyOTP(
+    email: string,
+    otp: string,
+    type: 'auth' | 'password' = 'auth',
+    deleteAfter: boolean = true
+  ): Promise<boolean> {
     try {
       const storedOTP = await redisClient.get(`otp:${type}:${email}`);
       if (storedOTP === otp) {
-        await redisClient.del(`otp:${type}:${email}`);
+        if (deleteAfter) {
+          await redisClient.del(`otp:${type}:${email}`);
+        }
         return true;
       }
       return false;

@@ -24,6 +24,11 @@ app.get('/health', (req: Request, res: Response) => {
 // Error handling middleware
 app.use((err: any, req: Request, res: Response, next: NextFunction) => {
   const statusCode = err.statusCode || 500;
+  
+  if (statusCode === 500) {
+    console.error('[Internal Server Error]:', err);
+  }
+
   res.status(statusCode).json({
     status: 'error',
     statusCode,

@@ -128,7 +128,9 @@ export const login = async (credentials: LoginDTO) => {
 export const forgotPassword = async (data: ForgotPasswordDTO) => {
   const user = await AuthRepository.findUserByEmail(data.email);
   if (!user) {
-    throw new Error('User not found');
+    const error: any = new Error('User not found');
+    error.statusCode = 404;
+    throw error;
   }
 
   const otp = OTPService.generateOTP();
@@ -139,28 +141,39 @@ export const forgotPassword = async (data: ForgotPasswordDTO) => {
 };
 
 export const verifyPasswordResetOTP = async (email: string, otp: string) => {
-  const isValid = await OTPService.verifyOTP(email, otp, 'password');
+  const isValid = await OTPService.verifyOTP(email, otp, 'password', false);
   if (!isValid) {
-    throw new Error('Invalid or expired OTP');
+    const error: any = new Error('Invalid or expired OTP');
+    error.statusCode = 400;
+    throw error;
   }
 
   return { message: 'OTP verified successfully' };
 };
 
 export const resetPassword = async (data: ResetPasswordDTO) => {
-  const isValid = await OTPService.verifyOTP(data.email, data.otp, 'password');
-  if (!isValid) {
-    throw new Error('Invalid or expired OTP');
+  try {
+    const isValid = await OTPService.verifyOTP(data.email, data.otp, 'password', true);
+    if (!isValid) {
+      const error: any = new Error('Invalid or expired OTP');
+      error.statusCode = 400;
+      throw error;
+    }
+
+    const user = await AuthRepository.findUserByEmail(data.email);
+    if (!user) {
+      const error: any = new Error('User not found');
+      error.statusCode = 404;
+      throw error;
+    }
+
+    await AuthRepository.updatePassword(user._id.toString(), data.password);
+
+    return { message: 'Password reset successfully' };
+  } catch (error: any) {
+    if (!error.statusCode) error.statusCode = 500;
+    throw error;
   }
-
-  const user = await AuthRepository.findUserByEmail(data.email);
-  if (!user) {
-    throw new Error('User not found');
-  }
-
-  await AuthRepository.updatePassword(user._id.toString(), data.password);
-
-  return { message: 'Password reset successfully' };
 };
 
 export const registerPushToken = async (userId: string, pushToken: string) => {
