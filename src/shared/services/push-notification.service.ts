@@ -1,24 +1,25 @@
 import logger from '../logger';
 
 let expo: any;
+let Expo: any;
 
 const getExpoInstance = async () => {
-  if (expo) return expo;
+  if (expo) return { expo, Expo };
   
   try {
-    // Standard import for expo-server-sdk
-    const { Expo } = await import('expo-server-sdk');
+    const sdk = await import('expo-server-sdk');
+    Expo = sdk.Expo;
     
     if (!Expo || typeof Expo !== 'function') {
-      throw new Error('Expo class not found in expo-server-sdk');
+      throw new Error('Expo class not found');
     }
     
     expo = new Expo({
-      accessToken: process.env.EXPO_ACCESS_TOKEN, // Optional but recommended
+      accessToken: process.env.EXPO_ACCESS_TOKEN,
     });
     
     logger.info('Expo SDK initialized');
-    return expo;
+    return { expo, Expo };
   } catch (error) {
     logger.error('Failed to initialize Expo SDK:', error);
     throw error;
@@ -35,10 +36,10 @@ export class PushNotificationService {
     try {
       logger.info(`[PUSH] Sending to: ${pushToken}`);
       
-      const expo = await getExpoInstance();
+      const { expo, Expo } = await getExpoInstance();
 
-      // Validate token format
-      if (!expo.isExpoPushToken(pushToken)) {
+      // Static method on Expo class
+      if (!Expo.isExpoPushToken(pushToken)) {
         logger.error(`[PUSH] Invalid token: ${pushToken}`);
         return;
       }
@@ -59,7 +60,6 @@ export class PushNotificationService {
       const tickets = await expo.sendPushNotificationsAsync(messages);
       logger.info('[PUSH] Tickets:', JSON.stringify(tickets));
 
-      // Extract successful receipt IDs
       const receiptIds = tickets
         .filter((t: any) => t.status === 'ok' && t.id)
         .map((t: any) => t.id);
@@ -73,7 +73,6 @@ export class PushNotificationService {
         return;
       }
 
-      // Check receipts asynchronously (don't block)
       setImmediate(async () => {
         try {
           const receipts = await expo.getPushNotificationReceiptsAsync(receiptIds);
@@ -81,7 +80,7 @@ export class PushNotificationService {
 
           Object.entries(receipts).forEach(([id, receipt]: any) => {
             if (receipt.status === 'error') {
-              logger.error(`[PUSH] Receipt error for ${id}: ${receipt.details?.error}`);
+              logger.error(`[PUSH] Receipt error: ${receipt.details?.error}`);
             }
           });
         } catch (err) {
