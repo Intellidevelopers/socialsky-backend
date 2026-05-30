@@ -37,7 +37,7 @@ export class FollowController {
   getMyFollowers = async (req: Request, res: Response, next: NextFunction) => {
     try {
       const userId = (req as any).user.id as string;
-      const result = await followService.getFollowers(userId, req.query as any);
+      const result = await followService.getFollowers(userId, req.query as any, userId);
       res.status(200).json({
         status: 'success',
         message: 'Followers retrieved',
@@ -52,7 +52,7 @@ export class FollowController {
   getMyFollowing = async (req: Request, res: Response, next: NextFunction) => {
     try {
       const userId = (req as any).user.id as string;
-      const result = await followService.getFollowing(userId, req.query as any);
+      const result = await followService.getFollowing(userId, req.query as any, userId);
       res.status(200).json({
         status: 'success',
         message: 'Following retrieved',
@@ -67,7 +67,8 @@ export class FollowController {
   getUserFollowers = async (req: Request, res: Response, next: NextFunction) => {
     try {
       const userId = req.params.userId as string;
-      const result = await followService.getFollowers(userId, req.query as any);
+      const requestingUserId = (req as any).user.id as string;
+      const result = await followService.getFollowers(userId, req.query as any, requestingUserId);
       res.status(200).json({
         status: 'success',
         message: 'Followers retrieved',
@@ -82,7 +83,8 @@ export class FollowController {
   getUserFollowing = async (req: Request, res: Response, next: NextFunction) => {
     try {
       const userId = req.params.userId as string;
-      const result = await followService.getFollowing(userId, req.query as any);
+      const requestingUserId = (req as any).user.id as string;
+      const result = await followService.getFollowing(userId, req.query as any, requestingUserId);
       res.status(200).json({
         status: 'success',
         message: 'Following retrieved',

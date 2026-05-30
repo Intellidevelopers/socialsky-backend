@@ -64,6 +64,24 @@ export class FollowRepository {
     ]);
     return { followersCount, followingCount };
   }
+
+  async findRelationships(requestingUserId: Types.ObjectId, targetUserIds: Types.ObjectId[]) {
+    const [following, followers] = await Promise.all([
+      Follow.find({
+        follower: requestingUserId,
+        following: { $in: targetUserIds }
+      }).select('following'),
+      Follow.find({
+        following: requestingUserId,
+        follower: { $in: targetUserIds }
+      }).select('follower')
+    ]);
+
+    return {
+      followingIds: following.map(f => f.following.toString()),
+      followerIds: followers.map(f => f.follower.toString())
+    };
+  }
 }
 
 export const followRepository = new FollowRepository();

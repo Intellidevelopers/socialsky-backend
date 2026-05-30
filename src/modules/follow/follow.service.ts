@@ -29,13 +29,35 @@ export class FollowService {
     return result;
   }
 
-  async getFollowers(userId: string, query: FollowQueryDto) {
+  async getFollowers(userId: string, query: FollowQueryDto, requestingUserId?: string) {
     const { followers, total } = await followRepository.getFollowers(new Types.ObjectId(userId), query);
     const page = Number(query.page) || 1;
     const limit = Number(query.limit) || 10;
 
+    let enrichedData = followers.map((f: any) => f.follower);
+
+    if (requestingUserId) {
+      const targetIds = enrichedData.map((u: any) => u._id);
+      const { followingIds, followerIds } = await followRepository.findRelationships(
+        new Types.ObjectId(requestingUserId),
+        targetIds
+      );
+
+      enrichedData = enrichedData.map((u: any) => {
+        const uId = u._id.toString();
+        const isFollowing = followingIds.includes(uId);
+        const isFollower = followerIds.includes(uId);
+        return {
+          ...u,
+          isFollowing,
+          isFollower,
+          isFriend: isFollowing && isFollower
+        };
+      });
+    }
+
     return {
-      data: followers.map((f: any) => f.follower),
+      data: enrichedData,
       pagination: {
         page,
         limit,
@@ -47,13 +69,35 @@ export class FollowService {
     };
   }
 
-  async getFollowing(userId: string, query: FollowQueryDto) {
+  async getFollowing(userId: string, query: FollowQueryDto, requestingUserId?: string) {
     const { following, total } = await followRepository.getFollowing(new Types.ObjectId(userId), query);
     const page = Number(query.page) || 1;
     const limit = Number(query.limit) || 10;
 
+    let enrichedData = following.map((f: any) => f.following);
+
+    if (requestingUserId) {
+      const targetIds = enrichedData.map((u: any) => u._id);
+      const { followingIds, followerIds } = await followRepository.findRelationships(
+        new Types.ObjectId(requestingUserId),
+        targetIds
+      );
+
+      enrichedData = enrichedData.map((u: any) => {
+        const uId = u._id.toString();
+        const isFollowing = followingIds.includes(uId);
+        const isFollower = followerIds.includes(uId);
+        return {
+          ...u,
+          isFollowing,
+          isFollower,
+          isFriend: isFollowing && isFollower
+        };
+      });
+    }
+
     return {
-      data: following.map((f: any) => f.following),
+      data: enrichedData,
       pagination: {
         page,
         limit,
