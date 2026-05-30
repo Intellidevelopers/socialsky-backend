@@ -4,7 +4,7 @@ import * as AuthRepository from './auth.repository';
 import { RegisterDTO, LoginDTO, ForgotPasswordDTO, ResetPasswordDTO, UpdateProfileDTO } from './auth.types';
 import { OTPService } from '../../shared/services/otp.service';
 import { EmailService } from '../../shared/services/email.service';
-import { PushNotificationService } from '../../shared/services/push-notification.service';
+import { sendPushNotification } from '../../shared/services/push-notification.service';
 import { env } from '../../config/env';
 import cloudinary from '../../config/cloudinary';
 
@@ -104,15 +104,19 @@ export const login = async (credentials: LoginDTO) => {
 
   const token = generateToken(user._id.toString());
 
-  // Send Login Notifications
+  // Send Login Notifications (fire and forget)
   if (user.pushToken) {
-    await PushNotificationService.sendPushNotification(
+    sendPushNotification(
       user.pushToken,
       'New Login Detected',
-      'A new login was detected on your account. If this was not you, please secure your account.'
-    );
+      'A new login was detected on your account. If this was not you, please secure your account.',
+      { type: 'login' }
+    ).catch(err => console.error('[LOGIN] Push notification error:', err));
   }
-  await EmailService.sendLoginAlertEmail(user.email, 'Mobile App');
+
+  // Send email alert (fire and forget)
+  EmailService.sendLoginAlertEmail(user.email, 'Mobile App')
+    .catch(err => console.error('[LOGIN] Email alert error:', err));
 
   return {
     user: {
@@ -177,11 +181,14 @@ export const resetPassword = async (data: ResetPasswordDTO) => {
 };
 
 export const registerPushToken = async (userId: string, pushToken: string) => {
-  console.log(`Registering push token for user ${userId}: ${pushToken}`);
+  console.log(`[PUSH] Registering token for user ${userId}: ${pushToken}`);
+  
   const user = await AuthRepository.updatePushToken(userId, pushToken);
   if (!user) {
     throw new Error('User not found');
   }
+  
+  console.log(`[PUSH] Token registered successfully`);
   return { message: 'Push token registered successfully' };
 };
 
@@ -212,15 +219,18 @@ export const updateProfile = async (
     throw new Error('User not found');
   }
 
-  // Send Welcome Email if profile is now complete
+  // Send Welcome notifications if profile is now complete (fire and forget)
   if (wasProfileIncomplete && user.fullName && user.username) {
-    await EmailService.sendWelcomeEmail(user.email, user.fullName);
+    EmailService.sendWelcomeEmail(user.email, user.fullName)
+      .catch(err => console.error('[PROFILE] Welcome email error:', err));
+
     if (user.pushToken) {
-      await PushNotificationService.sendPushNotification(
+      sendPushNotification(
         user.pushToken,
         'Welcome to SocialSky!',
-        `Hey ${user.fullName}, your profile is all set. Welcome to the community!`
-      );
+        `Hey ${user.fullName}, your profile is all set. Welcome to the community!`,
+        { type: 'welcome' }
+      ).catch(err => console.error('[PROFILE] Welcome push error:', err));
     }
   }
 

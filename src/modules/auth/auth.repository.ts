@@ -19,12 +19,23 @@ export const markEmailAsVerified = async (email: string) => {
 };
 
 export const updatePushToken = async (userId: string, pushToken: string) => {
-  console.log('updatePushToken called with:', { userId, pushToken });
-  console.log('userId type:', typeof userId, 'length:', userId?.length);
+  console.log('[REPO] updatePushToken called with:', { userId, pushToken });
   
-  const user = await User.findByIdAndUpdate(userId, { pushToken }, { returnDocument: 'after' });
+  const user = await User.findByIdAndUpdate(
+    userId, 
+    { pushToken }, 
+    { returnDocument: 'after' }
+  );
   
-  console.log('Updated user result:', user ? `ID: ${user._id}, token: ${user.pushToken}` : 'null');
+  if (user) {
+    console.log('[REPO] Token updated successfully:', {
+      userId: user._id,
+      pushToken: user.pushToken,
+    });
+  } else {
+    console.error('[REPO] User not found:', userId);
+  }
+  
   return user;
 };
 

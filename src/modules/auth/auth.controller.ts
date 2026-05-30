@@ -93,6 +93,9 @@ export const registerPushToken = async (req: Request, res: Response, next: NextF
   try {
     const { pushToken } = req.body;
     const userId = (req as any).user.id;
+    
+    console.log('[PUSH-TOKEN-ENDPOINT] Received:', { userId, pushToken });
+    
     const result = await AuthService.registerPushToken(userId, pushToken);
     res.status(200).json({
       status: 'success',
