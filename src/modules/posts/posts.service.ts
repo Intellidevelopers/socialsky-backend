@@ -305,9 +305,10 @@ export class PostService {
     if (!post) throw new Error('Post not found');
 
     // Trigger notification if the liker is not the post owner
-    if (post.user.toString() !== userId.toString()) {
+    const postOwnerId = (post.user as any)._id || post.user;
+    if (postOwnerId && postOwnerId.toString() !== userId.toString()) {
       await notificationService.createNotification({
-        recipient: post.user as unknown as Types.ObjectId,
+        recipient: postOwnerId as Types.ObjectId,
         sender: userId,
         type: 'like_post',
         post: post._id as Types.ObjectId,
@@ -342,9 +343,10 @@ export class PostService {
     if (!post) throw new Error('Post not found');
 
     // Trigger notification if the bookmarker is not the post owner
-    if (post.user.toString() !== userId.toString()) {
+    const postOwnerId = (post.user as any)._id || post.user;
+    if (postOwnerId && postOwnerId.toString() !== userId.toString()) {
       await notificationService.createNotification({
-        recipient: post.user as unknown as Types.ObjectId,
+        recipient: postOwnerId as Types.ObjectId,
         sender: userId,
         type: 'bookmark',
         post: post._id as Types.ObjectId,
@@ -379,9 +381,10 @@ export class PostService {
     const newComment = post.comments[0];
 
     // Trigger notification if the commenter is not the post owner
-    if (newComment && post.user && post.user.toString() !== userId.toString()) {
+    const postOwnerId = (post.user as any)._id || post.user;
+    if (newComment && postOwnerId && postOwnerId.toString() !== userId.toString()) {
       await notificationService.createNotification({
-        recipient: post.user as unknown as Types.ObjectId,
+        recipient: postOwnerId as Types.ObjectId,
         sender: userId,
         type: 'comment',
         post: post._id as Types.ObjectId,
@@ -458,10 +461,11 @@ export class PostService {
     const notificationPromises = [];
 
     // 1. Notify comment owner (if replier is not comment owner)
-    if (comment.user && comment.user.toString() !== userId.toString()) {
+    const commentOwnerId = (comment.user as any)._id || comment.user;
+    if (commentOwnerId && commentOwnerId.toString() !== userId.toString()) {
       notificationPromises.push(
         notificationService.createNotification({
-          recipient: comment.user as unknown as Types.ObjectId,
+          recipient: commentOwnerId as Types.ObjectId,
           sender: userId,
           type: 'reply',
           post: post._id as Types.ObjectId,
@@ -535,13 +539,14 @@ export class PostService {
     const comment = post.comments.find((c) => c._id.toString() === commentId);
 
     // Trigger notification if the liker is not the comment owner
-    if (comment && comment.user.toString() !== userId.toString()) {
+    const commentOwnerId = comment ? (comment.user as any)._id || comment.user : null;
+    if (commentOwnerId && commentOwnerId.toString() !== userId.toString()) {
       await notificationService.createNotification({
-        recipient: comment.user as unknown as Types.ObjectId,
+        recipient: commentOwnerId as Types.ObjectId,
         sender: userId,
         type: 'like_comment',
         post: post._id as Types.ObjectId,
-        comment: comment._id as Types.ObjectId,
+        comment: comment?._id as Types.ObjectId,
       });
     }
 
@@ -580,14 +585,15 @@ export class PostService {
     const reply   = comment?.replies.find((r) => r._id.toString() === replyId);
 
     // Trigger notification if the liker is not the reply owner
-    if (reply && reply.user.toString() !== userId.toString()) {
+    const replyOwnerId = reply ? (reply.user as any)._id || reply.user : null;
+    if (replyOwnerId && replyOwnerId.toString() !== userId.toString()) {
       await notificationService.createNotification({
-        recipient: reply.user as unknown as Types.ObjectId,
+        recipient: replyOwnerId as Types.ObjectId,
         sender: userId,
         type: 'like_reply',
         post: post._id as Types.ObjectId,
         comment: comment?._id as Types.ObjectId,
-        reply: reply._id as Types.ObjectId,
+        reply: reply?._id as Types.ObjectId,
       });
     }
 

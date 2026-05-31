@@ -12,18 +12,28 @@ export class NotificationService {
    */
   async createNotification(dto: CreateNotificationDto) {
     try {
+      // Ensure IDs are used for database storage, not populated objects
+      const notificationData = {
+        ...dto,
+        recipient: (dto.recipient as any)._id || dto.recipient,
+        sender: (dto.sender as any)._id || dto.sender,
+        post: dto.post ? (dto.post as any)._id || dto.post : undefined,
+      };
+
       // 1. Save to DB
-      const notification = await notificationRepository.create(dto);
+      const notification = await notificationRepository.create(notificationData as CreateNotificationDto);
 
       // 2. Real-time notification via Socket.io
       if (io) {
         // We emit to a room named by the recipient's user ID
-        io.to(dto.recipient.toString()).emit('notification', notification);
-        logger.info(`[Socket] Sent notification to user: ${dto.recipient}`);
+        const recipientId = notificationData.recipient.toString();
+        io.to(recipientId).emit('notification', notification);
+        logger.info(`[Socket] Sent notification to user: ${recipientId}`);
       }
 
       // 3. Push notification
-      const recipient = await authRepository.findUserById(dto.recipient.toString());
+      const recipientIdStr = notificationData.recipient.toString();
+      const recipient = await authRepository.findUserById(recipientIdStr);
       if (recipient?.pushToken) {
         const title = 'SocialSky';
         let body = '';
@@ -63,7 +73,7 @@ export class NotificationService {
         await sendPushNotification(recipient.pushToken, title, body, {
           type: dto.type,
           postId: dto.post?.toString(),
-          notificationId: notification._id.toString(),
+          notificationId: (notification as any)._id?.toString() || notification.toString(),
         });
       }
 
