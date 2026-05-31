@@ -9,10 +9,14 @@ const POST_SELECT = '_id text mediaUrl mediaType mediaThumbnail';
 export class NotificationRepository {
   async create(data: CreateNotificationDto): Promise<INotification> {
     const notification = new Notification(data);
-    return (await notification.save()).populate([
-      { path: 'sender', select: USER_SELECT },
-      { path: 'post', select: POST_SELECT }
-    ]);
+    await notification.save();
+    
+    const populated = await Notification.findById(notification._id)
+      .populate('sender', USER_SELECT)
+      .populate('post', POST_SELECT)
+      .lean();
+      
+    return populated as unknown as INotification;
   }
 
   async findByRecipient(

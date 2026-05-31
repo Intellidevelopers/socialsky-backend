@@ -25,17 +25,22 @@ export const sendPushNotification = async (
   data: PushPayload = {}
 ): Promise<void> => {
   try {
-    // Normalize to array
-    const tokens = Array.isArray(pushTokens) ? pushTokens : [pushTokens];
+    // Normalize to array and filter out nulls/undefined
+    const tokens = (Array.isArray(pushTokens) ? pushTokens : [pushTokens]).filter(t => !!t && typeof t === 'string');
 
     // Filter valid tokens
     const validMessages = tokens
       .filter((token) => {
-        const isValid = Expo.isExpoPushToken(token);
-        if (!isValid) {
-          logger.warn(`Invalid Expo push token: ${token}`);
+        try {
+          const isValid = Expo.isExpoPushToken(token);
+          if (!isValid) {
+            logger.warn(`Invalid Expo push token: ${token}`);
+          }
+          return isValid;
+        } catch (e) {
+          logger.error(`Error validating push token ${token}:`, e);
+          return false;
         }
-        return isValid;
       })
       .map((token) => ({
         to: token,

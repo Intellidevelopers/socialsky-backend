@@ -379,7 +379,7 @@ export class PostService {
     const newComment = post.comments[0];
 
     // Trigger notification if the commenter is not the post owner
-    if (post.user.toString() !== userId.toString()) {
+    if (newComment && post.user && post.user.toString() !== userId.toString()) {
       await notificationService.createNotification({
         recipient: post.user as unknown as Types.ObjectId,
         sender: userId,
@@ -440,13 +440,19 @@ export class PostService {
     );
     if (!comment) throw new Error('Comment not found');
 
-    const newReply = comment.replies[comment.replies.length - 1];
+    const replies = comment.replies || [];
+    const newReply = replies[replies.length - 1];
+
+    if (!newReply) {
+      logger.error(`Failed to find new reply for comment ${commentId}`);
+      return this.formatReply({} as IReply, userId); // Fallback to avoid breaking
+    }
 
     // ── Trigger Notifications ──
     const notificationPromises = [];
 
     // 1. Notify comment owner (if replier is not comment owner)
-    if (comment.user.toString() !== userId.toString()) {
+    if (comment.user && comment.user.toString() !== userId.toString()) {
       notificationPromises.push(
         notificationService.createNotification({
           recipient: comment.user as unknown as Types.ObjectId,

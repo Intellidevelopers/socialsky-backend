@@ -25,9 +25,11 @@ export class NotificationService {
       // 3. Push notification
       const recipient = await authRepository.findUserById(dto.recipient.toString());
       if (recipient?.pushToken) {
-        const title = 'New Notification';
+        const title = 'SocialSky';
         let body = '';
-        const senderName = (notification.sender as any).fullName || (notification.sender as any).username || 'Someone';
+        
+        const sender = notification.sender as any;
+        const senderName = sender?.fullName || sender?.username || 'Someone';
 
         switch (dto.type) {
           case 'follow':
