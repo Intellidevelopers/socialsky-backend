@@ -440,10 +440,13 @@ export class PostService {
     );
     if (!comment) throw new Error('Comment not found');
 
-    // Find the actual new reply by matching the text and user, since $push might not preserve order as expected in some scenarios or if other replies were added simultaneously
+    // Find the actual new reply by matching the text and user
     const replies = comment.replies || [];
     const newReply = [...replies].reverse().find(
-      (r) => r.user.toString() === userId.toString() && r.text === updatedText
+      (r) => {
+        const replyUserId = (r.user as any)?._id?.toString() || r.user?.toString();
+        return replyUserId === userId.toString() && r.text === updatedText;
+      }
     ) || replies[replies.length - 1];
 
     if (!newReply) {
