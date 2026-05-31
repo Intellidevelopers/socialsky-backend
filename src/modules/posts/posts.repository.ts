@@ -188,8 +188,12 @@ export class PostRepository {
       {
         _id: postId,
         isDeleted: false,
-        'comments._id': commentId,
-        'comments.user': userId,
+        comments: {
+          $elemMatch: {
+            _id: commentId,
+            user: userId,
+          }
+        }
       },
       { $set: { 'comments.$.isDeleted': true } },
       { returnDocument: 'after' }
@@ -207,8 +211,12 @@ export class PostRepository {
       {
         _id: postId,
         isDeleted: false,
-        'comments._id': commentId,
-        'comments.isDeleted': false,
+        comments: {
+          $elemMatch: {
+            _id: commentId,
+            isDeleted: false,
+          }
+        }
       },
       { $push: { 'comments.$.replies': reply } },
       { returnDocument: 'after' }
