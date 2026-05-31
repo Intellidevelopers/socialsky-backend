@@ -31,7 +31,7 @@ export class NotificationController {
       const userId = new Types.ObjectId((req as any).user.id);
       const { id } = req.params;
 
-      await notificationService.markAsRead(id, userId);
+      await notificationService.markAsRead(id as string, userId);
 
       return res.status(200).json({
         status: 'success',
