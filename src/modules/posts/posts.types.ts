@@ -8,7 +8,7 @@ export interface CreatePostDto {
   /**
    * isReel = true is only accepted when:
    *  - mediaType === 'video'
-   *  - video duration <= 60 seconds
+   *  - video duration <= 300 seconds
    * The service enforces this; validation rejects isReel=true on image/text posts.
    */
   isReel?: boolean;
@@ -73,7 +73,7 @@ export interface UploadedFile {
 export interface ProcessedVideo {
   url: string;
   thumbnailUrl: string;
-  duration: number;        // final duration after trim (≤60s for reels)
-  wasTrimmed: boolean;     // true if the original exceeded 60s and was cut
+  duration: number;        // final duration after trim (≤300s for reels)
+  wasTrimmed: boolean;     // true if the original exceeded 300s and was cut
   publicId: string;
 }

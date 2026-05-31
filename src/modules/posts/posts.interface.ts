@@ -45,7 +45,7 @@ export interface IPost extends Document {
   mediaThumbnail: string | null;
   mediaDuration: number | null; // seconds
 
-  // Reel flag — true only when mediaType === 'video' and duration <= 60s
+  // Reel flag — true only when mediaType === 'video' and duration <= 300s
   isReel: boolean;
 
   // Visibility

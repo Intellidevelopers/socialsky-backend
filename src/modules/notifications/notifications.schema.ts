@@ -1,0 +1,60 @@
+import mongoose, { Schema } from 'mongoose';
+import { INotification } from './notifications.interface';
+
+const notificationSchema = new Schema<INotification>(
+  {
+    recipient: {
+      type: Schema.Types.ObjectId,
+      ref: 'User',
+      required: true,
+      index: true,
+    },
+    sender: {
+      type: Schema.Types.ObjectId,
+      ref: 'User',
+      required: true,
+    },
+    type: {
+      type: String,
+      enum: [
+        'follow',
+        'like_post',
+        'like_comment',
+        'like_reply',
+        'comment',
+        'reply',
+        'bookmark',
+        'mention',
+      ],
+      required: true,
+    },
+    post: {
+      type: Schema.Types.ObjectId,
+      ref: 'Post',
+      default: null,
+    },
+    comment: {
+      type: Schema.Types.ObjectId,
+      default: null,
+    },
+    reply: {
+      type: Schema.Types.ObjectId,
+      default: null,
+    },
+    text: {
+      type: String,
+      default: null,
+    },
+    isRead: {
+      type: Boolean,
+      default: false,
+      index: true,
+    },
+  },
+  { timestamps: true }
+);
+
+// Index for fetching notifications for a user sorted by date
+notificationSchema.index({ recipient: 1, createdAt: -1 });
+
+export const Notification = mongoose.model<INotification>('Notification', notificationSchema);

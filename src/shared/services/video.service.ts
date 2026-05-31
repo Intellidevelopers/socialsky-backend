@@ -2,7 +2,7 @@ import ffmpeg from 'fluent-ffmpeg';
 import { Readable, PassThrough } from 'stream';
 import { ProcessedVideo } from '../../modules/posts/posts.types';
 
-const REEL_MAX_SECONDS = 60;
+const REEL_MAX_SECONDS = 300;
 
 /**
  * Probes a video buffer and returns its duration in seconds.
@@ -25,7 +25,7 @@ export function getVideoDuration(buffer: Buffer): Promise<number> {
 /**
  * Trims a video buffer to at most `maxSeconds` seconds.
  *
- * Used by PostService when isReel=true and the uploaded video exceeds 60 s.
+ * Used by PostService when isReel=true and the uploaded video exceeds 300 s.
  * The trimmed output is returned as a Buffer so it can be forwarded to
  * Cloudinary without writing to disk.
  */

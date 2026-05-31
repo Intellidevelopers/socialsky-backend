@@ -1,6 +1,7 @@
 import { Types } from 'mongoose';
 import { followRepository } from './follow.repository';
 import { FollowQueryDto, FollowStats } from './follow.types';
+import { notificationService } from '../notifications/notifications.service';
 
 export class FollowService {
   async followUser(followerId: Types.ObjectId, followingId: string) {
@@ -15,7 +16,16 @@ export class FollowService {
       throw new Error('Already following this user');
     }
 
-    return followRepository.follow(followerId, followingObjectId);
+    const follow = await followRepository.follow(followerId, followingObjectId);
+
+    // Trigger notification
+    await notificationService.createNotification({
+      recipient: followingObjectId,
+      sender: followerId,
+      type: 'follow',
+    });
+
+    return follow;
   }
 
   async unfollowUser(followerId: Types.ObjectId, followingId: string) {

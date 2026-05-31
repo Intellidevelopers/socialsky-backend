@@ -1,6 +1,7 @@
 import { Types } from 'mongoose';
 import { postRepository } from './posts.repository';
 import * as authRepository from '../auth/auth.repository';
+import { notificationService } from '../notifications/notifications.service';
 import {
   CreatePostDto,
   UpdatePostDto,
@@ -22,7 +23,7 @@ import { trimVideoToMaxDuration } from '../../shared/services/video.service';
 import logger from '../../shared/logger';
 
 // Maximum reel duration enforced server-side (seconds)
-const REEL_MAX_DURATION = 60;
+const REEL_MAX_DURATION = 300;
 
 const uploadToCloudinary = (fileBuffer: Buffer, options: any): Promise<any> => {
   return new Promise((resolve, reject) => {
@@ -302,6 +303,17 @@ export class PostService {
       userId
     );
     if (!post) throw new Error('Post not found');
+
+    // Trigger notification if the liker is not the post owner
+    if (post.user.toString() !== userId.toString()) {
+      await notificationService.createNotification({
+        recipient: post.user as unknown as Types.ObjectId,
+        sender: userId,
+        type: 'like_post',
+        post: post._id as Types.ObjectId,
+      });
+    }
+
     return {
       likesCount: post.likes.length,
       isLiked: true,
@@ -328,6 +340,17 @@ export class PostService {
       userId
     );
     if (!post) throw new Error('Post not found');
+
+    // Trigger notification if the bookmarker is not the post owner
+    if (post.user.toString() !== userId.toString()) {
+      await notificationService.createNotification({
+        recipient: post.user as unknown as Types.ObjectId,
+        sender: userId,
+        type: 'bookmark',
+        post: post._id as Types.ObjectId,
+      });
+    }
+
     return { isBookmarked: true };
   }
 
@@ -353,7 +376,20 @@ export class PostService {
     );
     if (!post) throw new Error('Post not found');
 
-    const newComment = post.comments[0]; 
+    const newComment = post.comments[0];
+
+    // Trigger notification if the commenter is not the post owner
+    if (post.user.toString() !== userId.toString()) {
+      await notificationService.createNotification({
+        recipient: post.user as unknown as Types.ObjectId,
+        sender: userId,
+        type: 'comment',
+        post: post._id as Types.ObjectId,
+        comment: newComment._id as Types.ObjectId,
+        text: text,
+      });
+    }
+
     return this.formatComment(newComment, userId);
   }
 
@@ -405,6 +441,42 @@ export class PostService {
     if (!comment) throw new Error('Comment not found');
 
     const newReply = comment.replies[comment.replies.length - 1];
+
+    // ── Trigger Notifications ──
+    const notificationPromises = [];
+
+    // 1. Notify comment owner (if replier is not comment owner)
+    if (comment.user.toString() !== userId.toString()) {
+      notificationPromises.push(
+        notificationService.createNotification({
+          recipient: comment.user as unknown as Types.ObjectId,
+          sender: userId,
+          type: 'reply',
+          post: post._id as Types.ObjectId,
+          comment: comment._id as Types.ObjectId,
+          reply: newReply._id as Types.ObjectId,
+          text: updatedText,
+        })
+      );
+    }
+
+    // 2. Notify mentioned user (if mentioned and not self)
+    if (mentionedUserId && mentionedUserId !== userId.toString()) {
+      notificationPromises.push(
+        notificationService.createNotification({
+          recipient: new Types.ObjectId(mentionedUserId),
+          sender: userId,
+          type: 'mention',
+          post: post._id as Types.ObjectId,
+          comment: comment._id as Types.ObjectId,
+          reply: newReply._id as Types.ObjectId,
+          text: updatedText,
+        })
+      );
+    }
+
+    await Promise.all(notificationPromises);
+
     return this.formatReply(newReply, userId);
   }
 
@@ -449,6 +521,18 @@ export class PostService {
     if (!post) throw new Error('Post or comment not found');
 
     const comment = post.comments.find((c) => c._id.toString() === commentId);
+
+    // Trigger notification if the liker is not the comment owner
+    if (comment && comment.user.toString() !== userId.toString()) {
+      await notificationService.createNotification({
+        recipient: comment.user as unknown as Types.ObjectId,
+        sender: userId,
+        type: 'like_comment',
+        post: post._id as Types.ObjectId,
+        comment: comment._id as Types.ObjectId,
+      });
+    }
+
     return { likesCount: comment?.likes.length ?? 0, isLiked: true };
   }
 
@@ -482,6 +566,19 @@ export class PostService {
 
     const comment = post.comments.find((c) => c._id.toString() === commentId);
     const reply   = comment?.replies.find((r) => r._id.toString() === replyId);
+
+    // Trigger notification if the liker is not the reply owner
+    if (reply && reply.user.toString() !== userId.toString()) {
+      await notificationService.createNotification({
+        recipient: reply.user as unknown as Types.ObjectId,
+        sender: userId,
+        type: 'like_reply',
+        post: post._id as Types.ObjectId,
+        comment: comment?._id as Types.ObjectId,
+        reply: reply._id as Types.ObjectId,
+      });
+    }
+
     return { likesCount: reply?.likes.length ?? 0, isLiked: true };
   }
 

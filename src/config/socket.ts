@@ -1,5 +1,6 @@
 import { Server } from 'socket.io';
 import http from 'http';
+import jwt from 'jsonwebtoken';
 import { env } from './env';
 import logger from '../shared/logger';
 
@@ -13,8 +14,32 @@ export const initSocket = (server: http.Server) => {
     },
   });
 
+  // Socket authentication middleware
+  io.use((socket, next) => {
+    const token = socket.handshake.auth.token || socket.handshake.headers.authorization?.split(' ')[1];
+    
+    if (!token) {
+      return next(new Error('Authentication error: No token provided'));
+    }
+
+    try {
+      const decoded = jwt.verify(token, env.JWT.SECRET) as { id: string };
+      (socket as any).userId = decoded.id;
+      next();
+    } catch (err) {
+      return next(new Error('Authentication error: Invalid token'));
+    }
+  });
+
   io.on('connection', (socket) => {
-    logger.info(`New client connected: ${socket.id}`);
+    const userId = (socket as any).userId;
+    logger.info(`Client connected: ${socket.id} (User: ${userId})`);
+
+    // Join a room named after the userId to receive private notifications
+    if (userId) {
+      socket.join(userId);
+      logger.info(`User ${userId} joined room ${userId}`);
+    }
 
     socket.on('disconnect', () => {
       logger.info(`Client disconnected: ${socket.id}`);

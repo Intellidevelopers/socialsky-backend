@@ -107,7 +107,7 @@ const PostSchema = new Schema<IPost>(
     },
 
     // Reel flag — set when user toggles "Reel" in PostScreen
-    // Only valid when mediaType === 'video' && mediaDuration <= 60
+    // Only valid when mediaType === 'video' && mediaDuration <= 300
     isReel: {
       type: Boolean,
       default: false,
