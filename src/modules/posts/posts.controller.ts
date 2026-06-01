@@ -61,7 +61,8 @@ export class PostController {
   createPost = async (req: Request, res: Response, next: NextFunction) => {
     try {
       const userId = (req as any).user.id;
-      const post = await postService.createPost(new Types.ObjectId(userId), req.body, req.file);
+      const files = req.files as Express.Multer.File[];
+      const post = await postService.createPost(new Types.ObjectId(userId), req.body, files);
       res.status(201).json({
         status: 'success',
         message: 'Post created',

@@ -27,7 +27,7 @@ router.get('/me', validate(feedQuerySchema), postController.getMyPosts);
 router.get('/:id', validate(postIdParamSchema), postController.getPost);
 
 // ── Create / Update / Delete post ─────────────────────────────────────────────
-router.post('/', postUpload.single('file'), validate(createPostSchema), postController.createPost);
+router.post('/', postUpload.array('files', 10), validate(createPostSchema), postController.createPost);
 
 router.patch('/:id', validate([...postIdParamSchema, ...updatePostSchema]), postController.updatePost);
 

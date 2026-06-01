@@ -105,6 +105,13 @@ const PostSchema = new Schema<IPost>(
       type: Number,
       default: null,
     },
+    media: [
+      {
+        url: { type: String, required: true },
+        thumbnail: { type: String, default: null },
+        duration: { type: Number, default: null },
+      },
+    ],
 
     // Reel flag — set when user toggles "Reel" in PostScreen
     // Only valid when mediaType === 'video' && mediaDuration <= 300

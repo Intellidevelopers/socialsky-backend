@@ -17,6 +17,7 @@ import {
   IPost,
   IComment,
   IReply,
+  IMedia,
 } from './posts.interface';
 import cloudinary from '../../config/cloudinary';
 import { trimVideoToMaxDuration } from '../../shared/services/video.service';
@@ -67,6 +68,7 @@ export class PostService {
       mediaUrl:      post.mediaUrl,
       mediaThumbnail: post.mediaThumbnail,
       mediaDuration: post.mediaDuration,
+      media:         post.media || [],
       isReel:        post.isReel,
       visibility:    post.visibility,
       likesCount:    likes.length,
@@ -185,13 +187,13 @@ export class PostService {
   async createPost(
     userId: Types.ObjectId,
     dto: CreatePostDto,
-    file?: Express.Multer.File
+    files?: Express.Multer.File[]
   ): Promise<IPopulatedPost> {
     const { text, mediaType, visibility = 'public' } = dto;
     let { isReel = false } = dto;
 
-    if (mediaType !== 'text' && !file) {
-      throw new Error(`A ${mediaType} file is required for this post type`);
+    if (mediaType !== 'text' && (!files || files.length === 0)) {
+      throw new Error(`At least one ${mediaType} file is required for this post type`);
     }
     if (!text && mediaType === 'text') {
       throw new Error('Text content is required for text posts');
@@ -201,64 +203,76 @@ export class PostService {
       isReel = false;
     }
 
-    let mediaUrl:      string | null = null;
-    let mediaThumbnail: string | null = null;
-    let mediaDuration:  number | null = null;
+    const mediaItems: IMedia[] = [];
 
-    if (file) {
-      if (mediaType === 'image') {
-        const uploaded = await uploadToCloudinary(file.buffer, {
-          folder:       'posts/images',
-          resource_type: 'image',
-        });
-        mediaUrl = uploaded.url;
+    if (files && files.length > 0) {
+      for (const file of files) {
+        if (mediaType === 'image') {
+          const uploaded = await uploadToCloudinary(file.buffer, {
+            folder: 'posts/images',
+            resource_type: 'image',
+          });
+          mediaItems.push({ url: uploaded.url });
+        } else if (mediaType === 'video') {
+          let uploaded = await uploadToCloudinary(file.buffer, {
+            folder: 'posts/videos',
+            resource_type: 'video',
+            eager: [{ format: 'jpg', transformation: [{ start_offset: '1' }] }],
+          });
 
-      } else if (mediaType === 'video') {
-        let uploaded = await uploadToCloudinary(file.buffer, {
-          folder:       'posts/videos',
-          resource_type: 'video',
-          eager:        [{ format: 'jpg', transformation: [{ start_offset: '1' }] }],
-        });
+          let duration = uploaded.duration ?? null;
+          let thumbnailUrl = uploaded.thumbnailUrl ?? null;
+          let url = uploaded.url;
 
-        mediaDuration  = uploaded.duration ?? null;
-        mediaThumbnail = uploaded.thumbnailUrl ?? null;
-        mediaUrl       = uploaded.url;
+          if (isReel && duration !== null && duration > REEL_MAX_DURATION) {
+            const trimmed: ProcessedVideo = await trimVideoToMaxDuration(
+              file.buffer,
+              REEL_MAX_DURATION
+            );
 
-        if (isReel && mediaDuration !== null && mediaDuration > REEL_MAX_DURATION) {
-          const trimmed: ProcessedVideo = await trimVideoToMaxDuration(
-            file.buffer,
-            REEL_MAX_DURATION
-          );
+            await deleteFromCloudinary(uploaded.publicId, 'video');
 
-          await deleteFromCloudinary(uploaded.publicId, 'video');
+            const trimmedUpload = await uploadToCloudinary(
+              Buffer.from(trimmed.url),
+              {
+                folder: 'posts/reels',
+                resource_type: 'video',
+                eager: [{ format: 'jpg', transformation: [{ start_offset: '1' }] }],
+              }
+            );
 
-          const trimmedUpload = await uploadToCloudinary(
-            Buffer.from(trimmed.url), 
-            {
-              folder:       'posts/reels',
-              resource_type: 'video',
-              eager:        [{ format: 'jpg', transformation: [{ start_offset: '1' }] }],
-            }
-          );
+            url = trimmedUpload.url;
+            thumbnailUrl = trimmedUpload.thumbnailUrl ?? thumbnailUrl;
+            duration = trimmed.duration;
+          }
 
-          mediaUrl       = trimmedUpload.url;
-          mediaThumbnail = trimmedUpload.thumbnailUrl ?? mediaThumbnail;
-          mediaDuration  = trimmed.duration;
-        }
+          mediaItems.push({
+            url,
+            thumbnail: thumbnailUrl || undefined,
+            duration: duration || undefined,
+          });
 
-        if (isReel && mediaDuration !== null && mediaDuration > REEL_MAX_DURATION) {
-          isReel = false;
+          // If it's a video and we have multiple, we might want to handle it differently, 
+          // but for now we follow the same logic. Reels are typically single video anyway.
+          if (isReel && duration !== null && duration > REEL_MAX_DURATION) {
+            isReel = false;
+          }
         }
       }
     }
+
+    // For backward compatibility and single-item focus in some UI parts, 
+    // we still populate the top-level media fields from the first item.
+    const firstMedia = mediaItems[0] || null;
 
     const post = await postRepository.create({
       user: userId,
       text: text || '',
       mediaType,
-      mediaUrl,
-      mediaThumbnail,
-      mediaDuration,
+      mediaUrl: firstMedia?.url || null,
+      mediaThumbnail: firstMedia?.thumbnail || null,
+      mediaDuration: firstMedia?.duration || null,
+      media: mediaItems,
       isReel,
       visibility,
     });

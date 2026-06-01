@@ -6,6 +6,12 @@ export type Visibility = 'public' | 'friends' | 'private';
 // ── Media ──────────────────────────────────────────────────────────────────────
 export type MediaType = 'image' | 'video' | 'text';
 
+export interface IMedia {
+  url: string;
+  thumbnail?: string;
+  duration?: number;
+}
+
 // ── Reply ──────────────────────────────────────────────────────────────────────
 export interface IReply extends Document {
   _id: Types.ObjectId;
@@ -44,6 +50,7 @@ export interface IPost extends Document {
   mediaUrl: string | null;
   mediaThumbnail: string | null;
   mediaDuration: number | null; // seconds
+  media: IMedia[];
 
   // Reel flag — true only when mediaType === 'video' and duration <= 300s
   isReel: boolean;
@@ -108,6 +115,7 @@ export interface IPopulatedPost {
   mediaUrl: string | null;
   mediaThumbnail: string | null;
   mediaDuration: number | null;
+  media: IMedia[];
   isReel: boolean;
   visibility: Visibility;
   likesCount: number;
