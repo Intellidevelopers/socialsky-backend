@@ -1,0 +1,27 @@
+import { body, query, param } from 'express-validator';
+
+export const sendMessageSchema = [
+  body('chatId').optional().isMongoId().withMessage('Invalid chat ID'),
+  body('recipientId').optional().isMongoId().withMessage('Invalid recipient ID'),
+  body('text').optional().trim().isLength({ max: 1000 }).withMessage('Message too long'),
+  body('replyToId').optional().isMongoId().withMessage('Invalid reply message ID'),
+];
+
+export const chatQuerySchema = [
+  query('page').optional().isInt({ min: 1 }).toInt(),
+  query('limit').optional().isInt({ min: 1, max: 50 }).toInt(),
+];
+
+export const messageQuerySchema = [
+  param('chatId').isMongoId().withMessage('Invalid chat ID'),
+  query('page').optional().isInt({ min: 1 }).toInt(),
+  query('limit').optional().isInt({ min: 1, max: 100 }).toInt(),
+];
+
+export const messageIdParamSchema = [
+  param('messageId').isMongoId().withMessage('Invalid message ID'),
+];
+
+export const chatIdParamSchema = [
+  param('chatId').isMongoId().withMessage('Invalid chat ID'),
+];

@@ -49,3 +49,7 @@ export const updatePassword = async (userId: string, password: string) => {
 export const updateProfile = async (userId: string, profileData: UpdateProfileDTO) => {
   return User.findByIdAndUpdate(userId, profileData, { returnDocument: 'after' });
 };
+
+export const findUsersByIds = async (ids: string[]) => {
+  return User.find({ _id: { $in: ids } });
+};

@@ -35,14 +35,44 @@ export const initSocket = (server: http.Server) => {
     const userId = (socket as any).userId;
     logger.info(`Client connected: ${socket.id} (User: ${userId})`);
 
-    // Join a room named after the userId to receive private notifications
+    // Join a room named after the userId to receive private messages/notifications
     if (userId) {
       socket.join(userId);
       logger.info(`User ${userId} joined room ${userId}`);
+      
+      // Update online status
+      import('../modules/chat/chat.service').then(({ chatService }) => {
+        chatService.setUserOnline(userId, socket.id);
+      });
     }
+
+    // ── Chat Events ──────────────────────────────────────────────────────────
+
+    socket.on('typing', (data: { chatId: string; recipientId: string }) => {
+      if (data.recipientId) {
+        io.to(data.recipientId).emit('user_typing', { 
+          chatId: data.chatId, 
+          userId 
+        });
+      }
+    });
+
+    socket.on('stop_typing', (data: { chatId: string; recipientId: string }) => {
+      if (data.recipientId) {
+        io.to(data.recipientId).emit('user_stop_typing', { 
+          chatId: data.chatId, 
+          userId 
+        });
+      }
+    });
 
     socket.on('disconnect', () => {
       logger.info(`Client disconnected: ${socket.id}`);
+      if (userId) {
+        import('../modules/chat/chat.service').then(({ chatService }) => {
+          chatService.setUserOffline(userId);
+        });
+      }
     });
   });
 

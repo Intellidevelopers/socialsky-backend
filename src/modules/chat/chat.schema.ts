@@ -1,0 +1,88 @@
+import mongoose, { Schema } from 'mongoose';
+import { IChat, IMessage } from './chat.interface';
+
+const MessageSchema = new Schema<IMessage>(
+  {
+    chat: {
+      type: Schema.Types.ObjectId,
+      ref: 'Chat',
+      required: true,
+      index: true,
+    },
+    sender: {
+      type: Schema.Types.ObjectId,
+      ref: 'User',
+      required: true,
+      index: true,
+    },
+    text: {
+      type: String,
+      trim: true,
+      maxlength: 1000,
+    },
+    media: [
+      {
+        url: { type: String, required: true },
+        mediaType: { type: String, enum: ['image', 'video'], required: true },
+        thumbnail: { type: String },
+        duration: { type: Number },
+      },
+    ],
+    replyTo: {
+      type: Schema.Types.ObjectId,
+      ref: 'Message',
+      default: null,
+    },
+    likes: [
+      {
+        type: Schema.Types.ObjectId,
+        ref: 'User',
+      },
+    ],
+    isDeleted: {
+      type: Boolean,
+      default: false,
+    },
+    readBy: [
+      {
+        type: Schema.Types.ObjectId,
+        ref: 'User',
+      },
+    ],
+  },
+  { timestamps: true }
+);
+
+const ChatSchema = new Schema<IChat>(
+  {
+    participants: [
+      {
+        type: Schema.Types.ObjectId,
+        ref: 'User',
+        required: true,
+      },
+    ],
+    lastMessage: {
+      type: Schema.Types.ObjectId,
+      ref: 'Message',
+    },
+    isDeleted: {
+      type: Boolean,
+      default: false,
+    },
+    deletedFor: [
+      {
+        type: Schema.Types.ObjectId,
+        ref: 'User',
+      },
+    ],
+  },
+  { timestamps: true }
+);
+
+// Indexes
+ChatSchema.index({ participants: 1 });
+MessageSchema.index({ chat: 1, createdAt: -1 });
+
+export const Chat = mongoose.model<IChat>('Chat', ChatSchema);
+export const Message = mongoose.model<IMessage>('Message', MessageSchema);

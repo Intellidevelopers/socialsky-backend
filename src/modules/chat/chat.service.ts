@@ -1,0 +1,233 @@
+import { Types } from 'mongoose';
+import { chatRepository } from './chat.repository';
+import { SendMessageDto, ChatQueryDto, MessageQueryDto } from './chat.types';
+import { IMessage, IChat, IPopulatedChat, IPopulatedMessage, IPopulatedUser } from './chat.interface';
+import { io } from '../../config/socket';
+import { sendPushNotification } from '../../shared/services/push-notification.service';
+import * as authRepository from '../auth/auth.repository';
+import { redisClient } from '../../config/redis';
+import logger from '../../shared/logger';
+import cloudinary from '../../config/cloudinary';
+import { Chat, Message } from './chat.schema';
+
+export class ChatService {
+  // ── Online Status (Redis) ──────────────────────────────────────────────────
+
+  async setUserOnline(userId: string, socketId: string) {
+    await redisClient.hSet('online_users', userId, socketId);
+    io.emit('user_online', { userId });
+  }
+
+  async setUserOffline(userId: string) {
+    await redisClient.hDel('online_users', userId);
+    io.emit('user_offline', { userId });
+  }
+
+  async getOnlineUsers(): Promise<any[]> {
+    const userIds = await redisClient.hKeys('online_users');
+    if (userIds.length === 0) return [];
+    
+    const users = await authRepository.findUsersByIds(userIds);
+    return users.map(user => ({
+      _id: user._id,
+      username: user.username,
+      fullName: user.fullName,
+      profilePhoto: user.profilePhoto,
+    }));
+  }
+
+  // ── Helpers ────────────────────────────────────────────────────────────────
+
+  private formatMessage(msg: any, userId: Types.ObjectId): IPopulatedMessage {
+    return {
+      ...msg,
+      likesCount: msg.likes?.length || 0,
+      isLiked: msg.likes?.map(String).includes(userId.toString()) || false,
+    };
+  }
+
+  // ── Chat Operations ────────────────────────────────────────────────────────
+
+  async getChats(userId: Types.ObjectId, query: ChatQueryDto) {
+    const { chats, total } = await chatRepository.getChats(userId, query);
+    
+    const enrichedChats = await Promise.all(
+      chats.map(async (chat) => {
+        const unreadCount = await chatRepository.getUnreadCount(chat._id, userId);
+        return {
+          ...chat,
+          unreadCount,
+        };
+      })
+    );
+
+    return {
+      data: enrichedChats,
+      pagination: {
+        total,
+        page: Number(query.page) || 1,
+        limit: Number(query.limit) || 20,
+      },
+    };
+  }
+
+  async getMessages(chatId: string, userId: Types.ObjectId, query: MessageQueryDto) {
+    const chatObjectId = new Types.ObjectId(chatId);
+    const { messages, total } = await chatRepository.getMessages(chatObjectId, query);
+    
+    // Mark as read
+    await chatRepository.markMessagesAsRead(chatObjectId, userId);
+
+    return {
+      data: messages.map(m => this.formatMessage(m, userId)),
+      pagination: {
+        total,
+        page: Number(query.page) || 1,
+        limit: Number(query.limit) || 50,
+      },
+    };
+  }
+
+  async sendMessage(
+    userId: Types.ObjectId,
+    dto: SendMessageDto,
+    files?: Express.Multer.File[]
+  ): Promise<IPopulatedMessage> {
+    let chatId = dto.chatId;
+
+    // 1. Find or create chat if chatId is not provided
+    if (!chatId && dto.recipientId) {
+      const recipientId = new Types.ObjectId(dto.recipientId);
+      let chat = await chatRepository.findChatByParticipants([userId, recipientId]);
+      if (!chat) {
+        chat = await chatRepository.createChat([userId, recipientId]);
+      }
+      chatId = chat._id.toString();
+    }
+
+    if (!chatId) throw new Error('Chat ID or recipient ID is required');
+
+    const chatObjectId = new Types.ObjectId(chatId);
+    const chat = await chatRepository.findChatById(chatObjectId);
+    if (!chat) throw new Error('Chat not found');
+
+    // 2. Handle media uploads
+    const mediaItems: any[] = [];
+    if (files && files.length > 0) {
+      for (const file of files) {
+        const isVideo = file.mimetype.startsWith('video');
+        const uploadOptions = {
+          folder: 'chats/media',
+          resource_type: (isVideo ? 'video' : 'image') as 'video' | 'image',
+        };
+
+        const result: any = await new Promise((resolve, reject) => {
+          cloudinary.uploader.upload_stream(uploadOptions, (error, result) => {
+            if (error) reject(error);
+            else resolve(result);
+          }).end(file.buffer);
+        });
+
+        mediaItems.push({
+          url: result.secure_url,
+          mediaType: isVideo ? 'video' : 'image',
+          thumbnail: isVideo ? result.secure_url.replace(/\.[^/.]+$/, ".jpg") : undefined,
+          duration: result.duration,
+        });
+      }
+    }
+
+    // 3. Save message
+    const messageData: Partial<IMessage> = {
+      chat: chatObjectId,
+      sender: userId,
+      text: dto.text,
+      media: mediaItems,
+      replyTo: dto.replyToId ? new Types.ObjectId(dto.replyToId) : undefined,
+      likes: [],
+      readBy: [userId],
+      isDeleted: false,
+    };
+
+    const message = await chatRepository.saveMessage(messageData);
+    
+    // Populate for response and socket
+    const populated = await Message.findById(message._id)
+      .populate('sender', '_id username fullName profilePhoto')
+      .populate({
+        path: 'replyTo',
+        populate: { path: 'sender', select: '_id username fullName profilePhoto' },
+      })
+      .lean();
+
+    const formatted = this.formatMessage(populated, userId);
+
+    // 4. Socket real-time delivery
+    chat.participants.forEach(participantId => {
+      io.to(participantId.toString()).emit('new_message', formatted);
+    });
+
+    // 5. Push Notification to recipients
+    const sender = await authRepository.findUserById(userId.toString());
+    const recipients = chat.participants.filter(p => p.toString() !== userId.toString());
+
+    for (const recipientId of recipients) {
+      const recipient = await authRepository.findUserById(recipientId.toString());
+      if (recipient?.pushToken) {
+        const title = sender?.fullName || sender?.username || 'New Message';
+        const body = dto.text || (mediaItems.length > 0 ? 'Sent an attachment' : 'New message');
+        
+        sendPushNotification(recipient.pushToken, title, body, {
+          type: 'chat_message',
+          chatId,
+          messageId: message._id.toString(),
+        }).catch(err => logger.error('[Chat] Push error:', err));
+      }
+    }
+
+    return formatted;
+  }
+
+  async deleteMessage(messageId: string, userId: Types.ObjectId) {
+    const success = await chatRepository.deleteMessage(new Types.ObjectId(messageId), userId);
+    if (!success) throw new Error('Message not found or unauthorized');
+
+    // Notify participants via socket
+    const message = await Message.findById(messageId);
+    if (message) {
+      const chat = await Chat.findById(message.chat);
+      chat?.participants.forEach(p => {
+        io.to(p.toString()).emit('message_deleted', { messageId, chatId: message.chat });
+      });
+    }
+    return { success: true };
+  }
+
+  async likeMessage(messageId: string, userId: Types.ObjectId) {
+    const message = await chatRepository.likeMessage(new Types.ObjectId(messageId), userId);
+    if (!message) throw new Error('Message not found');
+
+    const formatted = this.formatMessage(message.toObject(), userId);
+
+    // Notify participants via socket
+    const chat = await Chat.findById(message.chat);
+    chat?.participants.forEach(p => {
+      io.to(p.toString()).emit('message_liked', { 
+        messageId, 
+        chatId: message.chat,
+        userId,
+        likesCount: formatted.likesCount
+      });
+    });
+
+    return formatted;
+  }
+
+  async deleteChat(chatId: string, userId: Types.ObjectId) {
+    const success = await chatRepository.deleteChat(new Types.ObjectId(chatId), userId);
+    if (!success) throw new Error('Chat not found or unauthorized');
+    return { success: true };
+  }
+}
+
+export const chatService = new ChatService();
