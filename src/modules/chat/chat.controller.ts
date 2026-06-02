@@ -18,17 +18,17 @@ export class ChatController {
     }
   };
 
-  getOrCreateChat = async (req: Request, res: Response, next: NextFunction) => {
+  getChatByRecipient = async (req: Request, res: Response, next: NextFunction) => {
     try {
       const userId = (req as any).user.id;
       const { recipientId } = req.params;
-      const chat = await chatService.getOrCreateChat(new Types.ObjectId(userId), recipientId as string);
+      const chat = await chatService.getChatByRecipient(new Types.ObjectId(userId), recipientId as string);
       res.status(200).json({
         status: 'success',
         data: chat,
       });
     } catch (err) {
-      logger.error('Error in getOrCreateChat:', err);
+      logger.error('Error in getChatByRecipient:', err);
       next(err);
     }
   };

@@ -18,7 +18,7 @@ router.use(authenticate);
 
 // ── Chats ────────────────────────────────────────────────────────────────────
 router.get('/', validate(chatQuerySchema), chatController.getChats);
-router.get('/recipient/:recipientId', validate(recipientIdParamSchema), chatController.getOrCreateChat);
+router.get('/recipient/:recipientId', validate(recipientIdParamSchema), chatController.getChatByRecipient);
 router.delete('/:chatId', validate(chatIdParamSchema), chatController.deleteChat);
 
 // ── Messages ─────────────────────────────────────────────────────────────────

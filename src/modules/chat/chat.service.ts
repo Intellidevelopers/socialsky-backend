@@ -46,12 +46,29 @@ export class ChatService {
     };
   }
 
-  async getOrCreateChat(userId: Types.ObjectId, recipientId: string): Promise<any> {
+  async getChatByRecipient(userId: Types.ObjectId, recipientId: string): Promise<any> {
     const recipientObjectId = new Types.ObjectId(recipientId);
     let chat = await chatRepository.findChatByParticipants([userId, recipientObjectId]);
     
     if (!chat) {
-      chat = await chatRepository.createChat([userId, recipientObjectId]);
+      const recipient = await authRepository.findUserById(recipientId);
+      if (!recipient) throw new Error('Recipient not found');
+
+      return {
+        _id: null,
+        participants: [
+          { _id: userId },
+          {
+            _id: recipient._id,
+            username: recipient.username,
+            fullName: recipient.fullName,
+            profilePhoto: recipient.profilePhoto,
+          }
+        ],
+        unreadCount: 0,
+        messages: [],
+        isNewChat: true
+      };
     }
 
     const unreadCount = await chatRepository.getUnreadCount(chat._id, userId);
@@ -95,6 +112,12 @@ export class ChatService {
   }
 
   async getMessages(chatId: string, userId: Types.ObjectId, query: MessageQueryDto) {
+    if (!chatId || chatId === 'null' || chatId === 'undefined') {
+      return {
+        data: [],
+        pagination: { total: 0, page: 1, limit: 50 }
+      };
+    }
     const chatObjectId = new Types.ObjectId(chatId);
     const { messages, total } = await chatRepository.getMessages(chatObjectId, query);
     
@@ -123,21 +146,27 @@ export class ChatService {
     if (recipientId === 'null' || recipientId === 'undefined' || recipientId === '') recipientId = undefined;
     if (replyToId === 'null' || replyToId === 'undefined' || replyToId === '') replyToId = undefined;
 
-    // 1. Find or create chat if chatId is not provided
-    if (!chatId && recipientId) {
+    let chat: IChat | null = null;
+
+    // 1. Try to find chat by chatId if provided
+    if (chatId) {
+      chat = await chatRepository.findChatById(new Types.ObjectId(chatId));
+    }
+
+    // 2. If chat not found by chatId, or chatId not provided, try to find/create by recipientId
+    if (!chat && recipientId) {
       const recipientObjectId = new Types.ObjectId(recipientId);
-      let chat = await chatRepository.findChatByParticipants([userId, recipientObjectId]);
+      chat = await chatRepository.findChatByParticipants([userId, recipientObjectId]);
+      
       if (!chat) {
         chat = await chatRepository.createChat([userId, recipientObjectId]);
       }
       chatId = chat._id.toString();
     }
 
-    if (!chatId) throw new Error('Chat ID or recipient ID is required');
+    if (!chat) throw new Error('Chat ID or recipient ID is required to send a message');
 
-    const chatObjectId = new Types.ObjectId(chatId);
-    const chat = await chatRepository.findChatById(chatObjectId);
-    if (!chat) throw new Error('Chat not found');
+    const chatObjectId = chat._id;
 
     // 2. Handle media uploads
     const mediaItems: any[] = [];
@@ -191,13 +220,13 @@ export class ChatService {
     const formatted = this.formatMessage(populated, userId);
 
     // 4. Socket real-time delivery
-    chat.participants.forEach(participantId => {
+    chat.participants.forEach((participantId: Types.ObjectId) => {
       SocketService.emitToUser(participantId.toString(), 'new_message', formatted);
     });
 
     // 5. Push Notification to recipients
     const sender = await authRepository.findUserById(userId.toString());
-    const recipients = chat.participants.filter(p => p.toString() !== userId.toString());
+    const recipients = chat.participants.filter((p: Types.ObjectId) => p.toString() !== userId.toString());
 
     for (const recipientId of recipients) {
       const recipient = await authRepository.findUserById(recipientId.toString());
@@ -224,7 +253,7 @@ export class ChatService {
     const message = await Message.findById(messageId);
     if (message) {
       const chat = await Chat.findById(message.chat);
-      chat?.participants.forEach(p => {
+      chat?.participants.forEach((p: Types.ObjectId) => {
         SocketService.emitToUser(p.toString(), 'message_deleted', { messageId, chatId: message.chat });
       });
     }
@@ -239,7 +268,7 @@ export class ChatService {
 
     // Notify participants via socket
     const chat = await Chat.findById(message.chat);
-    chat?.participants.forEach(p => {
+    chat?.participants.forEach((p: Types.ObjectId) => {
       SocketService.emitToUser(p.toString(), 'message_liked', { 
         messageId, 
         chatId: message.chat,
