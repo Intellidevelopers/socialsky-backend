@@ -57,7 +57,7 @@ export class FollowRepository {
     return { following, total };
   }
 
-  async getStats(userId: Types.ObjectId) {
+  async getStats(userId: Types.ObjectId): Promise<{ followersCount: number; followingCount: number }> {
     const [followersCount, followingCount] = await Promise.all([
       Follow.countDocuments({ following: userId }),
       Follow.countDocuments({ follower: userId }),

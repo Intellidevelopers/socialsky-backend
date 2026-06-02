@@ -257,11 +257,15 @@ export const getProfile = async (userId: string) => {
   if (!user) {
     throw new Error('User not found');
   }
-  const stats = await followService.getStats(userId);
+  const [stats, likesCount] = await Promise.all([
+    followService.getStats(userId),
+    postService.getTotalLikes(new Types.ObjectId(userId))
+  ]);
   return { 
     user, 
     stats: {
       ...stats,
+      likesCount,
       isFollowing: false // Cannot follow oneself
     } 
   };
@@ -275,8 +279,9 @@ export const getPublicProfile = async (userId: string, requestingUserId: string)
     throw error;
   }
 
-  const [stats, posts, isFollowing] = await Promise.all([
+  const [stats, likesCount, posts, isFollowing] = await Promise.all([
     followService.getStats(userId),
+    postService.getTotalLikes(new Types.ObjectId(userId)),
     postService.getUserPosts(new Types.ObjectId(userId), { page: 1, limit: 10 }),
     followService.isFollowing(requestingUserId, userId)
   ]);
@@ -293,6 +298,7 @@ export const getPublicProfile = async (userId: string, requestingUserId: string)
     },
     stats: {
       ...stats,
+      likesCount,
       isFollowing
     },
     posts: posts.data

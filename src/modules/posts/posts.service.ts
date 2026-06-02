@@ -167,6 +167,10 @@ export class PostService {
     };
   }
 
+  async getTotalLikes(userId: Types.ObjectId): Promise<number> {
+    return postRepository.getTotalLikes(userId);
+  }
+
   // ── Get single post ────────────────────────────────────────────────────────
 
   async getPost(

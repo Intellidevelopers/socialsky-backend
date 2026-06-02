@@ -6,4 +6,5 @@ export interface FollowQueryDto {
 export interface FollowStats {
   followersCount: number;
   followingCount: number;
+  likesCount: number;
 }

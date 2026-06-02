@@ -120,7 +120,8 @@ export class FollowService {
   }
 
   async getStats(userId: string): Promise<FollowStats> {
-    return followRepository.getStats(new Types.ObjectId(userId));
+    const stats = await followRepository.getStats(new Types.ObjectId(userId));
+    return { ...stats, likesCount: 0 }; // Default, will be overridden in AuthService if needed
   }
 
   async isFollowing(followerId: string, followingId: string): Promise<boolean> {

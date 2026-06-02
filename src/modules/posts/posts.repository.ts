@@ -72,6 +72,15 @@ export class PostRepository {
     return { posts, total };
   }
 
+  async getTotalLikes(userId: Types.ObjectId): Promise<number> {
+    const result = await Post.aggregate([
+      { $match: { user: userId, isDeleted: false } },
+      { $project: { likesCount: { $size: { $ifNull: ['$likes', []] } } } },
+      { $group: { _id: null, totalLikes: { $sum: '$likesCount' } } },
+    ]);
+    return result.length > 0 ? result[0].totalLikes : 0;
+  }
+
   // ── Single post (with comments) ────────────────────────────────────────────
 
   async findById(postId: Types.ObjectId): Promise<IPost | null> {
