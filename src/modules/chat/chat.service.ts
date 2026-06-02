@@ -139,12 +139,13 @@ export class ChatService {
     dto: SendMessageDto,
     files?: Express.Multer.File[]
   ): Promise<IPopulatedMessage> {
-    let { chatId, recipientId, text, replyToId } = dto;
+    let { chatId, recipientId, text, replyToId, tempId } = dto;
 
     // Normalize empty strings or "null"/"undefined" strings from multipart/form-data
     if (chatId === 'null' || chatId === 'undefined' || chatId === '') chatId = undefined;
     if (recipientId === 'null' || recipientId === 'undefined' || recipientId === '') recipientId = undefined;
     if (replyToId === 'null' || replyToId === 'undefined' || replyToId === '') replyToId = undefined;
+    if (tempId === 'null' || tempId === 'undefined' || tempId === '') tempId = undefined;
 
     let chat: IChat | null = null;
 
@@ -217,7 +218,10 @@ export class ChatService {
       })
       .lean();
 
-    const formatted = this.formatMessage(populated, userId);
+    const formatted = {
+      ...this.formatMessage(populated, userId),
+      tempId,
+    };
 
     // 4. Socket real-time delivery
     chat.participants.forEach((participantId: Types.ObjectId) => {

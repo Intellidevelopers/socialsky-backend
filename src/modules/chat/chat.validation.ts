@@ -11,6 +11,7 @@ export const sendMessageSchema = [
   body('recipientId').optional().isMongoId().withMessage('Invalid recipient ID'),
   body('text').optional().trim().isLength({ max: 1000 }).withMessage('Message too long'),
   body('replyToId').optional().isMongoId().withMessage('Invalid reply message ID'),
+  body('tempId').optional().isString().withMessage('Invalid temp ID'),
 ];
 
 export const chatQuerySchema = [

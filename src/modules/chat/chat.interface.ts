@@ -17,6 +17,7 @@ export interface IMessage extends Document {
   readBy: Types.ObjectId[];
   createdAt: Date;
   updatedAt: Date;
+  tempId?: string;
 }
 
 export interface IChat extends Document {
@@ -55,6 +56,7 @@ export interface IPopulatedMessage {
   readBy: Types.ObjectId[];
   createdAt: Date;
   updatedAt: Date;
+  tempId?: string;
 }
 
 export interface IPopulatedChat {

@@ -5,6 +5,7 @@ export interface SendMessageDto {
   recipientId?: string;
   text?: string;
   replyToId?: string;
+  tempId?: string;
 }
 
 export interface ChatQueryDto {
