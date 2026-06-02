@@ -9,6 +9,7 @@ import { env } from '../../config/env';
 import cloudinary from '../../config/cloudinary';
 import { postService } from '../posts/posts.service';
 import { followService } from '../follow/follow.service';
+import { storyRepository } from '../story/story.repository';
 import { Types } from 'mongoose';
 
 const generateToken = (id: string) => {
@@ -257,12 +258,16 @@ export const getProfile = async (userId: string) => {
   if (!user) {
     throw new Error('User not found');
   }
-  const [stats, likesCount] = await Promise.all([
+  const [stats, likesCount, hasStories] = await Promise.all([
     followService.getStats(userId),
-    postService.getTotalLikes(new Types.ObjectId(userId))
+    postService.getTotalLikes(new Types.ObjectId(userId)),
+    storyRepository.hasActiveStories(new Types.ObjectId(userId))
   ]);
   return { 
-    user, 
+    user: {
+      ...user.toObject(),
+      hasStories
+    }, 
     stats: {
       ...stats,
       likesCount,
@@ -279,11 +284,12 @@ export const getPublicProfile = async (userId: string, requestingUserId: string)
     throw error;
   }
 
-  const [stats, likesCount, posts, isFollowing] = await Promise.all([
+  const [stats, likesCount, posts, isFollowing, hasStories] = await Promise.all([
     followService.getStats(userId),
     postService.getTotalLikes(new Types.ObjectId(userId)),
     postService.getUserPosts(new Types.ObjectId(userId), { page: 1, limit: 10 }),
-    followService.isFollowing(requestingUserId, userId)
+    followService.isFollowing(requestingUserId, userId),
+    storyRepository.hasActiveStories(new Types.ObjectId(userId))
   ]);
 
   return { 
@@ -295,6 +301,7 @@ export const getPublicProfile = async (userId: string, requestingUserId: string)
       coverImage: user.coverImage,
       bio: user.bio,
       interests: user.interests,
+      hasStories
     },
     stats: {
       ...stats,

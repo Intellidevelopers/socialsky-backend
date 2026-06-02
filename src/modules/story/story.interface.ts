@@ -1,0 +1,34 @@
+import { Document, Types } from 'mongoose';
+
+export interface IStory extends Document {
+  _id: Types.ObjectId;
+  user: Types.ObjectId;
+  type: 'image' | 'video' | 'text';
+  mediaUrl?: string;
+  text?: string;
+  backgroundGradient?: string[];
+  textColor?: string;
+  duration: number;
+  seenBy: Types.ObjectId[];
+  isDeleted: boolean;
+  expiresAt: Date;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+export interface IPopulatedStoryUser {
+  _id: Types.ObjectId;
+  username: string;
+  fullName: string;
+  profilePhoto: string | null;
+}
+
+export interface IStoryGroup {
+  userId: string;
+  username: string;
+  fullName: string;
+  profilePhoto: string | null;
+  isOnline: boolean;
+  hasUnseen: boolean;
+  stories: IStory[];
+}

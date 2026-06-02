@@ -1,0 +1,24 @@
+import { Schema, model } from 'mongoose';
+import { IStory } from './story.interface';
+
+const storySchema = new Schema<IStory>(
+  {
+    user: { type: Schema.Types.ObjectId, ref: 'User', required: true },
+    type: { type: String, enum: ['image', 'video', 'text'], required: true },
+    mediaUrl: { type: String },
+    text: { type: String },
+    backgroundGradient: { type: [String] },
+    textColor: { type: String },
+    duration: { type: Number, default: 5000 },
+    seenBy: [{ type: Schema.Types.ObjectId, ref: 'User' }],
+    isDeleted: { type: Boolean, default: false },
+    expiresAt: { type: Date, required: true },
+  },
+  { timestamps: true }
+);
+
+// Index for auto-expiration
+storySchema.index({ expiresAt: 1 }, { expireAfterSeconds: 0 });
+storySchema.index({ user: 1, expiresAt: 1, isDeleted: 1 });
+
+export const Story = model<IStory>('Story', storySchema);
