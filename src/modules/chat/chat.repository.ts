@@ -82,11 +82,13 @@ export class ChatRepository {
     const message = new Message(data);
     await message.save();
     
-    // Update last message in chat
+    // Update last message in chat and clear deletedFor list
     await Chat.findByIdAndUpdate(data.chat, {
-      lastMessage: message._id,
-      updatedAt: new Date(),
-      $pull: { deletedFor: { $exists: true } } // Clear deletedFor when new message arrives
+      $set: { 
+        lastMessage: message._id,
+        updatedAt: new Date(),
+        deletedFor: [] 
+      }
     });
 
     return message;
