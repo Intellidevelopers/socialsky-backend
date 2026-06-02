@@ -58,6 +58,9 @@ export interface IPost extends Document {
   // Visibility
   visibility: Visibility;
 
+  // Settings
+  allowComments: boolean;
+
   // Engagement
   likes: Types.ObjectId[];
   bookmarks: Types.ObjectId[];
@@ -118,6 +121,8 @@ export interface IPopulatedPost {
   media: IMedia[];
   isReel: boolean;
   visibility: Visibility;
+  allowComments: boolean;
+  isCommentAllowed: boolean;
   likesCount: number;
   commentsCount: number;
   isLiked: boolean;

@@ -129,6 +129,12 @@ const PostSchema = new Schema<IPost>(
       index: true,
     },
 
+    // Settings
+    allowComments: {
+      type: Boolean,
+      default: true,
+    },
+
     // Engagement
     likes: [
       {

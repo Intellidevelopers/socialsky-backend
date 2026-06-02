@@ -12,11 +12,21 @@ export const createPostSchema = [
     .isBoolean()
     .withMessage('isReel must be a boolean'),
   body('visibility').optional().isIn(visibilityEnum).withMessage('Invalid visibility'),
+  body('allowComments')
+    .optional()
+    .customSanitizer((v) => v === 'true' || v === true)
+    .isBoolean()
+    .withMessage('allowComments must be a boolean'),
 ];
 
 export const updatePostSchema = [
   body('text').optional().trim().isLength({ max: 2000 }).withMessage('Text too long'),
   body('visibility').optional().isIn(visibilityEnum).withMessage('Invalid visibility'),
+  body('allowComments')
+    .optional()
+    .customSanitizer((v) => v === 'true' || v === true)
+    .isBoolean()
+    .withMessage('allowComments must be a boolean'),
 ];
 
 export const createCommentSchema = [

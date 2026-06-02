@@ -56,6 +56,22 @@ export class PostController {
     }
   };
 
+  checkCommentsAllowed = async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const { post } = await postService.getPost(
+        req.params.id as string,
+        new Types.ObjectId((req as any).user.id)
+      );
+      res.status(200).json({
+        status: 'success',
+        data: { isCommentAllowed: post.allowComments }
+      });
+    } catch (err) {
+      logger.error('Error in checkCommentsAllowed:', err);
+      next(err);
+    }
+  };
+
   // ── Create post ────────────────────────────────────────────────────────────
 
   createPost = async (req: Request, res: Response, next: NextFunction) => {

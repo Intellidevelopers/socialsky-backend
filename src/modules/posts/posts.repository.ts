@@ -94,7 +94,7 @@ export class PostRepository {
   async update(
     postId: Types.ObjectId,
     userId: Types.ObjectId,
-    data: Partial<Pick<IPost, 'text' | 'visibility'>>
+    data: Partial<Pick<IPost, 'text' | 'visibility' | 'allowComments'>>
   ): Promise<IPost | null> {
     return Post.findOneAndUpdate(
       { _id: postId, user: userId, isDeleted: false },

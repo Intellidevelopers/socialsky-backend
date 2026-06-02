@@ -71,6 +71,8 @@ export class PostService {
       media:         post.media || [],
       isReel:        post.isReel,
       visibility:    post.visibility,
+      allowComments: post.allowComments ?? true,
+      isCommentAllowed: post.allowComments ?? true,
       likesCount:    likes.length,
       commentsCount: comments.filter((c) => !c.isDeleted).length,
       isLiked:       likes.map(String).includes(userId),
@@ -189,7 +191,7 @@ export class PostService {
     dto: CreatePostDto,
     files?: Express.Multer.File[]
   ): Promise<IPopulatedPost> {
-    const { text, mediaType, visibility = 'public' } = dto;
+    const { text, mediaType, visibility = 'public', allowComments = true } = dto;
     let { isReel = false } = dto;
 
     if (mediaType !== 'text' && (!files || files.length === 0)) {
@@ -275,6 +277,7 @@ export class PostService {
       media: mediaItems,
       isReel,
       visibility,
+      allowComments,
     });
 
     const populated = await postRepository.findById(post._id as Types.ObjectId);
@@ -386,22 +389,26 @@ export class PostService {
     userId: Types.ObjectId,
     text: string
   ): Promise<IPopulatedComment> {
-    const post = await postRepository.addComment(
+    const post = await postRepository.findById(new Types.ObjectId(postId));
+    if (!post) throw new Error('Post not found');
+    if (!post.allowComments) throw new Error('Comments are disabled for this post');
+
+    const updatedPost = await postRepository.addComment(
       new Types.ObjectId(postId),
       { user: userId, text, likes: [], replies: [], isDeleted: false } as Partial<IComment>
     );
-    if (!post) throw new Error('Post not found');
+    if (!updatedPost) throw new Error('Post not found');
 
-    const newComment = post.comments[0];
+    const newComment = updatedPost.comments[0];
 
     // Trigger notification if the commenter is not the post owner
-    const postOwnerId = (post.user as any)._id || post.user;
+    const postOwnerId = (updatedPost.user as any)._id || updatedPost.user;
     if (newComment && postOwnerId && postOwnerId.toString() !== userId.toString()) {
       await notificationService.createNotification({
         recipient: postOwnerId as Types.ObjectId,
         sender: userId,
         type: 'comment',
-        post: post._id as Types.ObjectId,
+        post: updatedPost._id as Types.ObjectId,
         comment: newComment._id as Types.ObjectId,
         text: text,
       });
@@ -445,14 +452,18 @@ export class PostService {
       replyId: replyId ? new Types.ObjectId(replyId) : null,
     };
 
-    const post = await postRepository.addReply(
+    const post = await postRepository.findById(new Types.ObjectId(postId));
+    if (!post) throw new Error('Post not found');
+    if (!post.allowComments) throw new Error('Comments are disabled for this post');
+
+    const updatedPost = await postRepository.addReply(
       new Types.ObjectId(postId),
       new Types.ObjectId(commentId),
       replyData
     );
-    if (!post) throw new Error('Post or comment not found');
+    if (!updatedPost) throw new Error('Post or comment not found');
 
-    const comment = post.comments.find(
+    const comment = updatedPost.comments.find(
       (c) => c._id.toString() === commentId
     );
     if (!comment) throw new Error('Comment not found');
@@ -482,7 +493,7 @@ export class PostService {
           recipient: commentOwnerId as Types.ObjectId,
           sender: userId,
           type: 'reply',
-          post: post._id as Types.ObjectId,
+          post: updatedPost._id as Types.ObjectId,
           comment: comment._id as Types.ObjectId,
           reply: newReply._id as Types.ObjectId,
           text: updatedText,
@@ -497,7 +508,7 @@ export class PostService {
           recipient: new Types.ObjectId(mentionedUserId),
           sender: userId,
           type: 'mention',
-          post: post._id as Types.ObjectId,
+          post: updatedPost._id as Types.ObjectId,
           comment: comment._id as Types.ObjectId,
           reply: newReply._id as Types.ObjectId,
           text: updatedText,

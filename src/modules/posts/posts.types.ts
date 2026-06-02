@@ -13,12 +13,14 @@ export interface CreatePostDto {
    */
   isReel?: boolean;
   visibility?: Visibility;
+  allowComments?: boolean;
 }
 
 // ── Update Post DTO ────────────────────────────────────────────────────────────
 export interface UpdatePostDto {
   text?: string;
   visibility?: Visibility;
+  allowComments?: boolean;
 }
 
 // ── Create Comment DTO ─────────────────────────────────────────────────────────
