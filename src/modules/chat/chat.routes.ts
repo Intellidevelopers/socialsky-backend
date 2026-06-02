@@ -9,6 +9,7 @@ import {
   messageQuerySchema,
   messageIdParamSchema,
   chatIdParamSchema,
+  recipientIdParamSchema,
 } from './chat.validation';
 
 const router = Router();
@@ -17,6 +18,7 @@ router.use(authenticate);
 
 // ── Chats ────────────────────────────────────────────────────────────────────
 router.get('/', validate(chatQuerySchema), chatController.getChats);
+router.get('/recipient/:recipientId', validate(recipientIdParamSchema), chatController.getOrCreateChat);
 router.delete('/:chatId', validate(chatIdParamSchema), chatController.deleteChat);
 
 // ── Messages ─────────────────────────────────────────────────────────────────

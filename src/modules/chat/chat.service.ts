@@ -46,6 +46,29 @@ export class ChatService {
     };
   }
 
+  async getOrCreateChat(userId: Types.ObjectId, recipientId: string): Promise<any> {
+    const recipientObjectId = new Types.ObjectId(recipientId);
+    let chat = await chatRepository.findChatByParticipants([userId, recipientObjectId]);
+    
+    if (!chat) {
+      chat = await chatRepository.createChat([userId, recipientObjectId]);
+    }
+
+    const unreadCount = await chatRepository.getUnreadCount(chat._id, userId);
+    const populated = await Chat.findById(chat._id)
+      .populate('participants', '_id username fullName profilePhoto')
+      .populate({
+        path: 'lastMessage',
+        populate: { path: 'sender', select: '_id username fullName profilePhoto' },
+      })
+      .lean();
+
+    return {
+      ...populated,
+      unreadCount,
+    };
+  }
+
   // ── Chat Operations ────────────────────────────────────────────────────────
 
   async getChats(userId: Types.ObjectId, query: ChatQueryDto) {
@@ -93,14 +116,19 @@ export class ChatService {
     dto: SendMessageDto,
     files?: Express.Multer.File[]
   ): Promise<IPopulatedMessage> {
-    let chatId = dto.chatId;
+    let { chatId, recipientId, text, replyToId } = dto;
+
+    // Normalize empty strings or "null"/"undefined" strings from multipart/form-data
+    if (chatId === 'null' || chatId === 'undefined' || chatId === '') chatId = undefined;
+    if (recipientId === 'null' || recipientId === 'undefined' || recipientId === '') recipientId = undefined;
+    if (replyToId === 'null' || replyToId === 'undefined' || replyToId === '') replyToId = undefined;
 
     // 1. Find or create chat if chatId is not provided
-    if (!chatId && dto.recipientId) {
-      const recipientId = new Types.ObjectId(dto.recipientId);
-      let chat = await chatRepository.findChatByParticipants([userId, recipientId]);
+    if (!chatId && recipientId) {
+      const recipientObjectId = new Types.ObjectId(recipientId);
+      let chat = await chatRepository.findChatByParticipants([userId, recipientObjectId]);
       if (!chat) {
-        chat = await chatRepository.createChat([userId, recipientId]);
+        chat = await chatRepository.createChat([userId, recipientObjectId]);
       }
       chatId = chat._id.toString();
     }
@@ -141,9 +169,9 @@ export class ChatService {
     const messageData: Partial<IMessage> = {
       chat: chatObjectId,
       sender: userId,
-      text: dto.text,
+      text: text,
       media: mediaItems,
-      replyTo: dto.replyToId ? new Types.ObjectId(dto.replyToId) : undefined,
+      replyTo: replyToId ? new Types.ObjectId(replyToId) : undefined,
       likes: [],
       readBy: [userId],
       isDeleted: false,

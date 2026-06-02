@@ -1,6 +1,12 @@
 import { body, query, param } from 'express-validator';
 
 export const sendMessageSchema = [
+  body().custom((value, { req }) => {
+    if (!req.body.chatId && !req.body.recipientId) {
+      throw new Error('Either chatId or recipientId must be provided');
+    }
+    return true;
+  }),
   body('chatId').optional().isMongoId().withMessage('Invalid chat ID'),
   body('recipientId').optional().isMongoId().withMessage('Invalid recipient ID'),
   body('text').optional().trim().isLength({ max: 1000 }).withMessage('Message too long'),
@@ -24,4 +30,8 @@ export const messageIdParamSchema = [
 
 export const chatIdParamSchema = [
   param('chatId').isMongoId().withMessage('Invalid chat ID'),
+];
+
+export const recipientIdParamSchema = [
+  param('recipientId').isMongoId().withMessage('Invalid recipient ID'),
 ];
