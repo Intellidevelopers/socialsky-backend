@@ -3,6 +3,8 @@ import http from 'http';
 import jwt from 'jsonwebtoken';
 import { env } from './env';
 import logger from '../shared/logger';
+import { SocketService } from '../shared/services/socket.service';
+import { chatService } from '../modules/chat/chat.service';
 
 export let io: Server;
 
@@ -13,6 +15,8 @@ export const initSocket = (server: http.Server) => {
       methods: ['GET', 'POST'],
     },
   });
+
+  SocketService.setIO(io);
 
   // Socket authentication middleware
   io.use((socket, next) => {
@@ -41,9 +45,7 @@ export const initSocket = (server: http.Server) => {
       logger.info(`User ${userId} joined room ${userId}`);
       
       // Update online status
-      import('../modules/chat/chat.service').then(({ chatService }) => {
-        chatService.setUserOnline(userId, socket.id);
-      });
+      chatService.setUserOnline(userId, socket.id);
     }
 
     // ── Chat Events ──────────────────────────────────────────────────────────
@@ -69,9 +71,7 @@ export const initSocket = (server: http.Server) => {
     socket.on('disconnect', () => {
       logger.info(`Client disconnected: ${socket.id}`);
       if (userId) {
-        import('../modules/chat/chat.service').then(({ chatService }) => {
-          chatService.setUserOffline(userId);
-        });
+        chatService.setUserOffline(userId);
       }
     });
   });

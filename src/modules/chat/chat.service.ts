@@ -2,25 +2,25 @@ import { Types } from 'mongoose';
 import { chatRepository } from './chat.repository';
 import { SendMessageDto, ChatQueryDto, MessageQueryDto } from './chat.types';
 import { IMessage, IChat, IPopulatedChat, IPopulatedMessage, IPopulatedUser } from './chat.interface';
-import { io } from '../../config/socket';
 import { sendPushNotification } from '../../shared/services/push-notification.service';
 import * as authRepository from '../auth/auth.repository';
 import { redisClient } from '../../config/redis';
 import logger from '../../shared/logger';
 import cloudinary from '../../config/cloudinary';
 import { Chat, Message } from './chat.schema';
+import { SocketService } from '../../shared/services/socket.service';
 
 export class ChatService {
   // ── Online Status (Redis) ──────────────────────────────────────────────────
 
   async setUserOnline(userId: string, socketId: string) {
     await redisClient.hSet('online_users', userId, socketId);
-    io.emit('user_online', { userId });
+    SocketService.emitToAll('user_online', { userId });
   }
 
   async setUserOffline(userId: string) {
     await redisClient.hDel('online_users', userId);
-    io.emit('user_offline', { userId });
+    SocketService.emitToAll('user_offline', { userId });
   }
 
   async getOnlineUsers(): Promise<any[]> {
@@ -164,7 +164,7 @@ export class ChatService {
 
     // 4. Socket real-time delivery
     chat.participants.forEach(participantId => {
-      io.to(participantId.toString()).emit('new_message', formatted);
+      SocketService.emitToUser(participantId.toString(), 'new_message', formatted);
     });
 
     // 5. Push Notification to recipients
@@ -197,7 +197,7 @@ export class ChatService {
     if (message) {
       const chat = await Chat.findById(message.chat);
       chat?.participants.forEach(p => {
-        io.to(p.toString()).emit('message_deleted', { messageId, chatId: message.chat });
+        SocketService.emitToUser(p.toString(), 'message_deleted', { messageId, chatId: message.chat });
       });
     }
     return { success: true };
@@ -212,7 +212,7 @@ export class ChatService {
     // Notify participants via socket
     const chat = await Chat.findById(message.chat);
     chat?.participants.forEach(p => {
-      io.to(p.toString()).emit('message_liked', { 
+      SocketService.emitToUser(p.toString(), 'message_liked', { 
         messageId, 
         chatId: message.chat,
         userId,
