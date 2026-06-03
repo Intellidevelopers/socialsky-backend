@@ -59,10 +59,11 @@ export class PostController {
   incrementViews = async (req: Request, res: Response, next: NextFunction) => {
     try {
       const userId = (req as any).user.id;
-      await postService.incrementViews(req.params.id as string, new Types.ObjectId(userId));
+      const viewsCount = await postService.incrementViews(req.params.id as string, new Types.ObjectId(userId));
       res.status(200).json({
         status: 'success',
-        message: 'Views incremented'
+        message: 'Views incremented',
+        data: { viewsCount }
       });
     } catch (err) {
       logger.error('Error in incrementViews:', err);

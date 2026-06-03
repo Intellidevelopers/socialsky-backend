@@ -196,8 +196,8 @@ export class PostService {
     };
   }
 
-  async incrementViews(postId: string, userId: Types.ObjectId): Promise<void> {
-    await postRepository.incrementViews(new Types.ObjectId(postId), userId);
+  async incrementViews(postId: string, userId: Types.ObjectId): Promise<number> {
+    return postRepository.incrementViews(new Types.ObjectId(postId), userId);
   }
 
   // ── Create post ────────────────────────────────────────────────────────────

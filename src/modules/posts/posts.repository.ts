@@ -91,11 +91,8 @@ export class PostRepository {
       .populate('comments.replies.mentionedUser', USER_SELECT);
   }
 
-  async incrementViews(postId: Types.ObjectId, userId: Types.ObjectId): Promise<void> {
-    // Only increment if:
-    // 1. User is not the author (user: { $ne: userId })
-    // 2. User hasn't viewed this post before (viewedBy: { $ne: userId })
-    await Post.updateOne(
+  async incrementViews(postId: Types.ObjectId, userId: Types.ObjectId): Promise<number> {
+    const post = await Post.findOneAndUpdate(
       { 
         _id: postId, 
         user: { $ne: userId },
@@ -104,8 +101,15 @@ export class PostRepository {
       { 
         $addToSet: { viewedBy: userId },
         $inc: { views: 1 } 
-      }
-    );
+      },
+      { returnDocument: 'after' }
+    ).select('views');
+
+    if (post) return post.views;
+    
+    // If update didn't happen (author view or repeat view), return current count
+    const currentPost = await Post.findById(postId).select('views');
+    return currentPost?.views || 0;
   }
 
   // ── Create ─────────────────────────────────────────────────────────────────
