@@ -91,6 +91,10 @@ export class PostRepository {
       .populate('comments.replies.mentionedUser', USER_SELECT);
   }
 
+  async incrementViews(postId: Types.ObjectId): Promise<void> {
+    await Post.updateOne({ _id: postId }, { $inc: { views: 1 } });
+  }
+
   // ── Create ─────────────────────────────────────────────────────────────────
 
   async create(data: Partial<IPost>): Promise<IPost> {

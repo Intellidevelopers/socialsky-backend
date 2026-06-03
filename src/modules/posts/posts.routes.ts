@@ -26,6 +26,8 @@ router.get('/me', validate(feedQuerySchema), postController.getMyPosts);
 
 router.get('/:id', validate(postIdParamSchema), postController.getPost);
 
+router.post('/:id/view', validate(postIdParamSchema), postController.incrementViews);
+
 router.get('/:id/comments/allowed', validate(postIdParamSchema), postController.checkCommentsAllowed);
 
 // ── Create / Update / Delete post ─────────────────────────────────────────────

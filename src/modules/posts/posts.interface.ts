@@ -64,6 +64,7 @@ export interface IPost extends Document {
   // Engagement
   likes: Types.ObjectId[];
   bookmarks: Types.ObjectId[];
+  views: number;
   comments: IComment[];
 
   // Soft delete
@@ -125,6 +126,7 @@ export interface IPopulatedPost {
   isCommentAllowed: boolean;
   likesCount: number;
   commentsCount: number;
+  views: number;
   isLiked: boolean;
   isBookmarked: boolean;
   createdAt: Date;

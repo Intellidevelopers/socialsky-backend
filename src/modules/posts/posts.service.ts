@@ -75,6 +75,7 @@ export class PostService {
       isCommentAllowed: post.allowComments ?? true,
       likesCount:    likes.length,
       commentsCount: comments.filter((c) => !c.isDeleted).length,
+      views:         post.views || 0,
       isLiked:       likes.map(String).includes(userId),
       isBookmarked:  bookmarks.map(String).includes(userId),
       createdAt:     post.createdAt,
@@ -177,7 +178,14 @@ export class PostService {
     postId: string,
     requestingUserId: Types.ObjectId
   ): Promise<{ post: IPopulatedPost; comments: IPopulatedComment[] }> {
-    const post = await postRepository.findById(new Types.ObjectId(postId));
+    const postObjectId = new Types.ObjectId(postId);
+    
+    // Increment views asynchronously (don't block the response)
+    this.incrementViews(postId).catch(err => 
+      logger.error(`Failed to increment views for post ${postId}:`, err)
+    );
+
+    const post = await postRepository.findById(postObjectId);
     if (!post) throw new Error('Post not found');
 
     return {
@@ -186,6 +194,10 @@ export class PostService {
         .filter((c) => !c.isDeleted)
         .map((c) => this.formatComment(c, requestingUserId)),
     };
+  }
+
+  async incrementViews(postId: string): Promise<void> {
+    await postRepository.incrementViews(new Types.ObjectId(postId));
   }
 
   // ── Create post ────────────────────────────────────────────────────────────

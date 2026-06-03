@@ -56,6 +56,19 @@ export class PostController {
     }
   };
 
+  incrementViews = async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      await postService.incrementViews(req.params.id as string);
+      res.status(200).json({
+        status: 'success',
+        message: 'Views incremented'
+      });
+    } catch (err) {
+      logger.error('Error in incrementViews:', err);
+      next(err);
+    }
+  };
+
   checkCommentsAllowed = async (req: Request, res: Response, next: NextFunction) => {
     try {
       const { post } = await postService.getPost(

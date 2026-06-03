@@ -148,6 +148,10 @@ const PostSchema = new Schema<IPost>(
         ref: 'User',
       },
     ],
+    views: {
+      type: Number,
+      default: 0,
+    },
     comments: [CommentSchema],
 
     // Soft delete
