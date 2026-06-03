@@ -7,7 +7,8 @@ export class StoryController {
   createStory = async (req: Request, res: Response, next: NextFunction) => {
     try {
       const userId = (req as any).user.id;
-      const file = req.file;
+      // When using .any(), files are in req.files
+      const file = req.file || (req.files as Express.Multer.File[])?.[0];
       const story = await storyService.createStory(new Types.ObjectId(userId), req.body, file);
       
       res.status(201).json({

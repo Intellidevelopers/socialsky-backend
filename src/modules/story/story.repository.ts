@@ -36,7 +36,7 @@ export class StoryRepository {
     const followingIds = following.map(f => f.following);
     
     // Add current user to see their own stories too
-    const userIds = [...followingIds, userId];
+    const userIds = [...followingIds, userId].map(id => new Types.ObjectId(id.toString()));
 
     // 2. Aggregate stories grouped by user
     return Story.aggregate([

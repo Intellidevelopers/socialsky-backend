@@ -10,6 +10,7 @@ export interface IStory extends Document {
   textColor?: string;
   duration: number;
   seenBy: Types.ObjectId[];
+  viewsCount: number;
   isDeleted: boolean;
   expiresAt: Date;
   createdAt: Date;

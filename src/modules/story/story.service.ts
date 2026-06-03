@@ -63,7 +63,8 @@ export class StoryService {
     return rawGroups.map(group => {
       const stories = group.stories.map((s: any) => ({
         ...s,
-        isSeen: s.seenBy.some((id: Types.ObjectId) => id.toString() === userId.toString())
+        isSeen: s.seenBy.some((id: Types.ObjectId) => id.toString() === userId.toString()),
+        viewsCount: s.seenBy.length
       }));
 
       return {

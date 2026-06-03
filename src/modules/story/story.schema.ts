@@ -14,8 +14,17 @@ const storySchema = new Schema<IStory>(
     isDeleted: { type: Boolean, default: false },
     expiresAt: { type: Date, required: true },
   },
-  { timestamps: true }
+  {
+    timestamps: true,
+    toJSON: { virtuals: true },
+    toObject: { virtuals: true },
+  }
 );
+
+// Virtual for views count
+storySchema.virtual('viewsCount').get(function () {
+  return this.seenBy ? this.seenBy.length : 0;
+});
 
 // Index for auto-expiration
 storySchema.index({ expiresAt: 1 }, { expireAfterSeconds: 0 });

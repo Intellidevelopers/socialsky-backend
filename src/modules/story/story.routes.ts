@@ -15,7 +15,7 @@ router.use(authenticate);
 
 router.post(
   '/',
-  postUpload.single('file'),
+  postUpload.any(),
   validate(createStorySchema),
   storyController.createStory
 );
