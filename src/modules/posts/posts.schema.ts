@@ -152,6 +152,12 @@ const PostSchema = new Schema<IPost>(
       type: Number,
       default: 0,
     },
+    viewedBy: [
+      {
+        type: Schema.Types.ObjectId,
+        ref: 'User',
+      },
+    ],
     comments: [CommentSchema],
 
     // Soft delete

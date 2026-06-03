@@ -181,7 +181,7 @@ export class PostService {
     const postObjectId = new Types.ObjectId(postId);
     
     // Increment views asynchronously (don't block the response)
-    this.incrementViews(postId).catch(err => 
+    this.incrementViews(postId, requestingUserId).catch(err => 
       logger.error(`Failed to increment views for post ${postId}:`, err)
     );
 
@@ -196,8 +196,8 @@ export class PostService {
     };
   }
 
-  async incrementViews(postId: string): Promise<void> {
-    await postRepository.incrementViews(new Types.ObjectId(postId));
+  async incrementViews(postId: string, userId: Types.ObjectId): Promise<void> {
+    await postRepository.incrementViews(new Types.ObjectId(postId), userId);
   }
 
   // ── Create post ────────────────────────────────────────────────────────────

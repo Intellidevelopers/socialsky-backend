@@ -65,6 +65,7 @@ export interface IPost extends Document {
   likes: Types.ObjectId[];
   bookmarks: Types.ObjectId[];
   views: number;
+  viewedBy: Types.ObjectId[];
   comments: IComment[];
 
   // Soft delete

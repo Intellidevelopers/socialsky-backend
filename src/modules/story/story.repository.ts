@@ -17,7 +17,10 @@ export class StoryRepository {
 
   async markAsSeen(storyId: Types.ObjectId, userId: Types.ObjectId): Promise<void> {
     await Story.updateOne(
-      { _id: storyId },
+      { 
+        _id: storyId,
+        user: { $ne: userId } // Don't count author's own view
+      },
       { $addToSet: { seenBy: userId } }
     );
   }
