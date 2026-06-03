@@ -126,7 +126,7 @@ export interface IPopulatedPost {
   isCommentAllowed: boolean;
   likesCount: number;
   commentsCount: number;
-  views: number;
+  viewsCount: number;
   isLiked: boolean;
   isBookmarked: boolean;
   createdAt: Date;

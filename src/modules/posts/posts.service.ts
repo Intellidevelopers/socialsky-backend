@@ -75,7 +75,7 @@ export class PostService {
       isCommentAllowed: post.allowComments ?? true,
       likesCount:    likes.length,
       commentsCount: comments.filter((c) => !c.isDeleted).length,
-      views:         post.views || 0,
+      viewsCount:    post.views || 0,
       isLiked:       likes.map(String).includes(userId),
       isBookmarked:  bookmarks.map(String).includes(userId),
       createdAt:     post.createdAt,
