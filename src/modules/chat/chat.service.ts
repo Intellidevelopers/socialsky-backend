@@ -119,7 +119,7 @@ export class ChatService {
       };
     }
     const chatObjectId = new Types.ObjectId(chatId);
-    const { messages, total } = await chatRepository.getMessages(chatObjectId, query);
+    const { messages, total } = await chatRepository.getMessages(chatObjectId, userId, query);
     
     // Mark as read
     await chatRepository.markMessagesAsRead(chatObjectId, userId);
@@ -262,6 +262,34 @@ export class ChatService {
       });
     }
     return { success: true };
+  }
+
+  async deleteMessageForMe(messageId: string, userId: Types.ObjectId) {
+    const success = await chatRepository.deleteMessageForMe(new Types.ObjectId(messageId), userId);
+    if (!success) throw new Error('Message not found');
+
+    // No socket notification needed for "delete for me" usually, 
+    // but if the client needs to know to remove it from UI:
+    SocketService.emitToUser(userId.toString(), 'message_deleted_for_me', { messageId });
+
+    return { success: true };
+  }
+
+  async editMessage(messageId: string, userId: Types.ObjectId, text: string) {
+    if (!text) throw new Error('Message text is required');
+    
+    const message = await chatRepository.editMessage(new Types.ObjectId(messageId), userId, text);
+    if (!message) throw new Error('Message not found or unauthorized');
+
+    const formatted = this.formatMessage(message.toObject(), userId);
+
+    // Notify participants via socket
+    const chat = await Chat.findById(message.chat);
+    chat?.participants.forEach((p: Types.ObjectId) => {
+      SocketService.emitToUser(p.toString(), 'message_edited', formatted);
+    });
+
+    return formatted;
   }
 
   async likeMessage(messageId: string, userId: Types.ObjectId) {

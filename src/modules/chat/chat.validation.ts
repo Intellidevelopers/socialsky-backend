@@ -29,6 +29,10 @@ export const messageIdParamSchema = [
   param('messageId').isMongoId().withMessage('Invalid message ID'),
 ];
 
+export const editMessageSchema = [
+  body('text').trim().notEmpty().withMessage('Message text is required').isLength({ max: 1000 }).withMessage('Message too long'),
+];
+
 export const chatIdParamSchema = [
   param('chatId').isMongoId().withMessage('Invalid chat ID'),
 ];

@@ -8,6 +8,7 @@ import {
   chatQuerySchema,
   messageQuerySchema,
   messageIdParamSchema,
+  editMessageSchema,
   chatIdParamSchema,
   recipientIdParamSchema,
 } from './chat.validation';
@@ -29,7 +30,17 @@ router.post(
   validate(sendMessageSchema),
   chatController.sendMessage
 );
+router.patch(
+  '/messages/:messageId',
+  validate([...messageIdParamSchema, ...editMessageSchema]),
+  chatController.editMessage
+);
 router.delete('/messages/:messageId', validate(messageIdParamSchema), chatController.deleteMessage);
+router.delete(
+  '/messages/:messageId/me',
+  validate(messageIdParamSchema),
+  chatController.deleteMessageForMe
+);
 router.post('/messages/:messageId/like', validate(messageIdParamSchema), chatController.likeMessage);
 
 // ── Presence ─────────────────────────────────────────────────────────────────

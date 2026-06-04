@@ -14,6 +14,8 @@ export interface IMessage extends Document {
   replyTo?: Types.ObjectId;
   likes: Types.ObjectId[];
   isDeleted: boolean;
+  deletedFor: Types.ObjectId[];
+  isEdited: boolean;
   readBy: Types.ObjectId[];
   createdAt: Date;
   updatedAt: Date;

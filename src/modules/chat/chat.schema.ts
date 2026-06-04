@@ -43,6 +43,16 @@ const MessageSchema = new Schema<IMessage>(
       type: Boolean,
       default: false,
     },
+    deletedFor: [
+      {
+        type: Schema.Types.ObjectId,
+        ref: 'User',
+      },
+    ],
+    isEdited: {
+      type: Boolean,
+      default: false,
+    },
     readBy: [
       {
         type: Schema.Types.ObjectId,

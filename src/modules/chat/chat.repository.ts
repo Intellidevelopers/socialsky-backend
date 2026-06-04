@@ -35,6 +35,7 @@ export class ChatRepository {
       .populate('participants', USER_SELECT)
       .populate({
         path: 'lastMessage',
+        match: { deletedFor: { $ne: userId } },
         populate: { path: 'sender', select: USER_SELECT },
       })
       .sort({ updatedAt: -1 })
@@ -51,7 +52,7 @@ export class ChatRepository {
     return { chats, total };
   }
 
-  async getMessages(chatId: Types.ObjectId, query: MessageQueryDto) {
+  async getMessages(chatId: Types.ObjectId, userId: Types.ObjectId, query: MessageQueryDto) {
     const page = Number(query.page) || 1;
     const limit = Number(query.limit) || 50;
     const skip = (page - 1) * limit;
@@ -59,10 +60,12 @@ export class ChatRepository {
     const messages = await Message.find({
       chat: chatId,
       isDeleted: false,
+      deletedFor: { $ne: userId },
     })
       .populate('sender', USER_SELECT)
       .populate({
         path: 'replyTo',
+        match: { deletedFor: { $ne: userId } },
         populate: { path: 'sender', select: USER_SELECT },
       })
       .sort({ createdAt: -1 })
@@ -73,6 +76,7 @@ export class ChatRepository {
     const total = await Message.countDocuments({
       chat: chatId,
       isDeleted: false,
+      deletedFor: { $ne: userId },
     });
 
     return { messages, total };
@@ -99,7 +103,61 @@ export class ChatRepository {
       { _id: messageId, sender: userId },
       { $set: { isDeleted: true } }
     );
+    
+    if (result.modifiedCount > 0) {
+      await this.updateLastMessage(messageId);
+    }
+    
     return result.modifiedCount > 0;
+  }
+
+  async deleteMessageForMe(messageId: Types.ObjectId, userId: Types.ObjectId): Promise<boolean> {
+    const result = await Message.updateOne(
+      { _id: messageId },
+      { $addToSet: { deletedFor: userId } }
+    );
+    
+    if (result.modifiedCount > 0) {
+      await this.updateLastMessage(messageId);
+    }
+    
+    return result.modifiedCount > 0;
+  }
+
+  async editMessage(messageId: Types.ObjectId, userId: Types.ObjectId, newText: string): Promise<IMessage | null> {
+    const message = await Message.findOneAndUpdate(
+      { _id: messageId, sender: userId, isDeleted: false },
+      { $set: { text: newText, isEdited: true } },
+      { new: true }
+    ).populate('sender', USER_SELECT);
+
+    if (message) {
+      // If this was the last message, the chat's updatedAt will change automatically
+      // because we're just updating the message text, but let's touch the chat
+      await Chat.findByIdAndUpdate(message.chat, { $set: { updatedAt: new Date() } });
+    }
+
+    return message;
+  }
+
+  private async updateLastMessage(messageId: Types.ObjectId): Promise<void> {
+    const message = await Message.findById(messageId);
+    if (!message) return;
+
+    const chatId = message.chat;
+    const chat = await Chat.findById(chatId);
+    if (!chat || chat.lastMessage?.toString() !== messageId.toString()) return;
+
+    // Find the next most recent message that is NOT deleted (globally)
+    const nextLastMessage = await Message.findOne({
+      chat: chatId,
+      isDeleted: false,
+    })
+      .sort({ createdAt: -1 });
+
+    await Chat.findByIdAndUpdate(chatId, {
+      $set: { lastMessage: nextLastMessage?._id || null }
+    });
   }
 
   async likeMessage(messageId: Types.ObjectId, userId: Types.ObjectId): Promise<IMessage | null> {

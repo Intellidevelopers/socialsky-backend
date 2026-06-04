@@ -76,6 +76,38 @@ export class ChatController {
     }
   };
 
+  deleteMessageForMe = async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const userId = (req as any).user.id;
+      await chatService.deleteMessageForMe(req.params.messageId as string, new Types.ObjectId(userId));
+      res.status(200).json({
+        status: 'success',
+        message: 'Message deleted for you',
+      });
+    } catch (err) {
+      logger.error('Error in deleteMessageForMe:', err);
+      next(err);
+    }
+  };
+
+  editMessage = async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const userId = (req as any).user.id;
+      const message = await chatService.editMessage(
+        req.params.messageId as string,
+        new Types.ObjectId(userId),
+        req.body.text
+      );
+      res.status(200).json({
+        status: 'success',
+        data: message,
+      });
+    } catch (err) {
+      logger.error('Error in editMessage:', err);
+      next(err);
+    }
+  };
+
   likeMessage = async (req: Request, res: Response, next: NextFunction) => {
     try {
       const userId = (req as any).user.id;
