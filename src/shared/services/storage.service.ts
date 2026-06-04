@@ -17,6 +17,7 @@ const endpoint =
 const s3Client = new S3Client({
   region: 'auto',
   endpoint,
+  forcePathStyle: true,
   credentials: {
     accessKeyId: env.R2.ACCESS_KEY_ID,
     secretAccessKey: env.R2.SECRET_ACCESS_KEY,

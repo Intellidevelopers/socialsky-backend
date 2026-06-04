@@ -21,7 +21,7 @@ import {
 import cloudinary from '../../config/cloudinary';
 import logger from '../../shared/logger';
 import { cacheKeys, cacheService } from '../../shared/services/cache.service';
-import { storageService } from '../../shared/services/storage.service';
+import { storageService, StorageUploadResult } from '../../shared/services/storage.service';
 import { queueService } from '../../shared/queues/queue.service';
 import { env } from '../../config/env';
 
@@ -47,6 +47,39 @@ const deleteFromCloudinary = async (publicId: string, resourceType: string) => {
     await cloudinary.uploader.destroy(publicId, { resource_type: resourceType });
   } catch (error) {
     logger.error(`Failed to delete ${publicId} from Cloudinary:`, error);
+  }
+};
+
+const uploadMediaWithFallback = async (
+  file: Express.Multer.File,
+  key: string,
+  cloudinaryOptions: Record<string, unknown>
+): Promise<StorageUploadResult & { provider: 'r2' | 'cloudinary'; duration?: number; thumbnailUrl?: string }> => {
+  try {
+    const uploaded = await storageService.uploadBuffer(
+      key,
+      file.buffer,
+      file.mimetype,
+      env.CDN.ASSET_CACHE_CONTROL
+    );
+    return { ...uploaded, provider: 'r2' };
+  } catch (error: any) {
+    const code = error?.Code || error?.name || 'unknown';
+    logger.error(`R2 upload failed (${code}); falling back to Cloudinary for ${file.originalname}`);
+
+    const uploaded = await uploadToCloudinary(file.buffer, cloudinaryOptions);
+    if (!uploaded?.url) {
+      throw error;
+    }
+
+    return {
+      key: uploaded.publicId || key,
+      url: uploaded.url,
+      cacheControl: env.CDN.ASSET_CACHE_CONTROL,
+      provider: 'cloudinary',
+      duration: uploaded.duration,
+      thumbnailUrl: uploaded.thumbnailUrl,
+    };
   }
 };
 
@@ -301,26 +334,26 @@ export class PostService {
       for (const file of files) {
         if (mediaType === 'image') {
           const key = storageService.buildObjectKey(`posts/${userId}/images`, file.originalname);
-          const uploaded = await storageService.uploadBuffer(
-            key,
-            file.buffer,
-            file.mimetype,
-            env.CDN.ASSET_CACHE_CONTROL
-          );
+          const uploaded = await uploadMediaWithFallback(file, key, {
+            folder: 'posts/images',
+            resource_type: 'image',
+          });
           mediaItems.push({ url: uploaded.url, storageKey: uploaded.key, processingStatus: 'ready' });
         } else if (mediaType === 'video') {
           const sourceKey = storageService.buildObjectKey(`uploads/${userId}/videos`, file.originalname);
-          const uploaded = await storageService.uploadBuffer(
-            sourceKey,
-            file.buffer,
-            file.mimetype,
-            env.CDN.ASSET_CACHE_CONTROL
-          );
+          const uploaded = await uploadMediaWithFallback(file, sourceKey, {
+            folder: isReel ? 'posts/reels' : 'posts/videos',
+            resource_type: 'video',
+            eager: [{ format: 'jpg', transformation: [{ start_offset: '1' }] }],
+          });
 
           mediaItems.push({
             url: uploaded.url,
+            playbackUrl: uploaded.provider === 'cloudinary' ? uploaded.url : null,
+            thumbnail: uploaded.thumbnailUrl || undefined,
+            duration: uploaded.duration || undefined,
             storageKey: uploaded.key,
-            processingStatus: isReel ? 'queued' : 'ready',
+            processingStatus: uploaded.provider === 'r2' && isReel ? 'queued' : 'ready',
           });
         }
       }
@@ -352,7 +385,7 @@ export class PostService {
     const populated = await postRepository.findById(post._id as Types.ObjectId);
     if (!populated) throw new Error('Failed to create post');
 
-    if (mediaType === 'video' && isReel && firstMedia?.storageKey) {
+    if (mediaType === 'video' && isReel && firstMedia?.storageKey && firstMedia.processingStatus === 'queued') {
       await queueService.enqueueVideoProcessing({
         postId: String(post._id),
         userId: userId.toString(),
