@@ -1,0 +1,54 @@
+import { Queue, JobsOptions } from 'bullmq';
+import IORedis from 'ioredis';
+import { env } from '../../config/env';
+
+const connection = new IORedis(env.REDIS_URI, {
+  maxRetriesPerRequest: null,
+}) as any;
+
+export type VideoProcessingJob = {
+  postId: string;
+  userId: string;
+  sourceKey: string;
+  sourceUrl: string;
+  originalName: string;
+  contentType: string;
+  isReel: boolean;
+};
+
+export type AnalyticsViewJob = {
+  postId: string;
+};
+
+export class QueueService {
+  videoProcessing = new Queue(env.QUEUES.VIDEO_PROCESSING, { connection });
+  thumbnailGeneration = new Queue(env.QUEUES.THUMBNAIL_GENERATION, { connection });
+  analyticsProcessing = new Queue<AnalyticsViewJob>(env.QUEUES.ANALYTICS_PROCESSING, { connection });
+  notificationProcessing = new Queue(env.QUEUES.NOTIFICATION_PROCESSING, { connection });
+  feedRefresh = new Queue(env.QUEUES.FEED_REFRESH, { connection });
+
+  async enqueueVideoProcessing(job: VideoProcessingJob): Promise<void> {
+    await this.videoProcessing.add('transcode-hls', job, this.defaultJobOptions(job.postId));
+  }
+
+  async enqueueViewFlush(postId: string): Promise<void> {
+    await this.analyticsProcessing.add('flush-video-views', { postId }, this.defaultJobOptions(postId));
+  }
+
+  async scheduleGlobalFeedRefresh(): Promise<void> {
+    const repeat = { pattern: '*/5 * * * *' };
+    await this.feedRefresh.add('refresh-global-feeds', {}, { repeat, removeOnComplete: true });
+  }
+
+  private defaultJobOptions(jobId: string): JobsOptions {
+    return {
+      jobId,
+      attempts: 3,
+      backoff: { type: 'exponential', delay: 5000 },
+      removeOnComplete: 1000,
+      removeOnFail: 5000,
+    };
+  }
+}
+
+export const queueService = new QueueService();

@@ -7,7 +7,6 @@ import {
   UpdatePostDto,
   FeedQueryDto,
   PaginatedResult,
-  ProcessedVideo,
 } from './posts.types';
 import {
   IPopulatedPost,
@@ -20,11 +19,11 @@ import {
   IMedia,
 } from './posts.interface';
 import cloudinary from '../../config/cloudinary';
-import { trimVideoToMaxDuration } from '../../shared/services/video.service';
 import logger from '../../shared/logger';
-
-// Maximum reel duration enforced server-side (seconds)
-const REEL_MAX_DURATION = 300;
+import { cacheKeys, cacheService } from '../../shared/services/cache.service';
+import { storageService } from '../../shared/services/storage.service';
+import { queueService } from '../../shared/queues/queue.service';
+import { env } from '../../config/env';
 
 const uploadToCloudinary = (fileBuffer: Buffer, options: any): Promise<any> => {
   return new Promise((resolve, reject) => {
@@ -66,8 +65,12 @@ export class PostService {
       text:          post.text,
       mediaType:     post.mediaType,
       mediaUrl:      post.mediaUrl,
+      playbackUrl:   post.playbackUrl,
       mediaThumbnail: post.mediaThumbnail,
       mediaDuration: post.mediaDuration,
+      mediaProcessingStatus: post.mediaProcessingStatus || 'none',
+      mediaVariants: post.mediaVariants || [],
+      thumbnails:    post.thumbnails || {},
       media:         post.media || [],
       isReel:        post.isReel,
       visibility:    post.visibility,
@@ -126,11 +129,17 @@ export class PostService {
     requestingUserId: Types.ObjectId,
     query: FeedQueryDto
   ): Promise<PaginatedResult<IPopulatedPost>> {
-    const { posts, total } = await postRepository.getFeed(requestingUserId, query);
     const page  = Number(query.page)  || 1;
     const limit = Number(query.limit) || 10;
+    const cursor = Number.isFinite(Number(query.cursor)) ? Number(query.cursor) : (page - 1) * limit;
+    const reelsOnly = String(query.reelsOnly) === 'true';
+    const cacheKey = cacheKeys.feed(requestingUserId.toString(), cursor, limit, reelsOnly);
+    const cached = await cacheService.getJson<PaginatedResult<IPopulatedPost>>(cacheKey);
+    if (cached) return cached;
 
-    return {
+    const { posts, total } = await postRepository.getFeed(requestingUserId, query);
+
+    const result = {
       data: (posts as unknown as IPost[]).map((p) =>
         this.formatPost(p, requestingUserId)
       ),
@@ -139,10 +148,42 @@ export class PostService {
         limit,
         total,
         totalPages:  Math.ceil(total / limit) || 0,
-        hasNextPage: page < (Math.ceil(total / limit) || 0),
-        hasPrevPage: page > 1,
+        hasNextPage: cursor + limit < total,
+        hasPrevPage: cursor > 0,
       },
     };
+
+    await cacheService.setJson(cacheKey, result, env.FEED_CACHE_TTL_SECONDS);
+    return result;
+  }
+
+  async getGlobalFeed(
+    requestingUserId: Types.ObjectId,
+    type: 'trending' | 'recommended' | 'new',
+    query: FeedQueryDto
+  ): Promise<PaginatedResult<IPopulatedPost>> {
+    const page  = Number(query.page)  || 1;
+    const limit = Number(query.limit) || 20;
+    const cursor = Number.isFinite(Number(query.cursor)) ? Number(query.cursor) : (page - 1) * limit;
+    const cacheKey = cacheKeys.globalFeed(type, requestingUserId.toString(), cursor, limit);
+    const cached = await cacheService.getJson<PaginatedResult<IPopulatedPost>>(cacheKey);
+    if (cached) return cached;
+
+    const { posts, total } = await postRepository.getGlobalFeed(type, query);
+    const result = {
+      data: (posts as unknown as IPost[]).map((p) => this.formatPost(p, requestingUserId)),
+      pagination: {
+        page,
+        limit,
+        total,
+        totalPages: Math.ceil(total / limit) || 0,
+        hasNextPage: cursor + limit < total,
+        hasPrevPage: cursor > 0,
+      },
+    };
+
+    await cacheService.setJson(cacheKey, result, env.FEED_CACHE_TTL_SECONDS);
+    return result;
   }
 
   async getUserPosts(
@@ -180,24 +221,57 @@ export class PostService {
   ): Promise<{ post: IPopulatedPost; comments: IPopulatedComment[] }> {
     const postObjectId = new Types.ObjectId(postId);
     
-    // Increment views asynchronously (don't block the response)
-    this.incrementViews(postId, requestingUserId).catch(err => 
-      logger.error(`Failed to increment views for post ${postId}:`, err)
+    const cached = await cacheService.getJson<{ post: IPopulatedPost; comments: IPopulatedComment[] }>(
+      cacheKeys.post(postId)
     );
+    if (cached) {
+      this.incrementViews(postId, requestingUserId).catch(err =>
+        logger.error(`Failed to enqueue view for post ${postId}:`, err)
+      );
+      return cached;
+    }
 
+    this.incrementViews(postId, requestingUserId).catch(err =>
+      logger.error(`Failed to enqueue view for post ${postId}:`, err)
+    );
     const post = await postRepository.findById(postObjectId);
     if (!post) throw new Error('Post not found');
 
-    return {
+    const result = {
       post:     this.formatPost(post, requestingUserId),
       comments: post.comments
         .filter((c) => !c.isDeleted)
         .map((c) => this.formatComment(c, requestingUserId)),
     };
+
+    await cacheService.setJson(cacheKeys.post(postId), result);
+    return result;
   }
 
   async incrementViews(postId: string, userId: Types.ObjectId): Promise<number> {
-    return postRepository.incrementViews(new Types.ObjectId(postId), userId);
+    const accepted = await cacheService.incrementUniqueView(postId, userId.toString());
+    if (!accepted) {
+      const post = await postRepository.findById(new Types.ObjectId(postId));
+      return post?.views || 0;
+    }
+
+    await queueService.enqueueViewFlush(postId);
+    const post = await postRepository.findById(new Types.ObjectId(postId));
+    return (post?.views || 0) + 1;
+  }
+
+  async createSignedUpload(userId: Types.ObjectId, input: {
+    fileName: string;
+    contentType: string;
+    mediaType: 'image' | 'video';
+  }) {
+    const prefix = input.mediaType === 'video' ? `uploads/${userId}/videos` : `uploads/${userId}/images`;
+    const key = storageService.buildObjectKey(prefix, input.fileName);
+    return storageService.createSignedUploadUrl({
+      key,
+      contentType: input.contentType,
+      cacheControl: env.CDN.ASSET_CACHE_CONTROL,
+    });
   }
 
   // ── Create post ────────────────────────────────────────────────────────────
@@ -226,55 +300,28 @@ export class PostService {
     if (files && files.length > 0) {
       for (const file of files) {
         if (mediaType === 'image') {
-          const uploaded = await uploadToCloudinary(file.buffer, {
-            folder: 'posts/images',
-            resource_type: 'image',
-          });
-          mediaItems.push({ url: uploaded.url });
+          const key = storageService.buildObjectKey(`posts/${userId}/images`, file.originalname);
+          const uploaded = await storageService.uploadBuffer(
+            key,
+            file.buffer,
+            file.mimetype,
+            env.CDN.ASSET_CACHE_CONTROL
+          );
+          mediaItems.push({ url: uploaded.url, storageKey: uploaded.key, processingStatus: 'ready' });
         } else if (mediaType === 'video') {
-          let uploaded = await uploadToCloudinary(file.buffer, {
-            folder: 'posts/videos',
-            resource_type: 'video',
-            eager: [{ format: 'jpg', transformation: [{ start_offset: '1' }] }],
-          });
-
-          let duration = uploaded.duration ?? null;
-          let thumbnailUrl = uploaded.thumbnailUrl ?? null;
-          let url = uploaded.url;
-
-          if (isReel && duration !== null && duration > REEL_MAX_DURATION) {
-            const trimmed: ProcessedVideo = await trimVideoToMaxDuration(
-              file.buffer,
-              REEL_MAX_DURATION
-            );
-
-            await deleteFromCloudinary(uploaded.publicId, 'video');
-
-            const trimmedUpload = await uploadToCloudinary(
-              Buffer.from(trimmed.url),
-              {
-                folder: 'posts/reels',
-                resource_type: 'video',
-                eager: [{ format: 'jpg', transformation: [{ start_offset: '1' }] }],
-              }
-            );
-
-            url = trimmedUpload.url;
-            thumbnailUrl = trimmedUpload.thumbnailUrl ?? thumbnailUrl;
-            duration = trimmed.duration;
-          }
+          const sourceKey = storageService.buildObjectKey(`uploads/${userId}/videos`, file.originalname);
+          const uploaded = await storageService.uploadBuffer(
+            sourceKey,
+            file.buffer,
+            file.mimetype,
+            env.CDN.ASSET_CACHE_CONTROL
+          );
 
           mediaItems.push({
-            url,
-            thumbnail: thumbnailUrl || undefined,
-            duration: duration || undefined,
+            url: uploaded.url,
+            storageKey: uploaded.key,
+            processingStatus: isReel ? 'queued' : 'ready',
           });
-
-          // If it's a video and we have multiple, we might want to handle it differently, 
-          // but for now we follow the same logic. Reels are typically single video anyway.
-          if (isReel && duration !== null && duration > REEL_MAX_DURATION) {
-            isReel = false;
-          }
         }
       }
     }
@@ -288,8 +335,14 @@ export class PostService {
       text: text || '',
       mediaType,
       mediaUrl: firstMedia?.url || null,
+      playbackUrl: firstMedia?.playbackUrl || null,
       mediaThumbnail: firstMedia?.thumbnail || null,
       mediaDuration: firstMedia?.duration || null,
+      mediaProcessingStatus: firstMedia?.processingStatus || 'none',
+      storageKey: firstMedia?.storageKey || null,
+      playbackKey: firstMedia?.playbackKey || null,
+      mediaVariants: firstMedia?.variants || [],
+      thumbnails: firstMedia?.thumbnails || {},
       media: mediaItems,
       isReel,
       visibility,
@@ -298,6 +351,18 @@ export class PostService {
 
     const populated = await postRepository.findById(post._id as Types.ObjectId);
     if (!populated) throw new Error('Failed to create post');
+
+    if (mediaType === 'video' && isReel && firstMedia?.storageKey) {
+      await queueService.enqueueVideoProcessing({
+        postId: String(post._id),
+        userId: userId.toString(),
+        sourceKey: firstMedia.storageKey,
+        sourceUrl: firstMedia.url,
+        originalName: files?.[0]?.originalname || 'video.mp4',
+        contentType: files?.[0]?.mimetype || 'video/mp4',
+        isReel,
+      });
+    }
 
     return this.formatPost(populated, userId);
   }

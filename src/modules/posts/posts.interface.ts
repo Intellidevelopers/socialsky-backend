@@ -10,6 +10,26 @@ export interface IMedia {
   url: string;
   thumbnail?: string;
   duration?: number;
+  playbackUrl?: string | null;
+  storageKey?: string | null;
+  playbackKey?: string | null;
+  processingStatus?: MediaProcessingStatus;
+  variants?: IMediaVariant[];
+  thumbnails?: IMediaThumbnails;
+}
+
+export type MediaProcessingStatus = 'none' | 'queued' | 'processing' | 'ready' | 'failed';
+
+export interface IMediaVariant {
+  resolution: string;
+  bandwidth: number;
+  url: string;
+}
+
+export interface IMediaThumbnails {
+  small?: string;
+  medium?: string;
+  large?: string;
 }
 
 // ── Reply ──────────────────────────────────────────────────────────────────────
@@ -48,8 +68,14 @@ export interface IPost extends Document {
   // Media
   mediaType: MediaType;
   mediaUrl: string | null;
+  playbackUrl: string | null;
   mediaThumbnail: string | null;
   mediaDuration: number | null; // seconds
+  mediaProcessingStatus: MediaProcessingStatus;
+  storageKey: string | null;
+  playbackKey: string | null;
+  mediaVariants: IMediaVariant[];
+  thumbnails: IMediaThumbnails;
   media: IMedia[];
 
   // Reel flag — true only when mediaType === 'video' and duration <= 300s
@@ -118,8 +144,12 @@ export interface IPopulatedPost {
   text: string;
   mediaType: MediaType;
   mediaUrl: string | null;
+  playbackUrl: string | null;
   mediaThumbnail: string | null;
   mediaDuration: number | null;
+  mediaProcessingStatus: MediaProcessingStatus;
+  mediaVariants: IMediaVariant[];
+  thumbnails: IMediaThumbnails;
   media: IMedia[];
   isReel: boolean;
   visibility: Visibility;

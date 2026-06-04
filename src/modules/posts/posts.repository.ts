@@ -2,6 +2,7 @@ import { Types } from 'mongoose';
 import Post from './posts.schema';
 import { IPost, IComment, IReply } from './posts.interface';
 import { FeedQueryDto } from './posts.types';
+import { HlsProcessingResult } from '../../shared/services/hls.service';
 
 // Fields to populate on the post owner and comment/reply authors
 const USER_SELECT = '_id username fullName profilePhoto';
@@ -17,7 +18,7 @@ export class PostRepository {
     const limit = Number(query.limit) || 10;
     const reelsOnly = String(query.reelsOnly) === 'true';
 
-    const skip = (page - 1) * limit;
+    const skip = Number.isFinite(Number(query.cursor)) ? Number(query.cursor) : (page - 1) * limit;
 
     const baseFilter: Record<string, unknown> = {
       isDeleted: false,
@@ -36,6 +37,41 @@ export class PostRepository {
       Post.find(baseFilter)
         .populate('user', USER_SELECT)
         .sort({ createdAt: -1 })
+        .skip(skip)
+        .limit(limit)
+        .lean(),
+      Post.countDocuments(baseFilter),
+    ]);
+
+    return { posts, total };
+  }
+
+  async getGlobalFeed(
+    type: 'trending' | 'recommended' | 'new',
+    query: FeedQueryDto
+  ) {
+    const page = Number(query.page) || 1;
+    const limit = Number(query.limit) || 20;
+    const skip = Number.isFinite(Number(query.cursor)) ? Number(query.cursor) : (page - 1) * limit;
+
+    const baseFilter: Record<string, unknown> = {
+      isDeleted: false,
+      visibility: 'public',
+      isReel: true,
+      mediaType: 'video',
+    };
+
+    const sort: Record<string, 1 | -1> =
+      type === 'trending'
+        ? { views: -1, createdAt: -1 }
+        : type === 'recommended'
+          ? { createdAt: -1, views: -1 }
+          : { createdAt: -1 };
+
+    const [posts, total] = await Promise.all([
+      Post.find(baseFilter)
+        .populate('user', USER_SELECT)
+        .sort(sort)
         .skip(skip)
         .limit(limit)
         .lean(),
@@ -112,11 +148,66 @@ export class PostRepository {
     return currentPost?.views || 0;
   }
 
+  async incrementViewsBy(postId: Types.ObjectId, amount: number): Promise<number> {
+    const post = await Post.findOneAndUpdate(
+      { _id: postId, isDeleted: false },
+      { $inc: { views: amount } },
+      { returnDocument: 'after' }
+    ).select('views');
+
+    return post?.views || 0;
+  }
+
   // ── Create ─────────────────────────────────────────────────────────────────
 
   async create(data: Partial<IPost>): Promise<IPost> {
     const post = new Post(data);
     return post.save();
+  }
+
+  async markProcessing(postId: string, status: IPost['mediaProcessingStatus']): Promise<void> {
+    await Post.updateOne(
+      { _id: new Types.ObjectId(postId), isDeleted: false },
+      {
+        $set: {
+          mediaProcessingStatus: status,
+          'media.0.processingStatus': status,
+        },
+      }
+    );
+  }
+
+  async applyVideoProcessingResult(postId: string, result: HlsProcessingResult): Promise<IPost | null> {
+    return Post.findOneAndUpdate(
+      { _id: new Types.ObjectId(postId), isDeleted: false },
+      {
+        $set: {
+          playbackUrl: result.playbackUrl,
+          playbackKey: result.playbackKey,
+          mediaUrl: result.playbackUrl,
+          mediaThumbnail: result.thumbnailUrl,
+          mediaProcessingStatus: 'ready',
+          mediaVariants: result.variants,
+          thumbnails: {
+            small: result.thumbnailUrl?.replace('/large.webp', '/small.webp') || null,
+            medium: result.thumbnailUrl?.replace('/large.webp', '/medium.webp') || null,
+            large: result.thumbnailUrl,
+          },
+          'media.0.url': result.playbackUrl,
+          'media.0.playbackUrl': result.playbackUrl,
+          'media.0.playbackKey': result.playbackKey,
+          'media.0.thumbnail': result.thumbnailUrl,
+          'media.0.processingStatus': 'ready',
+          'media.0.variants': result.variants,
+          'media.0.thumbnails': {
+            small: result.thumbnailUrl?.replace('/large.webp', '/small.webp') || null,
+            medium: result.thumbnailUrl?.replace('/large.webp', '/medium.webp') || null,
+            large: result.thumbnailUrl,
+          },
+        },
+      },
+      { returnDocument: 'after' }
+    ).populate('user', USER_SELECT);
   }
 
   // ── Update ─────────────────────────────────────────────────────────────────

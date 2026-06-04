@@ -36,6 +36,25 @@ export class PostController {
     }
   };
 
+  getGlobalFeed = async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const userId = (req as any).user.id;
+      const result = await postService.getGlobalFeed(
+        new Types.ObjectId(userId),
+        req.params.type as 'trending' | 'recommended' | 'new',
+        req.query as any
+      );
+      res.status(200).json({
+        status: 'success',
+        message: 'Global feed retrieved',
+        data: result
+      });
+    } catch (err) {
+      logger.error('Error in getGlobalFeed:', err);
+      next(err);
+    }
+  };
+
   // ── Single post ────────────────────────────────────────────────────────────
 
   getPost = async (req: Request, res: Response, next: NextFunction) => {
@@ -101,6 +120,24 @@ export class PostController {
       });
     } catch (err) {
       logger.error('Error in createPost:', err);
+      next(err);
+    }
+  };
+
+  createSignedUpload = async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const userId = (req as any).user.id;
+      const upload = await postService.createSignedUpload(new Types.ObjectId(userId), req.body);
+      res.status(201).json({
+        status: 'success',
+        message: 'Signed upload URL created',
+        data: {
+          upload,
+          cacheControl: 'public,max-age=31536000,immutable'
+        }
+      });
+    } catch (err) {
+      logger.error('Error in createSignedUpload:', err);
       next(err);
     }
   };

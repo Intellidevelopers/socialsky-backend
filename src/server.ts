@@ -5,6 +5,8 @@ import { connectDatabase } from './config/database';
 import { connectRedis } from './config/redis';
 import { initSocket } from './config/socket';
 import logger from './shared/logger';
+import { queueService } from './shared/queues/queue.service';
+import { startWorkers } from './shared/workers';
 
 const server = http.createServer(app);
 
@@ -18,6 +20,11 @@ const startServer = async () => {
 
     // Initialize Socket.io
     initSocket(server);
+
+    if (env.QUEUES.ENABLE_WORKERS) {
+      startWorkers();
+      await queueService.scheduleGlobalFeedRefresh();
+    }
 
     const PORT = env.PORT || 8080;
 

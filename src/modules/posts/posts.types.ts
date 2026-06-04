@@ -38,6 +38,7 @@ export interface CreateReplyDto {
 // ── Feed Query Params ──────────────────────────────────────────────────────────
 export interface FeedQueryDto {
   page?: number;
+  cursor?: number;
   limit?: number;
   /** If true, return only reels. Used by the ReelsScreen. */
   reelsOnly?: boolean;

@@ -8,6 +8,8 @@ import {
   createCommentSchema,
   createReplySchema,
   feedQuerySchema,
+  signedUploadSchema,
+  globalFeedParamSchema,
   postIdParamSchema,
   commentParamSchema,
   replyParamSchema,
@@ -24,6 +26,8 @@ router.get('/', validate(feedQuerySchema), postController.getFeed);
 
 router.get('/me', validate(feedQuerySchema), postController.getMyPosts);
 
+router.get('/global/:type', validate([...globalFeedParamSchema, ...feedQuerySchema]), postController.getGlobalFeed);
+
 router.get('/:id', validate(postIdParamSchema), postController.getPost);
 
 router.post('/:id/view', validate(postIdParamSchema), postController.incrementViews);
@@ -32,6 +36,8 @@ router.get('/:id/comments/allowed', validate(postIdParamSchema), postController.
 
 // ── Create / Update / Delete post ─────────────────────────────────────────────
 router.post('/', postUpload.array('files', 10), validate(createPostSchema), postController.createPost);
+
+router.post('/uploads/signed-url', validate(signedUploadSchema), postController.createSignedUpload);
 
 router.patch('/:id', validate([...postIdParamSchema, ...updatePostSchema]), postController.updatePost);
 

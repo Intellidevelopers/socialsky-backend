@@ -10,6 +10,8 @@ export const env = {
 
   DB_URI: process.env.DB_URI || '',
   REDIS_URI: process.env.REDIS_URI?.startsWith('redis') ? process.env.REDIS_URI : `redis://${process.env.REDIS_URI || 'localhost:6379'}`,
+  FEED_CACHE_TTL_SECONDS: parseInt(process.env.FEED_CACHE_TTL_SECONDS || '120', 10),
+  METADATA_CACHE_TTL_SECONDS: parseInt(process.env.METADATA_CACHE_TTL_SECONDS || '300', 10),
 
   JWT: {
     SECRET: process.env.JWT_SECRET || 'your-super-secret-jwt-key',
@@ -30,6 +32,31 @@ export const env = {
     CLOUD_NAME: process.env.CLOUDINARY_CLOUD_NAME || '',
     API_KEY: process.env.CLOUDINARY_API_KEY || '',
     API_SECRET: process.env.CLOUDINARY_API_SECRET || '',
+  },
+
+  R2: {
+    ACCOUNT_ID: process.env.R2_ACCOUNT_ID || '',
+    ENDPOINT: process.env.R2_ENDPOINT || '',
+    ACCESS_KEY_ID: process.env.R2_ACCESS_KEY_ID || '',
+    SECRET_ACCESS_KEY: process.env.R2_SECRET_ACCESS_KEY || '',
+    BUCKET: process.env.R2_BUCKET || '',
+    PUBLIC_CDN_URL: (process.env.R2_PUBLIC_CDN_URL || process.env.CDN_BASE_URL || '').replace(/\/$/, ''),
+    SIGNED_UPLOAD_EXPIRES_SECONDS: parseInt(process.env.SIGNED_UPLOAD_EXPIRES_SECONDS || '900', 10),
+  },
+
+  CDN: {
+    BASE_URL: (process.env.CDN_BASE_URL || process.env.R2_PUBLIC_CDN_URL || '').replace(/\/$/, ''),
+    ASSET_CACHE_CONTROL: process.env.CDN_ASSET_CACHE_CONTROL || 'public,max-age=31536000,immutable',
+    PLAYLIST_CACHE_CONTROL: process.env.CDN_PLAYLIST_CACHE_CONTROL || 'public,max-age=60,stale-while-revalidate=300',
+  },
+
+  QUEUES: {
+    ENABLE_WORKERS: process.env.ENABLE_QUEUE_WORKERS === 'true',
+    VIDEO_PROCESSING: process.env.VIDEO_PROCESSING_QUEUE || 'video-processing',
+    THUMBNAIL_GENERATION: process.env.THUMBNAIL_GENERATION_QUEUE || 'thumbnail-generation',
+    ANALYTICS_PROCESSING: process.env.ANALYTICS_PROCESSING_QUEUE || 'analytics-processing',
+    NOTIFICATION_PROCESSING: process.env.NOTIFICATION_PROCESSING_QUEUE || 'notification-processing',
+    FEED_REFRESH: process.env.FEED_REFRESH_QUEUE || 'feed-refresh',
   },
 
   AI: {

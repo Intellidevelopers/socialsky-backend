@@ -110,8 +110,59 @@ const PostSchema = new Schema<IPost>(
         url: { type: String, required: true },
         thumbnail: { type: String, default: null },
         duration: { type: Number, default: null },
+        playbackUrl: { type: String, default: null },
+        storageKey: { type: String, default: null },
+        playbackKey: { type: String, default: null },
+        processingStatus: {
+          type: String,
+          enum: ['none', 'queued', 'processing', 'ready', 'failed'],
+          default: 'none',
+        },
+        variants: [
+          {
+            resolution: { type: String, required: true },
+            bandwidth: { type: Number, required: true },
+            url: { type: String, required: true },
+          },
+        ],
+        thumbnails: {
+          small: { type: String, default: null },
+          medium: { type: String, default: null },
+          large: { type: String, default: null },
+        },
       },
     ],
+    playbackUrl: {
+      type: String,
+      default: null,
+      index: true,
+    },
+    mediaProcessingStatus: {
+      type: String,
+      enum: ['none', 'queued', 'processing', 'ready', 'failed'],
+      default: 'none',
+      index: true,
+    },
+    storageKey: {
+      type: String,
+      default: null,
+    },
+    playbackKey: {
+      type: String,
+      default: null,
+    },
+    mediaVariants: [
+      {
+        resolution: { type: String, required: true },
+        bandwidth: { type: Number, required: true },
+        url: { type: String, required: true },
+      },
+    ],
+    thumbnails: {
+      small: { type: String, default: null },
+      medium: { type: String, default: null },
+      large: { type: String, default: null },
+    },
 
     // Reel flag — set when user toggles "Reel" in PostScreen
     // Only valid when mediaType === 'video' && mediaDuration <= 300
@@ -186,6 +237,7 @@ PostSchema.virtual('commentsCount').get(function () {
 // ── Compound indexes for feed queries ─────────────────────────────────────────
 PostSchema.index({ user: 1, createdAt: -1 });
 PostSchema.index({ isReel: 1, visibility: 1, createdAt: -1 });
+PostSchema.index({ isReel: 1, visibility: 1, views: -1, createdAt: -1 });
 PostSchema.index({ isDeleted: 1, visibility: 1, createdAt: -1 });
 
 const Post = mongoose.model<IPost>('Post', PostSchema);

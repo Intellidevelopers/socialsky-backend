@@ -19,6 +19,16 @@ export const createPostSchema = [
     .withMessage('allowComments must be a boolean'),
 ];
 
+export const signedUploadSchema = [
+  body('fileName').trim().notEmpty().withMessage('fileName is required'),
+  body('contentType').trim().notEmpty().withMessage('contentType is required'),
+  body('mediaType').isIn(['image', 'video']).withMessage('mediaType must be image or video'),
+];
+
+export const globalFeedParamSchema = [
+  param('type').isIn(['trending', 'recommended', 'new']).withMessage('Invalid global feed type'),
+];
+
 export const updatePostSchema = [
   body('text').optional().trim().isLength({ max: 2000 }).withMessage('Text too long'),
   body('visibility').optional().isIn(visibilityEnum).withMessage('Invalid visibility'),
@@ -41,6 +51,7 @@ export const createReplySchema = [
 
 export const feedQuerySchema = [
   query('page').optional().isInt({ min: 1 }).toInt().default(1),
+  query('cursor').optional().isInt({ min: 0 }).toInt(),
   query('limit').optional().isInt({ min: 1, max: 50 }).toInt().default(10),
   query('reelsOnly')
     .optional()
