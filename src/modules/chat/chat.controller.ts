@@ -122,6 +122,20 @@ export class ChatController {
     }
   };
 
+  unlikeMessage = async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const userId = (req as any).user.id;
+      const message = await chatService.unlikeMessage(req.params.messageId as string, new Types.ObjectId(userId));
+      res.status(200).json({
+        status: 'success',
+        data: message,
+      });
+    } catch (err) {
+      logger.error('Error in unlikeMessage:', err);
+      next(err);
+    }
+  };
+
   deleteChat = async (req: Request, res: Response, next: NextFunction) => {
     try {
       const userId = (req as any).user.id;

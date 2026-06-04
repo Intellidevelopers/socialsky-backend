@@ -312,6 +312,26 @@ export class ChatService {
     return formatted;
   }
 
+  async unlikeMessage(messageId: string, userId: Types.ObjectId) {
+    const message = await chatRepository.unlikeMessage(new Types.ObjectId(messageId), userId);
+    if (!message) throw new Error('Message not found');
+
+    const formatted = this.formatMessage(message.toObject(), userId);
+
+    // Notify participants via socket
+    const chat = await Chat.findById(message.chat);
+    chat?.participants.forEach((p: Types.ObjectId) => {
+      SocketService.emitToUser(p.toString(), 'message_unliked', { 
+        messageId, 
+        chatId: message.chat,
+        userId,
+        likesCount: formatted.likesCount
+      });
+    });
+
+    return formatted;
+  }
+
   async deleteChat(chatId: string, userId: Types.ObjectId) {
     const success = await chatRepository.deleteChat(new Types.ObjectId(chatId), userId);
     if (!success) throw new Error('Chat not found or unauthorized');

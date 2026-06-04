@@ -43,13 +43,33 @@ export class ChatRepository {
       .limit(limit)
       .lean();
 
+    // For each chat, if the globally lastMessage was deleted for THIS user,
+    // find the next most recent message that IS visible to them.
+    const enrichedChats = await Promise.all(
+      chats.map(async (chat: any) => {
+        if (!chat.lastMessage) {
+          const actualLastMessage = await Message.findOne({
+            chat: chat._id,
+            isDeleted: false,
+            deletedFor: { $ne: userId },
+          })
+            .populate('sender', USER_SELECT)
+            .sort({ createdAt: -1 })
+            .lean();
+          
+          return { ...chat, lastMessage: actualLastMessage };
+        }
+        return chat;
+      })
+    );
+
     const total = await Chat.countDocuments({
       participants: userId,
       isDeleted: false,
       deletedFor: { $ne: userId },
     });
 
-    return { chats, total };
+    return { chats: enrichedChats, total };
   }
 
   async getMessages(chatId: Types.ObjectId, userId: Types.ObjectId, query: MessageQueryDto) {

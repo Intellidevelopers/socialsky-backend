@@ -42,6 +42,7 @@ router.delete(
   chatController.deleteMessageForMe
 );
 router.post('/messages/:messageId/like', validate(messageIdParamSchema), chatController.likeMessage);
+router.delete('/messages/:messageId/like', validate(messageIdParamSchema), chatController.unlikeMessage);
 
 // ── Presence ─────────────────────────────────────────────────────────────────
 router.get('/online-users', chatController.getOnlineUsers);

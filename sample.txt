@@ -1,243 +1,364 @@
-i want to create Post module for my backend that match my frontend structure, comment, reply to comment, like, bookmark, like comment.
+You are a Senior Backend Architect and Performance Engineer.
 
-here is my related frontend codes. go through it the i will provide my backend structure or you tell me part of my backend to provide.
+Design and implement a production-grade TikTok/Instagram Reels backend optimized for extremely low latency, high scalability, and minimal origin-server traffic.
 
-here is the structure.
-backend/
-│
-├── src/
-│   │
-│   ├── app.ts
-│   ├── server.ts
-│   │
-│   ├── config/
-│   │   ├── env.ts
-│   │   ├── database.ts
-│   │   ├── redis.ts
-│   │   └── socket.ts
-│   │
-│   ├── shared/
-│   │   ├── middleware/
-│   │   ├── utils/
-│   │   ├── constants/
-│   │   ├── errors/
-│   │   ├── logger/
-│   │   ├── services/
-│   │   ├── types/
-│   │   └── responses/
-│   │
-│   ├── modules/
-│   │
-│   │   ├── auth/
-│   │   │   ├── auth.controller.ts
-│   │   │   ├── auth.service.ts
-│   │   │   ├── auth.repository.ts
-│   │   │   ├── auth.routes.ts
-│   │   │   ├── auth.validation.ts
-│   │   │   ├── auth.interface.ts
-│   │   │   ├── auth.schema.ts
-│   │   │   └── auth.types.ts
-│   │   │
-│   │   ├── users/
-│   │   ├── reels/
-│   │   ├── posts/
-│   │   ├── stories/
-│   │   ├── chat/
-│   │   ├── notifications/
-│   │   ├── recommendations/
-│   │   ├── sounds/
-│   │   ├── ai/
-│   │   └── settings/
-│   │
-│   ├── jobs/
-│   │   ├── queues/
-│   │   ├── workers/
-│   │   └── processors/
-│   │
-│   ├── websocket/
-│   │   ├── handlers/
-│   │   ├── events/
-│   │   └── socket.server.ts
-│   │
-│   └── routes/
-│       └── index.ts
-│
-├── uploads/
-│
-├── docker/
-│
-├── .env
-├── .gitignore
-├── docker-compose.yml
-├── package.json
-├── tsconfig.json
-└── README.md
-      
+## Core Objective
+
+The backend must be designed so that:
+
+* Video requests never hit the Node.js API server directly.
+* Users should stream videos from CDN edge nodes whenever possible.
+* Previously viewed or trending videos should be served from cache layers.
+* Backend APIs should only serve metadata, feed generation, authentication, analytics, and business logic.
+* Video startup time should be optimized for sub-100ms perceived playback on repeat views and edge-cached content.
+
+---
+
+# Tech Stack
+
+Use:
+
+* Node.js
+* Express.js
+* TypeScript
+* mongoDB
+* Redis
+* BullMQ
+* FFmpeg
+* Cloudflare R2 (or S3-compatible storage)
+* Cloudflare CDN
+* Docker
 
 
-```typescriptreact
-import React from 'react';
-import { 
-  ScrollView, 
-  StyleSheet, 
-} from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
-import { useThemeStore } from '../../store/themeStore';
+---
 
-// Components
-import Header from '../../components/Home/Header';
-import Stories from '../../components/Home/Stories';
-import PostList from '../../components/Home/PostList';
+# Required Architecture
 
-const STORIES = [
-  { id: 1, name: 'Me', image: require('../../assets/me.png'), hasStory: true, isMe: true },
-  { id: 2, name: 'Uday', image: require('../../assets/images/8.jpg'), hasStory: true, isLive: false },
-  { id: 3, name: 'Liam', image: require('../../assets/images/1.jpg'), hasStory: true },
-  { id: 4, name: 'Emma', image: require('../../assets/images/2.jpg'), hasStory: true },
-  { id: 5, name: 'Noah', image: require('../../assets/images/3.jpg'), hasStory: true },
-  { id: 6, name: 'Sola', image: require('../../assets/images/4.jpg'), hasStory: true },
-  { id: 7, name: 'Racheal', image: require('../../assets/images/5.jpg'), hasStory: true },
-  { id: 8, name: 'Cyndy', image: require('../../assets/images/6.jpg'), hasStory: true },
-  { id: 9, name: 'Bliss', image: require('../../assets/images/7.jpg'), hasStory: true },
-];
+Implement the following flow:
 
-const POSTS = [
-  {
-    id: 1,
-    user: 'Uday Dholakiya',
-    avatar: require('../../assets/images/8.jpg'),
-    time: '1h ago',
-    text: 'Art and cultural pilgrimages: Explore destinations through the lens of art, whether it\'s street art...',
-    image: require('../../assets/images/post1.jpg'),
-    likes: '50K',
-    comments: '2K',
-    shares: '850',
-  },
-  {
-    id: 2,
-    user: 'Imran Ali Dina',
-    avatar: require('../../assets/images/1.jpg'),
-    time: '1h ago',
-    text: 'Music and festival tours: Travel to experience the music culture—think global festivals...',
-    image: require('../../assets/images/post2.jpg'),
-    likes: '42K',
-    comments: '1.5K',
-    shares: '600',
-  },
-    {
-    id: 3,
-    user: 'Cyndy Blessing',
-    avatar: require('../../assets/images/6.jpg'),
-    time: '1h ago',
-    text: 'Music and festival tours: Travel to experience the music culture—think global festivals...',
-    image: require('../../assets/images/post3.jpg'),
-    likes: '42K',
-    comments: '1.5K',
-    shares: '600',
-  }
-];
-
-const FeedsScreen = ({ navigation }: any) => {
-  const { theme } = useThemeStore() as any;
-
-  return (
-    <SafeAreaView style={[styles.container, { backgroundColor: theme.background }]}>
-      <Header theme={theme} navigation={navigation} />
-
-      <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.scrollContent}>
-        <Stories theme={theme} stories={STORIES} />
-        <PostList theme={theme} posts={POSTS} navigation={navigation} />
-      </ScrollView>
-    </SafeAreaView>
-  );
-};
-
-const styles = StyleSheet.create({
-  container: { flex: 1 },
-  scrollContent: { paddingBottom: 100 },
-});
-
-export default FeedsScreen;
-
+```text
+User Upload
+    │
+    ▼
+Upload API
+    │
+    ▼
+BullMQ Queue
+    │
+    ▼
+Video Processing Workers
+    │
+    ▼
+FFmpeg Transcoding
+    │
+    ▼
+HLS Packaging
+    │
+    ▼
+Cloudflare R2 Storage
+    │
+    ▼
+Cloudflare CDN
+    │
+    ▼
+Mobile Client
 ```
 
+---
 
-```typescriptreact
-import React from 'react';
-import { View } from 'react-native';
-import { ThemeType } from '../../constants/theme';
-import PostItem from './PostItem';
-import { ImageSourcePropType } from 'react-native';
+# Video Delivery Requirements
 
+DO NOT stream videos through Express.
 
+Bad:
 
-interface Post {
-  id: number;
-  user: string;
-  avatar: ImageSourcePropType;
-  time: string;
-  text: string;
-  image: ImageSourcePropType;
-  likes: string;
-  comments: string;
-  shares: string;
-}
-
-interface PostListProps {
-  theme: ThemeType;
-  posts: Post[];
-  navigation: any;
-}
-
-const PostList = ({ theme, posts, navigation }: PostListProps) => {
-  return (
-    <View>
-      {posts.map((post) => (
-        <PostItem 
-          key={post.id} 
-          theme={theme} 
-          post={{
-            ...post,
-            avatar: post.avatar,
-            image: post.image
-          }} 
-          navigation={navigation} 
-        />
-      ))}
-    </View>
-  );
-};
-
-export default PostList;
-
+```text
+Client
+  ↓
+Node API
+  ↓
+Video File
 ```
 
-posts/
-├── posts.schema.ts          (MongoDB schemas)
-├── posts.interface.ts       (TypeScript interfaces)
-├── posts.types.ts           (DTOs & request types)
-├── posts.repository.ts      (Database queries)
-├── posts.service.ts         (Business logic)
-├── posts.controller.ts      (Route handlers)
-├── posts.routes.ts          (Express routes)
-└── posts.validation.ts      (Input validation)
+Good:
 
-POST   /api/v1/posts                  - Create post
-GET    /api/v1/posts                  - Get feed (paginated)
-GET    /api/v1/posts/:id              - Get single post with comments
-PATCH  /api/v1/posts/:id              - Edit post
-DELETE /api/v1/posts/:id              - Delete post
+```text
+Client
+  ↓
+CDN Edge
+  ↓
+Object Storage
+```
 
-POST   /api/v1/posts/:id/like         - Like post
-DELETE /api/v1/posts/:id/like         - Unlike post
-POST   /api/v1/posts/:id/bookmark     - Bookmark post
-DELETE /api/v1/posts/:id/bookmark     - Unbookmark post
+API should only return:
 
-POST   /api/v1/posts/:id/comments           - Comment on post
-POST   /api/v1/posts/:id/comments/:cId      - Reply to comment
-DELETE /api/v1/posts/:id/comments/:cId      - Delete comment/reply
+```json
+{
+  "id": "video-id",
+  "title": "Example",
+  "playbackUrl": "https://cdn.domain.com/reels/video/master.m3u8"
+}
+```
 
-POST   /api/v1/posts/:id/comments/:cId/like       - Like comment
-DELETE /api/v1/posts/:id/comments/:cId/like       - Unlike comment
-POST   /api/v1/posts/:id/comments/:cId/replies/:rId/like  - Like reply
-DELETE /api/v1/posts/:id/comments/:cId/replies/:rId/like  - Unlike reply
+---
+
+# HLS Streaming
+
+Every uploaded video must automatically generate:
+
+```text
+master.m3u8
+
+1080p.m3u8
+720p.m3u8
+480p.m3u8
+360p.m3u8
+
+segment001.ts
+segment002.ts
+segment003.ts
+...
+```
+
+Requirements:
+
+* Adaptive bitrate streaming
+* Mobile optimization
+* Fast first-frame rendering
+* 2-second segment duration
+
+---
+
+# CDN Optimization
+
+Implement CDN-first architecture.
+
+Requirements:
+
+* Cache HLS playlists
+* Cache video segments
+* Cache thumbnails
+* Cache user avatars
+* Cache public assets
+
+Recommended cache headers:
+
+```http
+Cache-Control: public,max-age=31536000,immutable
+```
+
+for video segments.
+
+---
+
+# Feed Caching Layer
+
+Create Redis feed caching.
+
+Example:
+
+```text
+feed:user:123
+```
+
+Stores:
+
+```json
+[
+  "video_1",
+  "video_2",
+  "video_3"
+]
+```
+
+Requirements:
+
+* Feed generated once
+* Cached in Redis
+* TTL configurable
+* Automatic refresh
+
+Users should not rebuild feeds every swipe.
+
+---
+
+# Trending Feed Cache
+
+Implement:
+
+```text
+feed:global:trending
+feed:global:recommended
+feed:global:new
+```
+
+These should be precomputed periodically using BullMQ jobs.
+
+Never query mongoDB on every feed request.
+
+---
+
+# Mobile Preloading Support
+
+API must support fetching future reels.
+
+Example:
+
+```http
+GET /feed?cursor=20&limit=20
+```
+
+Client should preload:
+
+```text
+Current Reel
+Next Reel
+Next + 1 Reel
+```
+
+Backend should return enough metadata for predictive loading.
+
+---
+
+# Metadata Caching
+
+Cache:
+
+```text
+Video metadata
+User profiles
+Like counts
+Comment counts
+Follow counts
+```
+
+Redis keys:
+
+```text
+video:{id}
+user:{id}
+stats:{id}
+```
+
+Use cache-aside strategy.
+
+---
+
+# Upload Processing
+
+Use BullMQ queues:
+
+```text
+video-processing
+thumbnail-generation
+analytics-processing
+notification-processing
+```
+
+Upload API should return immediately.
+
+Heavy processing must happen asynchronously.
+
+---
+
+# Thumbnail Generation
+
+Generate:
+
+```text
+small.webp
+medium.webp
+large.webp
+```
+
+Store in object storage.
+
+Serve through CDN.
+
+---
+
+# Analytics Pipeline
+
+Video views should never update mongoDB directly.
+
+Use:
+
+```text
+Redis
+  ↓
+BullMQ
+  ↓
+Batch Processor
+  ↓
+mongoDB
+```
+
+Batch updates every few minutes.
+
+---
+
+# Performance Requirements
+
+Target:
+
+* API response < 50ms
+* Feed generation < 20ms from Redis
+* Video startup < 100ms perceived
+* Cache hit rate > 90%
+* Zero video traffic through Node.js
+* Horizontal scalability
+
+---
+
+# Security
+
+Implement:
+
+* JWT Authentication
+* Signed Upload URLs
+* Rate Limiting
+* IP Throttling
+* CDN URL Protection
+* Secure HLS Access (optional tokenized playback)
+
+---
+
+# Monitoring
+
+Integrate:
+
+* OpenTelemetry
+* Prometheus
+* Grafana
+
+Track:
+
+* Cache hit ratio
+* Feed latency
+* Upload latency
+* Queue processing time
+* CDN miss rate
+* Video startup time
+
+---
+
+# Deliverables
+
+Generate:
+
+1. Complete modular monolith folder structure.
+2. Domain modules.
+3. Redis caching strategy.
+4. BullMQ queue architecture.
+5. FFmpeg transcoding service.
+6. Cloudflare R2 integration.
+7. CDN configuration.
+8. Database schema.
+9. Feed ranking service.
+10. Analytics aggregation service.
+11. Scalable deployment architecture.
+13. API contracts.
+14. Background workers.
+15. Performance optimization guide.
+
+Important: Design the system so that 95%+ of video playback requests are served from CDN edge caches and never touch the backend application servers. Modules already exist just optimize and upgrade the existing modules with the requested description.
