@@ -35,6 +35,7 @@ export class HlsService {
   async processToHls(sourceUrl: string, outputPrefix: string): Promise<HlsProcessingResult> {
     const workDir = await fs.mkdtemp(path.join(os.tmpdir(), 'socialsky-hls-'));
     const startedAt = Date.now();
+    let completed = false;
 
     try {
       logger.info(`HLS processing started for ${outputPrefix} with renditions: ${activeRenditions.map((r) => r.name).join(', ')}`);
@@ -68,6 +69,8 @@ export class HlsService {
         uploadedKeys.push(key);
       }
 
+      completed = true;
+
       return {
         playbackUrl: storageService.publicUrl(`${outputPrefix}/master.m3u8`),
         playbackKey: `${outputPrefix}/master.m3u8`,
@@ -83,7 +86,12 @@ export class HlsService {
       };
     } finally {
       await fs.rm(workDir, { recursive: true, force: true });
-      logger.info(`HLS processing finished for ${outputPrefix} in ${Math.round((Date.now() - startedAt) / 1000)}s`);
+      const seconds = Math.round((Date.now() - startedAt) / 1000);
+      if (completed) {
+        logger.info(`HLS processing finished for ${outputPrefix} in ${seconds}s`);
+      } else {
+        logger.error(`HLS processing aborted for ${outputPrefix} after ${seconds}s`);
+      }
     }
   }
 
@@ -104,8 +112,11 @@ export class HlsService {
           '-hls_playlist_type vod',
           '-hls_segment_type mpegts',
           `-hls_segment_filename ${path.join(workDir, `${rendition.name}-%05d.ts`)}`,
-          `-vf scale=w=${rendition.width}:h=${rendition.height}:force_original_aspect_ratio=decrease`,
-          `-b:v ${rendition.bandwidth}`,
+          `-vf scale=w='if(gte(iw,ih),min(${rendition.width},iw),-2)':h='if(gte(iw,ih),-2,min(${rendition.height},ih))':force_original_aspect_ratio=decrease,setsar=1`,
+          '-pix_fmt yuv420p',
+          `-b:v ${Math.round(rendition.bandwidth / 1000)}k`,
+          `-maxrate ${Math.round((rendition.bandwidth * 1.2) / 1000)}k`,
+          `-bufsize ${Math.round((rendition.bandwidth * 2) / 1000)}k`,
           '-b:a 128k',
         ])
         .output(path.join(workDir, `${rendition.name}.m3u8`))
