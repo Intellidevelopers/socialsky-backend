@@ -22,8 +22,10 @@ const startServer = async () => {
     initSocket(server);
 
     if (env.QUEUES.ENABLE_WORKERS) {
+      logger.info('Background workers enabled; starting workers...');
       await startWorkers();
       await queueService.scheduleGlobalFeedRefresh();
+      logger.info('Background worker repeat jobs scheduled');
     } else {
       logger.info('Background workers disabled by ENABLE_QUEUE_WORKERS=false');
     }
