@@ -50,6 +50,16 @@ export const env = {
     PLAYLIST_CACHE_CONTROL: process.env.CDN_PLAYLIST_CACHE_CONTROL || 'public,max-age=60,stale-while-revalidate=300',
   },
 
+  HLS: {
+    RENDITIONS: (process.env.HLS_RENDITIONS || '720p,480p,360p')
+      .split(',')
+      .map((value) => value.trim())
+      .filter(Boolean),
+    FFMPEG_PRESET: process.env.HLS_FFMPEG_PRESET || 'veryfast',
+    FFMPEG_PATH: process.env.FFMPEG_PATH || '',
+    FFPROBE_PATH: process.env.FFPROBE_PATH || '',
+  },
+
   QUEUES: {
     ENABLE_WORKERS: process.env.ENABLE_QUEUE_WORKERS !== 'false',
     VIDEO_PROCESSING: process.env.VIDEO_PROCESSING_QUEUE || 'video-processing',

@@ -4,6 +4,7 @@ import os from 'os';
 import ffmpeg from 'fluent-ffmpeg';
 import { storageService } from './storage.service';
 import { env } from '../../config/env';
+import logger from '../logger';
 
 export interface HlsProcessingResult {
   playbackUrl: string;
@@ -20,21 +21,36 @@ const renditions = [
   { name: '360p', width: 640, height: 360, bandwidth: 800000 },
 ];
 
+const activeRenditions = renditions.filter((rendition) => env.HLS.RENDITIONS.includes(rendition.name));
+
+if (env.HLS.FFMPEG_PATH) {
+  ffmpeg.setFfmpegPath(env.HLS.FFMPEG_PATH);
+}
+
+if (env.HLS.FFPROBE_PATH) {
+  ffmpeg.setFfprobePath(env.HLS.FFPROBE_PATH);
+}
+
 export class HlsService {
   async processToHls(sourceUrl: string, outputPrefix: string): Promise<HlsProcessingResult> {
     const workDir = await fs.mkdtemp(path.join(os.tmpdir(), 'socialsky-hls-'));
+    const startedAt = Date.now();
 
     try {
-      await Promise.all([
-        ...renditions.map((rendition) => this.generateVariant(sourceUrl, workDir, rendition)),
-        this.generateThumbnails(sourceUrl, workDir),
-      ]);
+      logger.info(`HLS processing started for ${outputPrefix} with renditions: ${activeRenditions.map((r) => r.name).join(', ')}`);
+
+      for (const rendition of activeRenditions) {
+        await this.generateVariant(sourceUrl, workDir, rendition);
+      }
+
+      await this.generateThumbnails(sourceUrl, workDir);
 
       const master = this.createMasterPlaylist(outputPrefix);
       await fs.writeFile(path.join(workDir, 'master.m3u8'), master);
 
       const files = await fs.readdir(workDir);
       const uploadedKeys: string[] = [];
+      logger.info(`Uploading ${files.length} HLS assets for ${outputPrefix}`);
 
       for (const file of files) {
         const key = `${outputPrefix}/${file}`;
@@ -59,7 +75,7 @@ export class HlsService {
           ? storageService.publicUrl(`${outputPrefix}/large.webp`)
           : null,
         duration: null,
-        variants: renditions.map((rendition) => ({
+        variants: activeRenditions.map((rendition) => ({
           resolution: rendition.name,
           bandwidth: rendition.bandwidth,
           url: storageService.publicUrl(`${outputPrefix}/${rendition.name}.m3u8`),
@@ -67,6 +83,7 @@ export class HlsService {
       };
     } finally {
       await fs.rm(workDir, { recursive: true, force: true });
+      logger.info(`HLS processing finished for ${outputPrefix} in ${Math.round((Date.now() - startedAt) / 1000)}s`);
     }
   }
 
@@ -80,7 +97,7 @@ export class HlsService {
         .videoCodec('libx264')
         .audioCodec('aac')
         .outputOptions([
-          '-preset veryfast',
+          `-preset ${env.HLS.FFMPEG_PRESET}`,
           '-g 48',
           '-sc_threshold 0',
           '-hls_time 2',
@@ -101,7 +118,7 @@ export class HlsService {
   private createMasterPlaylist(outputPrefix: string): string {
     const lines = ['#EXTM3U', '#EXT-X-VERSION:3'];
 
-    for (const rendition of renditions) {
+    for (const rendition of activeRenditions) {
       lines.push(
         `#EXT-X-STREAM-INF:BANDWIDTH=${rendition.bandwidth},RESOLUTION=${rendition.width}x${rendition.height}`,
         `${rendition.name}.m3u8`

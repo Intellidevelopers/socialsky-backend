@@ -1,6 +1,8 @@
 import { Worker } from 'bullmq';
 import IORedis from 'ioredis';
 import { Types } from 'mongoose';
+import { execFile } from 'child_process';
+import { promisify } from 'util';
 import { env } from '../../config/env';
 import { redisClient } from '../../config/redis';
 import logger from '../logger';
@@ -13,6 +15,20 @@ const connection = new IORedis(env.REDIS_URI, {
 }) as any;
 
 let workers: Worker[] = [];
+const execFileAsync = promisify(execFile);
+
+const assertFfmpegAvailable = async () => {
+  const binary = env.HLS.FFMPEG_PATH || 'ffmpeg';
+
+  try {
+    const { stdout, stderr } = await execFileAsync(binary, ['-version']);
+    const firstLine = (stdout || stderr).split('\n')[0]?.trim();
+    logger.info(`FFmpeg available: ${firstLine || binary}`);
+  } catch (error) {
+    logger.error(`FFmpeg is not available. Install ffmpeg or set FFMPEG_PATH in .env. Tried: ${binary}`);
+    throw error;
+  }
+};
 
 const attachWorkerLogging = (worker: Worker, label: string) => {
   worker.on('ready', () => logger.info(`${label} worker ready`));
@@ -30,15 +46,22 @@ export const startWorkers = async () => {
     return workers;
   }
 
+  await assertFfmpegAvailable();
+
   const videoWorker = new Worker(
     env.QUEUES.VIDEO_PROCESSING,
     async (job) => {
       if (job.name !== 'transcode-hls') return;
 
-      await postRepository.markProcessing(job.data.postId, 'processing');
-      const outputPrefix = `posts/reels/${job.data.postId}/hls`;
-      const result = await hlsService.processToHls(job.data.sourceUrl, outputPrefix);
-      await postRepository.applyVideoProcessingResult(job.data.postId, result);
+      try {
+        await postRepository.markProcessing(job.data.postId, 'processing');
+        const outputPrefix = `posts/reels/${job.data.postId}/hls`;
+        const result = await hlsService.processToHls(job.data.sourceUrl, outputPrefix);
+        await postRepository.applyVideoProcessingResult(job.data.postId, result);
+      } catch (error) {
+        await postRepository.markProcessingFailed(job.data.postId);
+        throw error;
+      }
     },
     { connection }
   );

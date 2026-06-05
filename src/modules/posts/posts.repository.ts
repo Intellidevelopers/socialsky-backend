@@ -179,6 +179,18 @@ export class PostRepository {
     );
   }
 
+  async markProcessingFailed(postId: string): Promise<void> {
+    await Post.updateOne(
+      { _id: new Types.ObjectId(postId), isDeleted: false },
+      {
+        $set: {
+          mediaProcessingStatus: 'failed',
+          'media.0.processingStatus': 'failed',
+        },
+      }
+    );
+  }
+
   async applyVideoProcessingResult(postId: string, result: HlsProcessingResult): Promise<IPost | null> {
     return Post.findOneAndUpdate(
       { _id: new Types.ObjectId(postId), isDeleted: false },
