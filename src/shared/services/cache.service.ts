@@ -4,9 +4,9 @@ import logger from '../logger';
 
 export const cacheKeys = {
   feed: (userId: string, cursor: number, limit: number, reelsOnly: boolean, type = 'personal') =>
-    `feed:${type}:${userId}:${cursor}:${limit}:${reelsOnly ? 'reels' : 'posts'}`,
+    `feed:v2:${type}:${userId}:${cursor}:${limit}:${reelsOnly ? 'reels' : 'posts'}`,
   globalFeed: (type: 'trending' | 'recommended' | 'new', userId: string, cursor: number, limit: number) =>
-    `feed:global:${type}:${userId}:${cursor}:${limit}`,
+    `feed:v2:global:${type}:${userId}:${cursor}:${limit}`,
   post: (id: string) => `video:${id}`,
   stats: (id: string) => `stats:${id}`,
   viewDedup: (postId: string, userId: string) => `views:dedupe:${postId}:${userId}`,

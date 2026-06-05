@@ -55,9 +55,9 @@ ANALYTICS_PROCESSING_QUEUE=analytics-processing
 NOTIFICATION_PROCESSING_QUEUE=notification-processing
 FEED_REFRESH_QUEUE=feed-refresh
 
-# Enable workers in the current process only if this deployment should run jobs.
-# In production, prefer a separate worker service/process.
-ENABLE_QUEUE_WORKERS=false
+# Workers run with the app by default.
+# Set false only when you intentionally run API-only replicas.
+ENABLE_QUEUE_WORKERS=true
 ```
 
 Existing required app variables still apply:
@@ -400,7 +400,8 @@ Recommended services:
 ```text
 api-service
   Runs Express API
-  ENABLE_QUEUE_WORKERS=false
+  ENABLE_QUEUE_WORKERS=true for single-process deployments
+  ENABLE_QUEUE_WORKERS=false only when separate workers are already running
 
 worker-service
   Runs API codebase with workers enabled
@@ -431,7 +432,8 @@ Before production launch, confirm:
 - `R2_ACCESS_KEY_ID` and `R2_SECRET_ACCESS_KEY` can write objects.
 - `CDN_BASE_URL` serves files from the R2 bucket.
 - Worker host has FFmpeg installed.
-- `ENABLE_QUEUE_WORKERS=true` only on worker deployments.
+- `ENABLE_QUEUE_WORKERS` is unset or `true` when this process should run workers.
+- `ENABLE_QUEUE_WORKERS=false` only for API-only replicas when another process is running workers.
 - Cloudflare cache rules are active for `.ts`, `.m3u8`, `.webp`, and static image assets.
 
 ## Mobile Client Checklist

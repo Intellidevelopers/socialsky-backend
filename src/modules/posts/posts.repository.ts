@@ -28,6 +28,7 @@ export class PostRepository {
     if (reelsOnly) {
       baseFilter.isReel = true;
       baseFilter.mediaType = 'video';
+      baseFilter.mediaProcessingStatus = 'ready';
     } else {
       // Return normal posts (not reels)
       baseFilter.isReel = { $ne: true };
@@ -59,6 +60,7 @@ export class PostRepository {
       visibility: 'public',
       isReel: true,
       mediaType: 'video',
+      mediaProcessingStatus: 'ready',
     };
 
     const sort: Record<string, 1 | -1> =

@@ -22,8 +22,10 @@ const startServer = async () => {
     initSocket(server);
 
     if (env.QUEUES.ENABLE_WORKERS) {
-      startWorkers();
+      await startWorkers();
       await queueService.scheduleGlobalFeedRefresh();
+    } else {
+      logger.info('Background workers disabled by ENABLE_QUEUE_WORKERS=false');
     }
 
     const PORT = env.PORT || 8080;

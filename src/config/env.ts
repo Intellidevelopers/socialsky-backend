@@ -51,7 +51,7 @@ export const env = {
   },
 
   QUEUES: {
-    ENABLE_WORKERS: process.env.ENABLE_QUEUE_WORKERS === 'true',
+    ENABLE_WORKERS: process.env.ENABLE_QUEUE_WORKERS !== 'false',
     VIDEO_PROCESSING: process.env.VIDEO_PROCESSING_QUEUE || 'video-processing',
     THUMBNAIL_GENERATION: process.env.THUMBNAIL_GENERATION_QUEUE || 'thumbnail-generation',
     ANALYTICS_PROCESSING: process.env.ANALYTICS_PROCESSING_QUEUE || 'analytics-processing',

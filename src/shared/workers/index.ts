@@ -12,8 +12,25 @@ const connection = new IORedis(env.REDIS_URI, {
   maxRetriesPerRequest: null,
 }) as any;
 
-export const startWorkers = () => {
-  new Worker(
+let workers: Worker[] = [];
+
+const attachWorkerLogging = (worker: Worker, label: string) => {
+  worker.on('ready', () => logger.info(`${label} worker ready`));
+  worker.on('active', (job) => logger.info(`${label} worker started job ${job.id}:${job.name}`));
+  worker.on('completed', (job) => logger.info(`${label} worker completed job ${job.id}:${job.name}`));
+  worker.on('failed', (job, error) => {
+    logger.error(`${label} worker failed job ${job?.id}:${job?.name}:`, error);
+  });
+  worker.on('error', (error) => logger.error(`${label} worker error:`, error));
+};
+
+export const startWorkers = async () => {
+  if (workers.length > 0) {
+    logger.info('Background workers already started');
+    return workers;
+  }
+
+  const videoWorker = new Worker(
     env.QUEUES.VIDEO_PROCESSING,
     async (job) => {
       if (job.name !== 'transcode-hls') return;
@@ -25,8 +42,9 @@ export const startWorkers = () => {
     },
     { connection }
   );
+  attachWorkerLogging(videoWorker, env.QUEUES.VIDEO_PROCESSING);
 
-  new Worker(
+  const analyticsWorker = new Worker(
     env.QUEUES.ANALYTICS_PROCESSING,
     async (job) => {
       if (job.name !== 'flush-video-views') return;
@@ -42,8 +60,9 @@ export const startWorkers = () => {
     },
     { connection }
   );
+  attachWorkerLogging(analyticsWorker, env.QUEUES.ANALYTICS_PROCESSING);
 
-  new Worker(
+  const feedWorker = new Worker(
     env.QUEUES.FEED_REFRESH,
     async (job) => {
       if (job.name !== 'refresh-global-feeds') return;
@@ -53,6 +72,17 @@ export const startWorkers = () => {
     },
     { connection }
   );
+  attachWorkerLogging(feedWorker, env.QUEUES.FEED_REFRESH);
 
-  logger.info('Background workers started');
+  workers = [videoWorker, analyticsWorker, feedWorker];
+  await Promise.all(workers.map((worker) => worker.waitUntilReady()));
+  logger.info(`Background workers started: ${workers.map((worker) => worker.name).join(', ')}`);
+  return workers;
+};
+
+export const stopWorkers = async () => {
+  await Promise.all(workers.map((worker) => worker.close()));
+  workers = [];
+  await connection.quit();
+  logger.info('Background workers stopped');
 };
