@@ -101,18 +101,22 @@ export class HlsService {
     rendition: { name: string; width: number; height: number; bandwidth: number }
   ): Promise<void> {
     return new Promise((resolve, reject) => {
+      const stderrLines: string[] = [];
+
       ffmpeg(sourceUrl)
         .videoCodec('libx264')
         .audioCodec('aac')
         .outputOptions([
           `-preset ${env.HLS.FFMPEG_PRESET}`,
+          '-profile:v baseline',
+          '-level 3.1',
           '-g 48',
           '-sc_threshold 0',
           '-hls_time 2',
           '-hls_playlist_type vod',
           '-hls_segment_type mpegts',
           `-hls_segment_filename ${path.join(workDir, `${rendition.name}-%05d.ts`)}`,
-          `-vf scale=w='if(gte(iw,ih),min(${rendition.width},iw),-2)':h='if(gte(iw,ih),-2,min(${rendition.height},ih))':force_original_aspect_ratio=decrease,setsar=1`,
+          `-vf scale=${rendition.width}:${rendition.height}:force_original_aspect_ratio=decrease:force_divisible_by=2,setsar=1`,
           '-pix_fmt yuv420p',
           `-b:v ${Math.round(rendition.bandwidth / 1000)}k`,
           `-maxrate ${Math.round((rendition.bandwidth * 1.2) / 1000)}k`,
@@ -121,7 +125,14 @@ export class HlsService {
         ])
         .output(path.join(workDir, `${rendition.name}.m3u8`))
         .on('end', () => resolve())
-        .on('error', (error: Error) => reject(new Error(`HLS ${rendition.name} failed: ${error.message}`)))
+        .on('stderr', (line: string) => {
+          stderrLines.push(line);
+          if (stderrLines.length > 20) stderrLines.shift();
+        })
+        .on('error', (error: Error) => {
+          logger.error(`FFmpeg ${rendition.name} stderr:\n${stderrLines.join('\n')}`);
+          reject(new Error(`HLS ${rendition.name} failed: ${error.message}`));
+        })
         .run();
     });
   }
