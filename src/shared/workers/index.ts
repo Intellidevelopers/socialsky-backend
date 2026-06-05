@@ -9,6 +9,16 @@ import logger from '../logger';
 import { cacheKeys } from '../services/cache.service';
 import { hlsService } from '../services/hls.service';
 import { postRepository } from '../../modules/posts/posts.repository';
+import { SocketService } from '../services/socket.service';
+
+const emitVideoProcessing = (userId: string | undefined, payload: Record<string, unknown>) => {
+  if (!userId) return;
+
+  SocketService.emitToUser(userId, 'post:video-processing', {
+    ...payload,
+    updatedAt: new Date().toISOString(),
+  });
+};
 
 const connection = new IORedis(env.REDIS_URI, {
   maxRetriesPerRequest: null,
@@ -55,11 +65,33 @@ export const startWorkers = async () => {
 
       try {
         await postRepository.markProcessing(job.data.postId, 'processing');
+        emitVideoProcessing(job.data.userId, {
+          postId: job.data.postId,
+          status: 'processing',
+          progress: 80,
+        });
+
         const outputPrefix = `posts/reels/${job.data.postId}/hls`;
         const result = await hlsService.processToHls(job.data.sourceUrl, outputPrefix);
-        await postRepository.applyVideoProcessingResult(job.data.postId, result);
+        const post = await postRepository.applyVideoProcessingResult(job.data.postId, result);
+
+        emitVideoProcessing(job.data.userId, {
+          postId: job.data.postId,
+          status: 'ready',
+          progress: 100,
+          playbackUrl: result.playbackUrl,
+          thumbnailUrl: result.thumbnailUrl,
+          variants: result.variants,
+          post,
+        });
       } catch (error) {
         await postRepository.markProcessingFailed(job.data.postId);
+        emitVideoProcessing(job.data.userId, {
+          postId: job.data.postId,
+          status: 'failed',
+          progress: 100,
+          error: error instanceof Error ? error.message : 'Video processing failed',
+        });
         throw error;
       }
     },

@@ -3,6 +3,7 @@ import Post from './posts.schema';
 import { IPost, IComment, IReply } from './posts.interface';
 import { FeedQueryDto } from './posts.types';
 import { HlsProcessingResult } from '../../shared/services/hls.service';
+import { cacheKeys, cacheService } from '../../shared/services/cache.service';
 
 // Fields to populate on the post owner and comment/reply authors
 const USER_SELECT = '_id username fullName profilePhoto';
@@ -177,6 +178,8 @@ export class PostRepository {
         },
       }
     );
+
+    await cacheService.del([cacheKeys.post(postId)]);
   }
 
   async markProcessingFailed(postId: string): Promise<void> {
@@ -189,10 +192,12 @@ export class PostRepository {
         },
       }
     );
+
+    await cacheService.del([cacheKeys.post(postId)]);
   }
 
   async applyVideoProcessingResult(postId: string, result: HlsProcessingResult): Promise<IPost | null> {
-    return Post.findOneAndUpdate(
+    const post = await Post.findOneAndUpdate(
       { _id: new Types.ObjectId(postId), isDeleted: false },
       {
         $set: {
@@ -222,6 +227,13 @@ export class PostRepository {
       },
       { returnDocument: 'after' }
     ).populate('user', USER_SELECT);
+
+    await Promise.all([
+      cacheService.del([cacheKeys.post(postId)]),
+      cacheService.delPattern('feed:v2:*'),
+    ]);
+
+    return post;
   }
 
   // ── Update ─────────────────────────────────────────────────────────────────

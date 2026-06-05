@@ -46,6 +46,23 @@ export class CacheService {
     }
   }
 
+  async delPattern(pattern: string): Promise<void> {
+    if (!redisClient.isOpen) return;
+
+    try {
+      const keys: string[] = [];
+      for await (const key of redisClient.scanIterator({ MATCH: pattern, COUNT: 100 })) {
+        keys.push(String(key));
+      }
+
+      if (keys.length > 0) {
+        await redisClient.del(keys);
+      }
+    } catch (error) {
+      logger.error(`Redis pattern delete failed for ${pattern}:`, error);
+    }
+  }
+
   async incrementUniqueView(postId: string, userId: string, ttlSeconds = 86400): Promise<boolean> {
     if (!redisClient.isOpen) return true;
 

@@ -6,6 +6,10 @@ const ALLOWED_IMAGE_TYPES = [
   'image/png',
   'image/webp',
   'image/gif',
+  'image/heic',
+  'image/heif',
+  'image/heic-sequence',
+  'image/heif-sequence',
   'image/x-adobe-dng',
 ];
 const ALLOWED_VIDEO_TYPES = ['video/mp4', 'video/quicktime', 'video/x-msvideo', 'video/webm'];
@@ -27,7 +31,7 @@ export const postUpload = multer({
     } else {
       cb(
         new Error(
-          `Unsupported file type: ${file.mimetype}. Allowed: jpg, png, webp, gif, dng, mp4, mov, avi, webm`
+          `Unsupported file type: ${file.mimetype}. Allowed: jpg, png, webp, gif, heic, heif, dng, mp4, mov, avi, webm`
         ) as any
       );
     }
@@ -42,7 +46,7 @@ export const imageUpload = multer({
     if (ALLOWED_IMAGE_TYPES.includes(file.mimetype)) {
       cb(null, true);
     } else {
-      cb(new Error('Only image files are allowed (jpg, png, webp, gif, dng)') as any);
+      cb(new Error('Only image files are allowed (jpg, png, webp, gif, heic, heif, dng)') as any);
     }
   },
 });

@@ -24,6 +24,7 @@ import { cacheKeys, cacheService } from '../../shared/services/cache.service';
 import { storageService, StorageUploadResult } from '../../shared/services/storage.service';
 import { queueService } from '../../shared/queues/queue.service';
 import { env } from '../../config/env';
+import { SocketService } from '../../shared/services/socket.service';
 
 const uploadToCloudinary = (fileBuffer: Buffer, options: any): Promise<any> => {
   return new Promise((resolve, reject) => {
@@ -394,6 +395,14 @@ export class PostService {
         originalName: files?.[0]?.originalname || 'video.mp4',
         contentType: files?.[0]?.mimetype || 'video/mp4',
         isReel,
+      });
+
+      SocketService.emitToUser(userId.toString(), 'post:video-processing', {
+        postId: String(post._id),
+        status: 'queued',
+        progress: 75,
+        post: this.formatPost(populated, userId),
+        updatedAt: new Date().toISOString(),
       });
     }
 
