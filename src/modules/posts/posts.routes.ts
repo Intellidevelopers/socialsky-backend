@@ -13,6 +13,7 @@ import {
   postIdParamSchema,
   commentParamSchema,
   replyParamSchema,
+  createReportSchema,
 } from './posts.validation';
 import { postUpload } from '../../shared/middleware/upload.middleware';
 
@@ -50,6 +51,12 @@ router.delete('/:id/like',  validate(postIdParamSchema), postController.unlikePo
 // ── Bookmark / Unbookmark ──────────────────────────────────────────────────────
 router.post('/:id/bookmark',   validate(postIdParamSchema), postController.bookmarkPost);
 router.delete('/:id/bookmark', validate(postIdParamSchema), postController.unbookmarkPost);
+
+// ── Not Interested ─────────────────────────────────────────────────────────────
+router.post('/:id/not-interested', validate(postIdParamSchema), postController.notInterested);
+
+// ── Report ─────────────────────────────────────────────────────────────────────
+router.post('/:id/report', validate([...postIdParamSchema, ...createReportSchema]), postController.reportPost);
 
 // ── Comments ───────────────────────────────────────────────────────────────────
 router.post('/:id/comments', validate([...postIdParamSchema, ...createCommentSchema]), postController.addComment);

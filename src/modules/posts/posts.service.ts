@@ -3,6 +3,7 @@ import { postRepository } from './posts.repository';
 import * as authRepository from '../auth/auth.repository';
 import { followRepository } from '../follow/follow.repository';
 import { notificationService } from '../notifications/notifications.service';
+import { reportService } from '../reports/reports.service';
 import {
   CreatePostDto,
   UpdatePostDto,
@@ -559,6 +560,39 @@ export class PostService {
     if (!post) throw new Error('Post not found');
     return { isBookmarked: false };
   }
+
+  // ── Not Interested ─────────────────────────────────────────────────────────
+
+  async notInterested(postId: string, userId: Types.ObjectId) {
+    const success = await postRepository.notInterested(
+      new Types.ObjectId(postId),
+      userId
+    );
+    if (!success) throw new Error('Post not found or already marked as not interested');
+    
+    // Invalidate feed cache for this user
+    await cacheService.delPattern(`feed:v2:*:${userId.toString()}:*`);
+    
+    return { success: true };
+  }
+
+  // ── Report ─────────────────────────────────────────────────────────────────
+
+  async reportPost(
+     postId: string,
+     userId: Types.ObjectId,
+     data: { reason: string; description?: string }
+   ) {
+     const post = await postRepository.findById(new Types.ObjectId(postId));
+     if (!post) throw new Error('Post not found');
+ 
+     return reportService.createReport(userId, {
+       targetType: post.isReel ? 'reel' : 'post',
+       targetId: post._id.toString(),
+       reason: data.reason,
+       description: data.description,
+     });
+   }
 
   // ── Comment on post ────────────────────────────────────────────────────────
 

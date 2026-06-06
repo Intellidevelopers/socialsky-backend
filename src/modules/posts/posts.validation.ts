@@ -72,3 +72,8 @@ export const replyParamSchema = [
   param('cId').isMongoId().withMessage('Invalid comment ID'),
   param('rId').isMongoId().withMessage('Invalid reply ID'),
 ];
+
+export const createReportSchema = [
+  body('reason').trim().notEmpty().withMessage('Reason is required').isLength({ max: 100 }).withMessage('Reason too long'),
+  body('description').optional().trim().isLength({ max: 1000 }).withMessage('Description too long'),
+];

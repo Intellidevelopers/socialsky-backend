@@ -5,6 +5,8 @@ import followRoutes from '../modules/follow/follow.routes';
 import notificationRoutes from '../modules/notifications/notifications.routes';
 import chatRoutes from '../modules/chat/chat.routes';
 import storyRoutes from '../modules/story/story.routes';
+import shareRoutes from '../modules/share/share.routes';
+import reportRoutes from '../modules/reports/reports.routes';
 
 const router = Router();
 
@@ -14,5 +16,7 @@ router.use('/follows', followRoutes);
 router.use('/notifications', notificationRoutes);
 router.use('/chat', chatRoutes);
 router.use('/stories', storyRoutes);
+router.use('/share', shareRoutes);
+router.use('/reports', reportRoutes);
 
 export default router;

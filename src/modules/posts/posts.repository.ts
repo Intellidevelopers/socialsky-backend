@@ -24,6 +24,7 @@ export class PostRepository {
     const baseFilter: Record<string, unknown> = {
       isDeleted: false,
       visibility: { $in: ['public', 'friends'] },
+      notInterestedBy: { $ne: requestingUserId },
     };
 
     if (reelsOnly) {
@@ -309,6 +310,19 @@ export class PostRepository {
       { $pull: { bookmarks: userId } },
       { returnDocument: 'after' }
     );
+  }
+
+  // ── Not Interested ──────────────────────────────────────────────────────────
+
+  async notInterested(
+    postId: Types.ObjectId,
+    userId: Types.ObjectId
+  ): Promise<boolean> {
+    const result = await Post.updateOne(
+      { _id: postId, isDeleted: false },
+      { $addToSet: { notInterestedBy: userId } }
+    );
+    return result.modifiedCount > 0;
   }
 
   // ── Comments ───────────────────────────────────────────────────────────────

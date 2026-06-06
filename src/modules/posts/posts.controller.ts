@@ -227,14 +227,50 @@ export class PostController {
   unbookmarkPost = async (req: Request, res: Response, next: NextFunction) => {
     try {
       const userId = (req as any).user.id;
-      const data = await postService.unbookmarkPost(req.params.id as string, new Types.ObjectId(userId));
+      const result = await postService.unbookmarkPost(req.params.id as string, new Types.ObjectId(userId));
       res.status(200).json({
         status: 'success',
         message: 'Post unbookmarked',
-        data
+        data: result
       });
     } catch (err) {
       logger.error('Error in unbookmarkPost:', err);
+      next(err);
+    }
+  };
+
+  // ── Not Interested ──────────────────────────────────────────────────────────
+
+  notInterested = async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const userId = (req as any).user.id;
+      const result = await postService.notInterested(req.params.id as string, new Types.ObjectId(userId));
+      res.status(200).json({
+        status: 'success',
+        message: 'Marked as not interested',
+        data: result
+      });
+    } catch (err) {
+      logger.error('Error in notInterested:', err);
+      next(err);
+    }
+  };
+
+  reportPost = async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const userId = (req as any).user.id;
+      const report = await postService.reportPost(
+        req.params.id as string,
+        new Types.ObjectId(userId),
+        req.body
+      );
+      res.status(201).json({
+        status: 'success',
+        message: 'Report submitted successfully',
+        data: report
+      });
+    } catch (err) {
+      logger.error('Error in reportPost:', err);
       next(err);
     }
   };

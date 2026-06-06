@@ -90,6 +90,7 @@ export interface IPost extends Document {
   // Engagement
   likes: Types.ObjectId[];
   bookmarks: Types.ObjectId[];
+  notInterestedBy: Types.ObjectId[];
   views: number;
   viewedBy: Types.ObjectId[];
   comments: IComment[];
