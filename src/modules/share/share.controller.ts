@@ -37,7 +37,7 @@ export class ShareController {
   generateLink = async (req: Request, res: Response, next: NextFunction) => {
     try {
       const { type, id } = req.params;
-      const link = shareService.generateDeepLink(type as any, id);
+      const link = shareService.generateDeepLink(type as any, id as string);
       
       res.status(200).json({
         status: 'success',
