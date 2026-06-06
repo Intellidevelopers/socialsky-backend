@@ -57,6 +57,11 @@ export class FollowRepository {
     return { following, total };
   }
 
+  async getFollowerIds(userId: Types.ObjectId): Promise<string[]> {
+    const followers = await Follow.find({ following: userId }).select('follower');
+    return followers.map(f => f.follower.toString());
+  }
+
   async getStats(userId: Types.ObjectId): Promise<{ followersCount: number; followingCount: number }> {
     const [followersCount, followingCount] = await Promise.all([
       Follow.countDocuments({ following: userId }),
@@ -81,6 +86,20 @@ export class FollowRepository {
       followingIds: following.map(f => f.following.toString()),
       followerIds: followers.map(f => f.follower.toString())
     };
+  }
+
+  async getFriendsIds(userId: Types.ObjectId): Promise<string[]> {
+    const [following, followers] = await Promise.all([
+      Follow.find({ follower: userId }).select('following'),
+      Follow.find({ following: userId }).select('follower')
+    ]);
+
+    const followingIds = new Set(following.map(f => f.following.toString()));
+    const friendsIds = followers
+      .map(f => f.follower.toString())
+      .filter(id => followingIds.has(id));
+
+    return friendsIds;
   }
 }
 

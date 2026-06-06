@@ -66,6 +66,12 @@ export class NotificationService {
           case 'mention':
             body = `${senderName} mentioned you in a comment`;
             break;
+          case 'new_post':
+            body = `${senderName} just shared a new post. Check it out!`;
+            break;
+          case 'new_reel':
+            body = `New Reel from ${senderName}! Watch it now.`;
+            break;
           default:
             body = 'You have a new notification';
         }
