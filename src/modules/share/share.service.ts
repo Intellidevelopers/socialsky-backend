@@ -131,7 +131,7 @@ export class ShareService {
   }
 
   generateDeepLink(type: 'post' | 'reel' | 'profile', id: string) {
-    const baseUrl = env.FRONTEND_URL || 'https://wealthwise.ng';
+    const baseUrl = env.FRONTEND_URL || 'https://socialskyapp.vercel.app';
     let path = '';
     
     switch (type) {
@@ -142,7 +142,7 @@ export class ShareService {
         path = `/reel/${id}`;
         break;
       case 'profile':
-        path = `/profile/${id}`;
+        path = `/u/${id}`;
         break;
     }
 
