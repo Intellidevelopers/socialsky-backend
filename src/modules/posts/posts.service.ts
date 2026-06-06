@@ -389,15 +389,23 @@ export class PostService {
 
     const formattedPost = this.formatPost(populated, userId);
 
-    // Invalidate cache for the creator
-    await cacheService.delPattern(`feed:v2:*:${userId.toString()}:*`);
+    // Invalidate cache for the creator and all followers
+    // We clear anything starting with feed:v2 to ensure no stale feed remains
+    // A more targeted approach would be better, but feed keys are complex
+    await Promise.all([
+      cacheService.delPattern(`feed:v2:*:${userId.toString()}:*`),
+      cacheService.delPattern(`feed:v2:global:*:${userId.toString()}:*`)
+    ]);
 
     // Get followers to invalidate their caches and emit real-time post
     const followerIds = await followRepository.getFollowerIds(userId);
     
     // Invalidate caches for all followers
     for (const followerId of followerIds) {
-      cacheService.delPattern(`feed:v2:*:${followerId}:*`).catch(err => 
+      Promise.all([
+        cacheService.delPattern(`feed:v2:*:${followerId}:*`),
+        cacheService.delPattern(`feed:v2:global:*:${followerId}:*`)
+      ]).catch(err => 
         logger.error(`Failed to invalidate cache for follower ${followerId}:`, err)
       );
     }
@@ -412,13 +420,12 @@ export class PostService {
       });
     }
 
-    // Notify friends (mutual followers) via push notification
+    // Notify followers via push notification
     try {
-      const friendsIds = await followRepository.getFriendsIds(userId);
-      if (friendsIds.length > 0) {
-        const notificationPromises = friendsIds.map(friendId => 
+      if (followerIds.length > 0) {
+        const notificationPromises = followerIds.map(followerId => 
           notificationService.createNotification({
-            recipient: new Types.ObjectId(friendId),
+            recipient: new Types.ObjectId(followerId),
             sender: userId,
             type: isReel ? 'new_reel' : 'new_post',
             post: post._id as Types.ObjectId,
@@ -427,11 +434,11 @@ export class PostService {
         // We use Promise.allSettled to ensure one failure doesn't block others
         // and we don't await it to avoid blocking the response
         Promise.allSettled(notificationPromises).catch(err => 
-          logger.error('Failed to send friend notifications:', err)
+          logger.error('Failed to send follower notifications:', err)
         );
       }
     } catch (err) {
-      logger.error('Error in notifying friends about new post:', err);
+      logger.error('Error in notifying followers about new post:', err);
     }
 
     if (mediaType === 'video' && isReel && firstMedia?.storageKey && firstMedia.processingStatus === 'queued') {
