@@ -84,6 +84,22 @@ export class StoryController {
     }
   };
 
+  unarchiveStory = async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const userId = (req as any).user.id;
+      const { storyId } = req.params;
+      await storyService.unarchiveStory(storyId as string, new Types.ObjectId(userId));
+      
+      res.status(200).json({
+        status: 'success',
+        message: 'Story unarchived',
+      });
+    } catch (err) {
+      logger.error('Error in unarchiveStory:', err);
+      next(err);
+    }
+  };
+
   getArchivedStories = async (req: Request, res: Response, next: NextFunction) => {
     try {
       const userId = (req as any).user.id;

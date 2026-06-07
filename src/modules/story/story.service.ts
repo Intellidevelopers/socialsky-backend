@@ -126,7 +126,7 @@ export class StoryService {
   }
 
   async deleteStory(storyId: string, userId: Types.ObjectId): Promise<void> {
-    const story = await storyRepository.findActiveStoryById(new Types.ObjectId(storyId));
+    const story = await storyRepository.findStoryById(new Types.ObjectId(storyId));
     if (!story) throw new Error('Story not found');
     if (story.user.toString() !== userId.toString()) throw new Error('Unauthorized');
 
@@ -140,6 +140,25 @@ export class StoryService {
     if (story.user.toString() !== userId.toString()) throw new Error('Unauthorized');
 
     story.isArchived = true;
+    await story.save();
+  }
+
+  async unarchiveStory(storyId: string, userId: Types.ObjectId): Promise<void> {
+    const story = await storyRepository.findStoryById(new Types.ObjectId(storyId));
+    if (!story) throw new Error('Story not found');
+    if (story.user.toString() !== userId.toString()) throw new Error('Unauthorized');
+    
+    const isExpired = story.expiresAt <= new Date();
+    if (!story.isArchived && !isExpired) {
+      throw new Error('Story is already active');
+    }
+
+    story.isArchived = false;
+    // Reset expiration to 24 hours from now to make it active again
+    const expiresAt = new Date();
+    expiresAt.setHours(expiresAt.getHours() + 24);
+    story.expiresAt = expiresAt;
+
     await story.save();
   }
 

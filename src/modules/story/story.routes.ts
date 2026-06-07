@@ -37,6 +37,12 @@ router.post(
 );
 
 router.post(
+  '/:storyId/unarchive',
+  validate(storyIdParamSchema),
+  storyController.unarchiveStory
+);
+
+router.post(
   '/notifications/:creatorId',
   validate(toggleNotificationsSchema),
   storyController.toggleNotifications
