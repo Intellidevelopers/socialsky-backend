@@ -15,6 +15,13 @@ const userSchema = new Schema<IUser>(
     profilePhoto: { type: String, default: null },
     coverImage: { type: String, default: null },
     bio: { type: String, default: null },
+    location: {
+      country: { type: String, default: null },
+      state: { type: String, default: null },
+      city: { type: String, default: null },
+    },
+    link1: { type: String, default: null },
+    link2: { type: String, default: null },
     interests: { type: [String], default: [] },
   },
   { timestamps: true }

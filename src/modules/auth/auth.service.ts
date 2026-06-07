@@ -248,6 +248,9 @@ export const updateProfile = async (
       profilePhoto: user.profilePhoto,
       coverImage: user.coverImage,
       bio: user.bio,
+      location: user.location,
+      link1: user.link1,
+      link2: user.link2,
       interests: user.interests,
     },
   };
@@ -300,6 +303,9 @@ export const getPublicProfile = async (userId: string, requestingUserId: string)
       profilePhoto: user.profilePhoto,
       coverImage: user.coverImage,
       bio: user.bio,
+      location: user.location,
+      link1: user.link1,
+      link2: user.link2,
       interests: user.interests,
       hasStories
     },

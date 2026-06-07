@@ -123,6 +123,15 @@ export const updateProfile = async (req: Request, res: Response, next: NextFunct
       }
     }
 
+    // Handle location if sent as a string
+    if (typeof req.body.location === 'string') {
+      try {
+        req.body.location = JSON.parse(req.body.location);
+      } catch (e) {
+        // If it's not a JSON string, keep it as is or handle error
+      }
+    }
+
     const result = await AuthService.updateProfile(userId, req.body, {
       profilePhoto: profilePhotoBuffer,
       coverImage: coverImageBuffer,

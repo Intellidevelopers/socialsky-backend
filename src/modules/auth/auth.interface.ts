@@ -10,6 +10,13 @@ export interface IUser extends Document {
   profilePhoto?: string;
   coverImage?: string;
   bio?: string;
+  location?: {
+    country: string;
+    state: string;
+    city?: string;
+  };
+  link1?: string;
+  link2?: string;
   interests?: string[];
   createdAt: Date;
   updatedAt: Date;

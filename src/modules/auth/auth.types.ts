@@ -19,6 +19,13 @@ export interface UpdateProfileDTO {
   profilePhoto?: string;
   coverImage?: string;
   bio?: string;
+  location?: {
+    country: string;
+    state: string;
+    city?: string;
+  };
+  link1?: string;
+  link2?: string;
   interests?: string[];
 }
 
