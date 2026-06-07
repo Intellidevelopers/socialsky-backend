@@ -47,16 +47,16 @@ export const updateProfileSchema = [
   body('username').optional().notEmpty().withMessage('Username cannot be empty'),
   body('bio').optional().isLength({ max: 160 }).withMessage('Bio cannot exceed 160 characters'),
   body('location').optional().customSanitizer((value) => {
-    if (typeof value === 'string') {
+    if (typeof value === 'string' && value.trim() !== '') {
       try { return JSON.parse(value); } catch { return value; }
     }
     return value;
   }),
-  body('location.country').if(body('location').exists()).notEmpty().withMessage('Country is required'),
-  body('location.state').if(body('location').exists()).notEmpty().withMessage('State is required'),
-  body('location.city').optional(),
-  body('link1').optional().isURL().withMessage('Link 1 must be a valid URL'),
-  body('link2').optional().isURL().withMessage('Link 2 must be a valid URL'),
+  body('location.country').optional().customSanitizer(v => v === '' ? undefined : v).notEmpty().withMessage('Country cannot be empty'),
+  body('location.state').optional().customSanitizer(v => v === '' ? undefined : v).notEmpty().withMessage('State cannot be empty'),
+  body('location.city').optional().customSanitizer(v => v === '' ? undefined : v),
+  body('link1').optional().customSanitizer(v => v === '' ? null : v).if(body('link1').exists().notEmpty()).isURL().withMessage('Link 1 must be a valid URL'),
+  body('link2').optional().customSanitizer(v => v === '' ? null : v).if(body('link2').exists().notEmpty()).isURL().withMessage('Link 2 must be a valid URL'),
   body('profilePhoto').optional(),
   body('coverImage').optional(),
   body('interests')

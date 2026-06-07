@@ -124,7 +124,7 @@ export const updateProfile = async (req: Request, res: Response, next: NextFunct
     }
 
     // Handle location if sent as a string
-    if (typeof req.body.location === 'string') {
+    if (typeof req.body.location === 'string' && req.body.location.trim() !== '') {
       try {
         req.body.location = JSON.parse(req.body.location);
       } catch (e) {
