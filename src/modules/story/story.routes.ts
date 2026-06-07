@@ -7,6 +7,7 @@ import {
   createStorySchema,
   storyIdParamSchema,
   userIdParamSchema,
+  toggleNotificationsSchema,
 } from './story.validation';
 
 const router = Router();
@@ -21,11 +22,24 @@ router.post(
 );
 
 router.get('/', storyController.getStories);
+router.get('/archived', storyController.getArchivedStories);
 
 router.post(
   '/:storyId/seen',
   validate(storyIdParamSchema),
   storyController.markAsSeen
+);
+
+router.post(
+  '/:storyId/archive',
+  validate(storyIdParamSchema),
+  storyController.archiveStory
+);
+
+router.post(
+  '/notifications/:creatorId',
+  validate(toggleNotificationsSchema),
+  storyController.toggleNotifications
 );
 
 router.delete(

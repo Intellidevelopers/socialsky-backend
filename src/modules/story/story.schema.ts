@@ -12,6 +12,7 @@ const storySchema = new Schema<IStory>(
     duration: { type: Number, default: 5000 },
     seenBy: [{ type: Schema.Types.ObjectId, ref: 'User' }],
     isDeleted: { type: Boolean, default: false },
+    isArchived: { type: Boolean, default: false },
     expiresAt: { type: Date, required: true },
   },
   {

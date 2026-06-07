@@ -68,6 +68,59 @@ export class StoryController {
     }
   };
 
+  archiveStory = async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const userId = (req as any).user.id;
+      const { storyId } = req.params;
+      await storyService.archiveStory(storyId as string, new Types.ObjectId(userId));
+      
+      res.status(200).json({
+        status: 'success',
+        message: 'Story archived',
+      });
+    } catch (err) {
+      logger.error('Error in archiveStory:', err);
+      next(err);
+    }
+  };
+
+  getArchivedStories = async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const userId = (req as any).user.id;
+      const stories = await storyService.getArchivedStories(new Types.ObjectId(userId));
+      
+      res.status(200).json({
+        status: 'success',
+        data: stories,
+      });
+    } catch (err) {
+      logger.error('Error in getArchivedStories:', err);
+      next(err);
+    }
+  };
+
+  toggleNotifications = async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const userId = (req as any).user.id;
+      const { creatorId } = req.params;
+      const { enable } = req.body;
+      
+      await storyService.toggleStoryNotifications(
+        new Types.ObjectId(userId),
+        new Types.ObjectId(creatorId),
+        enable
+      );
+      
+      res.status(200).json({
+        status: 'success',
+        message: `Story notifications ${enable ? 'enabled' : 'disabled'}`,
+      });
+    } catch (err) {
+      logger.error('Error in toggleNotifications:', err);
+      next(err);
+    }
+  };
+
   checkUserStories = async (req: Request, res: Response, next: NextFunction) => {
     try {
       const { userId } = req.params;

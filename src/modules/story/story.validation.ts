@@ -15,3 +15,8 @@ export const storyIdParamSchema = [
 export const userIdParamSchema = [
   param('userId').isMongoId().withMessage('Invalid user ID'),
 ];
+
+export const toggleNotificationsSchema = [
+  param('creatorId').isMongoId().withMessage('Invalid creator ID'),
+  body('enable').isBoolean().withMessage('Enable must be a boolean'),
+];

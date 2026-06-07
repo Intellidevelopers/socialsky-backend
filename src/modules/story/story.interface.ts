@@ -12,6 +12,7 @@ export interface IStory extends Document {
   seenBy: Types.ObjectId[];
   viewsCount: number;
   isDeleted: boolean;
+  isArchived: boolean;
   expiresAt: Date;
   createdAt: Date;
   updatedAt: Date;

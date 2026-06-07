@@ -1,4 +1,4 @@
-import { Document } from 'mongoose';
+import { Document, Types } from 'mongoose';
 
 export interface IUser extends Document {
   fullName?: string;
@@ -18,6 +18,7 @@ export interface IUser extends Document {
   link1?: string;
   link2?: string;
   interests?: string[];
+  storyNotificationsFrom?: Types.ObjectId[]; // Users current user wants notifications from
   createdAt: Date;
   updatedAt: Date;
 }

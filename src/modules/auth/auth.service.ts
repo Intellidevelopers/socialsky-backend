@@ -279,7 +279,7 @@ export const getProfile = async (userId: string) => {
   };
 };
 
-export const getPublicProfile = async (userId: string, requestingUserId: string) => {
+export const getPublicProfile = async (userId: string, requestingUserId: string, anonymous: boolean = false) => {
   const user = await AuthRepository.findUserById(userId);
   if (!user) {
     const error: any = new Error('User not found');
@@ -295,6 +295,12 @@ export const getPublicProfile = async (userId: string, requestingUserId: string)
     storyRepository.hasActiveStories(new Types.ObjectId(userId))
   ]);
 
+  const requestingUser = await AuthRepository.findUserById(requestingUserId);
+  const storyNotificationsEnabled = requestingUser?.storyNotificationsFrom?.some(id => id.toString() === userId) || false;
+
+  // If not anonymous, we could track a profile view here in the future
+  // For now, "anonymous" simply means we don't perform any view-tracking logic if we had any.
+
   return { 
     user: {
       id: user._id,
@@ -307,6 +313,7 @@ export const getPublicProfile = async (userId: string, requestingUserId: string)
       link1: user.link1,
       link2: user.link2,
       interests: user.interests,
+      storyNotificationsEnabled,
       hasStories
     },
     stats: {

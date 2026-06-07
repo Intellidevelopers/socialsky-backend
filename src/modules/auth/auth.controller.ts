@@ -162,7 +162,9 @@ export const getPublicProfile = async (req: Request, res: Response, next: NextFu
   try {
     const userId = req.params.userId as string;
     const requestingUserId = (req as any).user?.id as string;
-    const result = await AuthService.getPublicProfile(userId, requestingUserId);
+    const anonymous = req.query.anonymous === 'true';
+    
+    const result = await AuthService.getPublicProfile(userId, requestingUserId, anonymous);
     res.status(200).json({
       status: 'success',
       data: result,

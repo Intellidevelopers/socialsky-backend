@@ -12,7 +12,11 @@ export class StoryRepository {
   }
 
   async findStoryById(storyId: Types.ObjectId): Promise<IStory | null> {
-    return Story.findOne({ _id: storyId, isDeleted: false, expiresAt: { $gt: new Date() } });
+    return Story.findOne({ _id: storyId, isDeleted: false });
+  }
+
+  async findActiveStoryById(storyId: Types.ObjectId): Promise<IStory | null> {
+    return Story.findOne({ _id: storyId, isDeleted: false, expiresAt: { $gt: new Date() }, isArchived: false });
   }
 
   async markAsSeen(storyId: Types.ObjectId, userId: Types.ObjectId): Promise<void> {
@@ -29,8 +33,20 @@ export class StoryRepository {
     return Story.find({
       user: userId,
       isDeleted: false,
+      isArchived: false,
       expiresAt: { $gt: new Date() }
     }).sort({ createdAt: 1 }).lean();
+  }
+
+  async getArchivedStoriesByUser(userId: Types.ObjectId): Promise<IStory[]> {
+    return Story.find({
+      user: userId,
+      isDeleted: false,
+      $or: [
+        { isArchived: true },
+        { expiresAt: { $lte: new Date() } }
+      ]
+    }).sort({ createdAt: -1 }).lean();
   }
 
   async getFeedStories(userId: Types.ObjectId): Promise<any[]> {
@@ -47,6 +63,7 @@ export class StoryRepository {
         $match: {
           user: { $in: userIds },
           isDeleted: false,
+          isArchived: false,
           expiresAt: { $gt: new Date() }
         }
       },
@@ -86,6 +103,7 @@ export class StoryRepository {
     const count = await Story.countDocuments({
       user: userId,
       isDeleted: false,
+      isArchived: false,
       expiresAt: { $gt: new Date() }
     });
     return count > 0;

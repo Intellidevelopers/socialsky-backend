@@ -5,6 +5,9 @@ import { IStory, IStoryGroup } from './story.interface';
 import cloudinary from '../../config/cloudinary';
 import { redisClient } from '../../config/redis';
 import logger from '../../shared/logger';
+import { User } from '../auth/auth.schema';
+import { sendPushNotification } from '../../shared/services/push-notification.service';
+import { followService } from '../follow/follow.service';
 
 export class StoryService {
   async createStory(
@@ -52,7 +55,46 @@ export class StoryService {
       seenBy: [userId],
     };
 
-    return storyRepository.createStory(storyData);
+    const story = await storyRepository.createStory(storyData);
+
+    // Notify followers who have enabled notifications for this user
+    this.notifyFollowers(userId).catch(err => logger.error('Error notifying followers about story:', err));
+
+    return story;
+  }
+
+  private async notifyFollowers(creatorId: Types.ObjectId) {
+    const creator = await User.findById(creatorId);
+    if (!creator) return;
+
+    // Find users who have this creator in their storyNotificationsFrom list
+    const subscribers = await User.find({
+      storyNotificationsFrom: creatorId,
+      pushToken: { $exists: true, $ne: null }
+    });
+
+    for (const sub of subscribers) {
+      if (sub.pushToken) {
+        sendPushNotification(
+          sub.pushToken,
+          'New Story',
+          `${creator.username} shared a new story!`,
+          { type: 'new_story', userId: creatorId.toString() }
+        ).catch(err => logger.error(`Error sending story push to ${sub._id}:`, err));
+      }
+    }
+  }
+
+  async toggleStoryNotifications(userId: Types.ObjectId, creatorId: Types.ObjectId, enable: boolean): Promise<void> {
+    if (enable) {
+      await User.findByIdAndUpdate(userId, {
+        $addToSet: { storyNotificationsFrom: creatorId }
+      });
+    } else {
+      await User.findByIdAndUpdate(userId, {
+        $pull: { storyNotificationsFrom: creatorId }
+      });
+    }
   }
 
   async getStories(userId: Types.ObjectId): Promise<IStoryGroup[]> {
@@ -84,12 +126,25 @@ export class StoryService {
   }
 
   async deleteStory(storyId: string, userId: Types.ObjectId): Promise<void> {
-    const story = await storyRepository.findStoryById(new Types.ObjectId(storyId));
+    const story = await storyRepository.findActiveStoryById(new Types.ObjectId(storyId));
     if (!story) throw new Error('Story not found');
     if (story.user.toString() !== userId.toString()) throw new Error('Unauthorized');
 
     story.isDeleted = true;
     await story.save();
+  }
+
+  async archiveStory(storyId: string, userId: Types.ObjectId): Promise<void> {
+    const story = await storyRepository.findActiveStoryById(new Types.ObjectId(storyId));
+    if (!story) throw new Error('Story not found or already archived/expired');
+    if (story.user.toString() !== userId.toString()) throw new Error('Unauthorized');
+
+    story.isArchived = true;
+    await story.save();
+  }
+
+  async getArchivedStories(userId: Types.ObjectId): Promise<IStory[]> {
+    return storyRepository.getArchivedStoriesByUser(userId);
   }
 
   async checkUserHasStories(userId: string): Promise<boolean> {

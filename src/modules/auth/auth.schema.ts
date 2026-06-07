@@ -23,6 +23,7 @@ const userSchema = new Schema<IUser>(
     link1: { type: String, default: null },
     link2: { type: String, default: null },
     interests: { type: [String], default: [] },
+    storyNotificationsFrom: [{ type: Schema.Types.ObjectId, ref: 'User' }],
   },
   { timestamps: true }
 );
