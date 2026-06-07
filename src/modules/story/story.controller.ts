@@ -107,7 +107,7 @@ export class StoryController {
       
       await storyService.toggleStoryNotifications(
         new Types.ObjectId(userId),
-        new Types.ObjectId(creatorId),
+        new Types.ObjectId(creatorId as string),
         enable
       );
       
