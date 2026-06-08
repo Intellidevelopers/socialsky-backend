@@ -27,8 +27,8 @@ storySchema.virtual('viewsCount').get(function () {
   return this.seenBy ? this.seenBy.length : 0;
 });
 
-// Index for auto-expiration
-storySchema.index({ expiresAt: 1 }, { expireAfterSeconds: 0 });
+// Indices
 storySchema.index({ user: 1, expiresAt: 1, isDeleted: 1 });
+storySchema.index({ expiresAt: 1 }); // Non-TTL index for querying expired stories
 
 export const Story = model<IStory>('Story', storySchema);

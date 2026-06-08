@@ -98,6 +98,9 @@ export class StoryService {
   }
 
   async getStories(userId: Types.ObjectId): Promise<IStoryGroup[]> {
+    // Background task to archive expired stories
+    storyRepository.archiveExpiredStories().catch(err => logger.error('Error auto-archiving stories:', err));
+
     const rawGroups = await storyRepository.getFeedStories(userId);
     const onlineUserIds = await redisClient.hKeys('online_users');
     const onlineSet = new Set(onlineUserIds);

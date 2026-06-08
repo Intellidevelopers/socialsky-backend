@@ -16,7 +16,13 @@ export class StoryRepository {
   }
 
   async findActiveStoryById(storyId: Types.ObjectId): Promise<IStory | null> {
-    return Story.findOne({ _id: storyId, isDeleted: false, expiresAt: { $gt: new Date() }, isArchived: false });
+    const now = new Date();
+    return Story.findOne({ 
+      _id: storyId, 
+      isDeleted: false, 
+      expiresAt: { $gt: now }, 
+      isArchived: false 
+    });
   }
 
   async markAsSeen(storyId: Types.ObjectId, userId: Types.ObjectId): Promise<void> {
@@ -30,21 +36,23 @@ export class StoryRepository {
   }
 
   async getActiveStoriesByUser(userId: Types.ObjectId): Promise<IStory[]> {
+    const now = new Date();
     return Story.find({
       user: userId,
       isDeleted: false,
       isArchived: false,
-      expiresAt: { $gt: new Date() }
+      expiresAt: { $gt: now }
     }).sort({ createdAt: 1 }).lean();
   }
 
   async getArchivedStoriesByUser(userId: Types.ObjectId): Promise<IStory[]> {
+    const now = new Date();
     return Story.find({
       user: userId,
       isDeleted: false,
       $or: [
         { isArchived: true },
-        { expiresAt: { $lte: new Date() } }
+        { expiresAt: { $lte: now } }
       ]
     }).sort({ createdAt: -1 }).lean();
   }
@@ -58,13 +66,16 @@ export class StoryRepository {
     const userIds = [...followingIds, userId].map(id => new Types.ObjectId(id.toString()));
 
     // 2. Aggregate stories grouped by user
+    // We use a fresh Date() and also filter in the group stage to be extra safe
+    const now = new Date();
+
     return Story.aggregate([
       {
         $match: {
           user: { $in: userIds },
           isDeleted: false,
           isArchived: false,
-          expiresAt: { $gt: new Date() }
+          expiresAt: { $gt: now }
         }
       },
       { $sort: { createdAt: 1 } },
@@ -92,21 +103,48 @@ export class StoryRepository {
           username: '$user.username',
           fullName: '$user.fullName',
           profilePhoto: '$user.profilePhoto',
-          stories: 1,
+          stories: {
+            $filter: {
+              input: '$stories',
+              as: 'story',
+              cond: { $gt: ['$$story.expiresAt', now] }
+            }
+          },
           latestStoryAt: 1
+        }
+      },
+      // Only return groups that still have stories after filtering
+      {
+        $match: {
+          'stories.0': { $exists: true }
         }
       }
     ]);
   }
 
   async hasActiveStories(userId: Types.ObjectId): Promise<boolean> {
+    const now = new Date();
     const count = await Story.countDocuments({
       user: userId,
       isDeleted: false,
       isArchived: false,
-      expiresAt: { $gt: new Date() }
+      expiresAt: { $gt: now }
     });
     return count > 0;
+  }
+
+  async archiveExpiredStories(): Promise<void> {
+    const now = new Date();
+    await Story.updateMany(
+      {
+        isArchived: false,
+        isDeleted: false,
+        expiresAt: { $lte: now }
+      },
+      {
+        $set: { isArchived: true }
+      }
+    );
   }
 }
 
