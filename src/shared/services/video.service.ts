@@ -61,8 +61,11 @@ export function trimVideoToMaxDuration(
       .audioCodec('aac')
       .outputOptions([
         '-movflags frag_keyframe+empty_moov', // streamable mp4
-        '-preset fast',
-        '-crf 23',
+        '-preset medium',
+        '-profile:v high',
+        '-level 4.1',
+        '-crf 18',
+        '-pix_fmt yuv420p',
       ])
       .on('error', (err: Error) => reject(new Error(`FFmpeg trim failed: ${err.message}`)))
       .pipe(outputStream, { end: true });

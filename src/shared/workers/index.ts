@@ -10,6 +10,7 @@ import { cacheKeys } from '../services/cache.service';
 import { hlsService } from '../services/hls.service';
 import { postRepository } from '../../modules/posts/posts.repository';
 import { SocketService } from '../services/socket.service';
+import { livestreamService } from '../../modules/livestream/livestream.service';
 
 const emitVideoProcessing = (userId: string | undefined, payload: Record<string, unknown>) => {
   if (!userId) return;
@@ -129,7 +130,27 @@ export const startWorkers = async () => {
   );
   attachWorkerLogging(feedWorker, env.QUEUES.FEED_REFRESH);
 
-  workers = [videoWorker, analyticsWorker, feedWorker];
+  const liveAnalyticsWorker = new Worker(
+    env.QUEUES.LIVE_ANALYTICS,
+    async (job) => {
+      if (job.name !== 'flush-live-analytics') return;
+      await livestreamService.persistAnalytics(String(job.data.streamId));
+    },
+    { connection }
+  );
+  attachWorkerLogging(liveAnalyticsWorker, env.QUEUES.LIVE_ANALYTICS);
+
+  const liveCleanupWorker = new Worker(
+    env.QUEUES.LIVE_CLEANUP,
+    async (job) => {
+      if (job.name !== 'cleanup-live-state') return;
+      await livestreamService.cleanupRedis(String(job.data.streamId));
+    },
+    { connection }
+  );
+  attachWorkerLogging(liveCleanupWorker, env.QUEUES.LIVE_CLEANUP);
+
+  workers = [videoWorker, analyticsWorker, feedWorker, liveAnalyticsWorker, liveCleanupWorker];
   await Promise.all(workers.map((worker) => worker.waitUntilReady()));
   logger.info(`Background workers started: ${workers.map((worker) => worker.name).join(', ')}`);
   return workers;

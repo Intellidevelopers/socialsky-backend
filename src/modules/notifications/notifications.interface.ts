@@ -10,7 +10,8 @@ export type NotificationType =
   | 'bookmark' 
   | 'mention'
   | 'new_post'
-  | 'new_reel';
+  | 'new_reel'
+  | 'live_started';
 
 export interface INotification extends Document {
   recipient: Types.ObjectId;   // User who receives the notification

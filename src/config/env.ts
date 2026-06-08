@@ -51,11 +51,13 @@ export const env = {
   },
 
   HLS: {
-    RENDITIONS: (process.env.HLS_RENDITIONS || '720p,480p,360p')
+    RENDITIONS: (process.env.HLS_RENDITIONS || 'source,2160p,1440p,1080p,720p,480p,360p')
       .split(',')
       .map((value) => value.trim())
       .filter(Boolean),
-    FFMPEG_PRESET: process.env.HLS_FFMPEG_PRESET || 'veryfast',
+    FFMPEG_PRESET: process.env.HLS_FFMPEG_PRESET || 'medium',
+    FFMPEG_CRF: parseInt(process.env.HLS_FFMPEG_CRF || '18', 10),
+    SEGMENT_SECONDS: parseInt(process.env.HLS_SEGMENT_SECONDS || '4', 10),
     FFMPEG_PATH: process.env.FFMPEG_PATH || '',
     FFPROBE_PATH: process.env.FFPROBE_PATH || '',
   },
@@ -67,6 +69,8 @@ export const env = {
     ANALYTICS_PROCESSING: process.env.ANALYTICS_PROCESSING_QUEUE || 'analytics-processing',
     NOTIFICATION_PROCESSING: process.env.NOTIFICATION_PROCESSING_QUEUE || 'notification-processing',
     FEED_REFRESH: process.env.FEED_REFRESH_QUEUE || 'feed-refresh',
+    LIVE_ANALYTICS: process.env.LIVE_ANALYTICS_QUEUE || 'live-analytics',
+    LIVE_CLEANUP: process.env.LIVE_CLEANUP_QUEUE || 'live-cleanup',
   },
 
   AI: {
@@ -75,5 +79,11 @@ export const env = {
 
   SOCKET: {
     CORS_ORIGIN: process.env.SOCKET_CORS_ORIGIN || 'http://localhost:3000',
+  },
+
+  LIVEKIT: {
+    URL: process.env.LIVEKIT_URL || '',
+    API_KEY: process.env.LIVEKIT_API_KEY || '',
+    API_SECRET: process.env.LIVEKIT_API_SECRET || '',
   },
 };

@@ -72,6 +72,9 @@ export class NotificationService {
           case 'new_reel':
             body = `New Reel from ${senderName}! Watch it now.`;
             break;
+          case 'live_started':
+            body = `${senderName} is live now${dto.text ? `: ${dto.text}` : ''}`;
+            break;
           default:
             body = 'You have a new notification';
         }

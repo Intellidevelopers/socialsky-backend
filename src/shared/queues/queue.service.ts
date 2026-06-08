@@ -20,12 +20,18 @@ export type AnalyticsViewJob = {
   postId: string;
 };
 
+export type LiveStreamJob = {
+  streamId: string;
+};
+
 export class QueueService {
   videoProcessing = new Queue(env.QUEUES.VIDEO_PROCESSING, { connection });
   thumbnailGeneration = new Queue(env.QUEUES.THUMBNAIL_GENERATION, { connection });
   analyticsProcessing = new Queue<AnalyticsViewJob>(env.QUEUES.ANALYTICS_PROCESSING, { connection });
   notificationProcessing = new Queue(env.QUEUES.NOTIFICATION_PROCESSING, { connection });
   feedRefresh = new Queue(env.QUEUES.FEED_REFRESH, { connection });
+  liveAnalytics = new Queue<LiveStreamJob>(env.QUEUES.LIVE_ANALYTICS, { connection });
+  liveCleanup = new Queue<LiveStreamJob>(env.QUEUES.LIVE_CLEANUP, { connection });
 
   async enqueueVideoProcessing(job: VideoProcessingJob): Promise<void> {
     await this.videoProcessing.add('transcode-hls', job, this.defaultJobOptions(job.postId));
@@ -38,6 +44,14 @@ export class QueueService {
   async scheduleGlobalFeedRefresh(): Promise<void> {
     const repeat = { pattern: '*/5 * * * *' };
     await this.feedRefresh.add('refresh-global-feeds', {}, { repeat, removeOnComplete: true });
+  }
+
+  async enqueueLiveAnalytics(streamId: string): Promise<void> {
+    await this.liveAnalytics.add('flush-live-analytics', { streamId }, this.defaultJobOptions(streamId));
+  }
+
+  async enqueueLiveCleanup(streamId: string): Promise<void> {
+    await this.liveCleanup.add('cleanup-live-state', { streamId }, this.defaultJobOptions(streamId));
   }
 
   private defaultJobOptions(jobId: string): JobsOptions {

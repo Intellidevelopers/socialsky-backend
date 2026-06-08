@@ -5,6 +5,7 @@ import { env } from './env';
 import logger from '../shared/logger';
 import { SocketService } from '../shared/services/socket.service';
 import { chatService } from '../modules/chat/chat.service';
+import { registerLivestreamSocket } from '../modules/livestream/livestream.socket';
 
 export let io: Server;
 
@@ -47,6 +48,8 @@ export const initSocket = (server: http.Server) => {
       // Update online status
       chatService.setUserOnline(userId, socket.id);
     }
+
+    registerLivestreamSocket(io, socket);
 
     // ── Chat Events ──────────────────────────────────────────────────────────
 
