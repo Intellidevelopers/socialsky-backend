@@ -11,6 +11,7 @@ import { postService } from '../posts/posts.service';
 import { followService } from '../follow/follow.service';
 import { storyRepository } from '../story/story.repository';
 import { Types } from 'mongoose';
+import { redisClient } from '../../config/redis';
 
 const generateToken = (id: string) => {
   return jwt.sign({ id }, env.JWT.SECRET as string, {
@@ -333,7 +334,6 @@ export const logout = async (token: string) => {
     const ttl = decoded.exp - now;
     if (ttl > 0) {
       // Blacklist token in Redis until it expires
-      const { redisClient } = await import('../../config/redis.js');
       await redisClient.set(`blacklist:${token}`, 'true', {
         EX: ttl,
       });
