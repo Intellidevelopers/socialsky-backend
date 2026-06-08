@@ -124,7 +124,7 @@ export class HlsService {
     return new Promise((resolve, reject) => {
       const stderrLines: string[] = [];
       const segmentPattern = path.join(workDir, `${rendition.name}-%05d.m4s`);
-      const initFile = path.join(workDir, `${rendition.name}-init.mp4`);
+      const initFile = `${rendition.name}-init.mp4`;
 
       ffmpeg(sourceUrl)
         .videoCodec('libx264')
