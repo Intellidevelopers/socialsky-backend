@@ -36,7 +36,7 @@ type HlsRendition = {
 };
 
 const renditionPresets: RenditionPreset[] = [
-  { name: '2160p', landscapeWidth: 3840, landscapeHeight: 2160, bandwidth: 16000000 },
+  { name: '2160p', landscapeWidth: 3840, landscapeHeight: 2160, bandwidth: 20000000 },
   { name: '1440p', landscapeWidth: 2560, landscapeHeight: 1440, bandwidth: 12000000 },
   { name: '1080p', landscapeWidth: 1920, landscapeHeight: 1080, bandwidth: 8000000 },
   { name: '720p', landscapeWidth: 1280, landscapeHeight: 720, bandwidth: 5000000 },
@@ -246,7 +246,7 @@ export class HlsService {
     const sourceBitrate = source.bitrate || 0;
     const longEdge = Math.max(source.width, source.height);
     const target =
-      longEdge >= 3840 ? 18000000 :
+      longEdge >= 3840 ? 25000000 :
         longEdge >= 2560 ? 14000000 :
           longEdge >= 1920 ? 10000000 :
             longEdge >= 1280 ? 6500000 :

@@ -51,7 +51,7 @@ export const env = {
   },
 
   HLS: {
-    RENDITIONS: (process.env.HLS_RENDITIONS || 'source,2160p,1440p,1080p,720p,480p,360p')
+    RENDITIONS: (process.env.HLS_RENDITIONS || 'source,2160p')
       .split(',')
       .map((value) => value.trim())
       .filter(Boolean),
