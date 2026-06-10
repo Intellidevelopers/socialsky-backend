@@ -87,20 +87,6 @@ export class FollowRepository {
       followerIds: followers.map(f => f.follower.toString())
     };
   }
-
-  async getFriendsIds(userId: Types.ObjectId): Promise<string[]> {
-    const [following, followers] = await Promise.all([
-      Follow.find({ follower: userId }).select('following'),
-      Follow.find({ following: userId }).select('follower')
-    ]);
-
-    const followingIds = new Set(following.map(f => f.following.toString()));
-    const friendsIds = followers
-      .map(f => f.follower.toString())
-      .filter(id => followingIds.has(id));
-
-    return friendsIds;
-  }
 }
 
 export const followRepository = new FollowRepository();

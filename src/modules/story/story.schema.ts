@@ -5,7 +5,9 @@ const storySchema = new Schema<IStory>(
   {
     user: { type: Schema.Types.ObjectId, ref: 'User', required: true },
     type: { type: String, enum: ['image', 'video', 'text'], required: true },
+    mediaType: { type: String, enum: ['image', 'video'], default: null },
     mediaUrl: { type: String },
+    thumbnailUrl: { type: String, default: null },
     text: { type: String },
     backgroundGradient: { type: [String] },
     textColor: { type: String },

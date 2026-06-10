@@ -11,7 +11,8 @@ export type NotificationType =
   | 'mention'
   | 'new_post'
   | 'new_reel'
-  | 'live_started';
+  | 'live_started'
+  | 'profile_view';
 
 export interface INotification extends Document {
   recipient: Types.ObjectId;   // User who receives the notification

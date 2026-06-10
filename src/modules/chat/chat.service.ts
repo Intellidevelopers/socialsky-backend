@@ -23,7 +23,7 @@ export class ChatService {
     SocketService.emitToAll('user_offline', { userId });
   }
 
-  async getOnlineUsers(): Promise<any[]> {
+  async getOnlineUsers(userId: Types.ObjectId): Promise<any[]> {
     const userIds = await redisClient.hKeys('online_users');
     if (userIds.length === 0) return [];
     
@@ -124,6 +124,20 @@ export class ChatService {
     // Mark as read
     await chatRepository.markMessagesAsRead(chatObjectId, userId);
 
+    // Notify participants about seen status
+    const chat = await chatRepository.findChatById(chatObjectId);
+    if (chat) {
+      chat.participants.forEach(participantId => {
+        if (participantId.toString() !== userId.toString()) {
+          SocketService.emitToUser(participantId.toString(), 'messages_seen', {
+            chatId: chat._id,
+            seenBy: userId,
+            seenAt: new Date()
+          });
+        }
+      });
+    }
+
     return {
       data: messages.map(m => this.formatMessage(m, userId)),
       pagination: {
@@ -132,6 +146,26 @@ export class ChatService {
         limit: Number(query.limit) || 50,
       },
     };
+  }
+
+  async markMessageAsSeen(messageId: string, userId: Types.ObjectId) {
+    const message = await chatRepository.markMessageAsSeen(new Types.ObjectId(messageId), userId);
+    if (message) {
+      const chat = await chatRepository.findChatById(message.chat);
+      if (chat) {
+        chat.participants.forEach(participantId => {
+          if (participantId.toString() !== userId.toString()) {
+            SocketService.emitToUser(participantId.toString(), 'message_seen', {
+              messageId: message._id,
+              chatId: message.chat,
+              seenBy: userId,
+              seenAt: message.seenAt
+            });
+          }
+        });
+      }
+    }
+    return message;
   }
 
   async sendMessage(

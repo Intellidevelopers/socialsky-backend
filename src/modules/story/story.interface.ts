@@ -4,7 +4,9 @@ export interface IStory extends Document {
   _id: Types.ObjectId;
   user: Types.ObjectId;
   type: 'image' | 'video' | 'text';
+  mediaType?: 'image' | 'video';
   mediaUrl?: string;
+  thumbnailUrl?: string;
   text?: string;
   backgroundGradient?: string[];
   textColor?: string;

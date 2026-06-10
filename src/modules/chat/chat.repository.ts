@@ -207,8 +207,22 @@ export class ChatRepository {
   async markMessagesAsRead(chatId: Types.ObjectId, userId: Types.ObjectId): Promise<void> {
     await Message.updateMany(
       { chat: chatId, sender: { $ne: userId }, readBy: { $ne: userId } },
-      { $addToSet: { readBy: userId } }
+      { 
+        $addToSet: { readBy: userId },
+        $set: { seenAt: new Date() }
+      }
     );
+  }
+
+  async markMessageAsSeen(messageId: Types.ObjectId, userId: Types.ObjectId): Promise<IMessage | null> {
+    return Message.findOneAndUpdate(
+      { _id: messageId, sender: { $ne: userId } },
+      { 
+        $addToSet: { readBy: userId },
+        $set: { seenAt: new Date() } 
+      },
+      { new: true }
+    ).populate('sender', USER_SELECT);
   }
 
   async getUnreadCount(chatId: Types.ObjectId, userId: Types.ObjectId): Promise<number> {

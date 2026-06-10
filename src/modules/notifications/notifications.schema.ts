@@ -28,6 +28,7 @@ const notificationSchema = new Schema<INotification>(
         'new_post',
         'new_reel',
         'live_started',
+        'profile_view',
       ],
       required: true,
     },

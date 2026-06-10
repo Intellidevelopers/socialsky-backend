@@ -14,6 +14,10 @@ export const findUserById = async (id: string) => {
   return User.findById(id);
 };
 
+export const findUserByUsername = async (username: string) => {
+  return User.findOne({ username });
+};
+
 export const markEmailAsVerified = async (email: string) => {
   return User.findOneAndUpdate({ email }, { isEmailVerified: true }, { returnDocument: 'after' });
 };

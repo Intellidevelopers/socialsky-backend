@@ -19,6 +19,10 @@ export class NotificationRepository {
     return populated as unknown as INotification;
   }
 
+  async findOne(filter: any): Promise<INotification | null> {
+    return Notification.findOne(filter).lean();
+  }
+
   async findByRecipient(
     recipientId: Types.ObjectId,
     query: NotificationQueryDto

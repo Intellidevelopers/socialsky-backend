@@ -1,5 +1,7 @@
 import { Request, Response, NextFunction } from 'express';
+import { Types } from 'mongoose';
 import * as AuthService from './auth.service';
+import { profileViewService } from '../profile-view/profile-view.service';
 
 export const register = async (req: Request, res: Response, next: NextFunction) => {
   try {
@@ -165,6 +167,28 @@ export const getPublicProfile = async (req: Request, res: Response, next: NextFu
     const anonymous = req.query.anonymous === 'true';
     
     const result = await AuthService.getPublicProfile(userId, requestingUserId, anonymous);
+
+    // Log profile view
+    if (requestingUserId && userId !== requestingUserId) {
+      profileViewService.logView(new Types.ObjectId(requestingUserId), new Types.ObjectId(userId));
+    }
+
+    res.status(200).json({
+      status: 'success',
+      data: result,
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+export const checkUsername = async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const { username } = req.query;
+    if (!username) {
+      throw new Error('Username is required');
+    }
+    const result = await AuthService.checkUsername(username as string);
     res.status(200).json({
       status: 'success',
       data: result,

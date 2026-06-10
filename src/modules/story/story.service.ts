@@ -23,9 +23,14 @@ export class StoryService {
     }
 
     let mediaUrl = '';
+    let thumbnailUrl = '';
+    let mediaType: 'image' | 'video' | undefined;
+    let duration = dto.duration || 5000;
     
     if (file) {
       const isVideo = file.mimetype.startsWith('video');
+      mediaType = isVideo ? 'video' : 'image';
+      
       const uploadOptions = {
         folder: 'stories',
         resource_type: (isVideo ? 'video' : 'image') as 'video' | 'image',
@@ -37,7 +42,17 @@ export class StoryService {
           else resolve(result);
         }).end(file.buffer);
       });
+
       mediaUrl = result.secure_url;
+      
+      if (isVideo) {
+        thumbnailUrl = result.secure_url.replace(/\.[^/.]+$/, ".jpg");
+        duration = (result.duration || 0) * 1000; // Cloudinary returns duration in seconds
+        
+        if (duration > 60000) { // 60 seconds limit
+          throw new Error('Video duration exceeds 60 seconds');
+        }
+      }
     }
 
     const expiresAt = new Date();
@@ -46,11 +61,13 @@ export class StoryService {
     const storyData: Partial<IStory> = {
       user: userId,
       type: dto.type,
+      mediaType,
       mediaUrl: mediaUrl || undefined,
+      thumbnailUrl: thumbnailUrl || undefined,
       text: dto.text,
       backgroundGradient: dto.backgroundGradient,
       textColor: dto.textColor,
-      duration: dto.duration || 5000,
+      duration,
       expiresAt,
       seenBy: [userId],
     };

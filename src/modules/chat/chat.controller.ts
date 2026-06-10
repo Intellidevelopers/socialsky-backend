@@ -136,6 +136,34 @@ export class ChatController {
     }
   };
 
+  markMessageAsSeen = async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const userId = (req as any).user.id;
+      const message = await chatService.markMessageAsSeen(req.params.messageId as string, new Types.ObjectId(userId));
+      res.status(200).json({
+        status: 'success',
+        data: message,
+      });
+    } catch (err) {
+      logger.error('Error in markMessageAsSeen:', err);
+      next(err);
+    }
+  };
+
+  markChatAsSeen = async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const userId = (req as any).user.id;
+      await chatService.getMessages(req.params.chatId as string, new Types.ObjectId(userId), { page: 1, limit: 1 });
+      res.status(200).json({
+        status: 'success',
+        message: 'Chat marked as seen',
+      });
+    } catch (err) {
+      logger.error('Error in markChatAsSeen:', err);
+      next(err);
+    }
+  };
+
   deleteChat = async (req: Request, res: Response, next: NextFunction) => {
     try {
       const userId = (req as any).user.id;
@@ -152,7 +180,8 @@ export class ChatController {
 
   getOnlineUsers = async (req: Request, res: Response, next: NextFunction) => {
     try {
-      const users = await chatService.getOnlineUsers();
+      const userId = (req as any).user.id;
+      const users = await chatService.getOnlineUsers(new Types.ObjectId(userId));
       res.status(200).json({
         status: 'success',
         data: users,

@@ -59,6 +59,10 @@ const MessageSchema = new Schema<IMessage>(
         ref: 'User',
       },
     ],
+    seenAt: {
+      type: Date,
+      default: null,
+    },
   },
   { timestamps: true }
 );

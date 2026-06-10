@@ -14,6 +14,7 @@ import walletRoutes from '../modules/wallet/wallet.routes';
 const router = Router();
 
 router.use('/auth',  authRoutes);
+router.use('/users', authRoutes); // Shared with auth for profile/username checks
 router.use('/posts', postRoutes);
 router.use('/follows', followRoutes);
 router.use('/notifications', notificationRoutes);

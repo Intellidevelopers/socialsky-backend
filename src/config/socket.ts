@@ -6,6 +6,7 @@ import logger from '../shared/logger';
 import { SocketService } from '../shared/services/socket.service';
 import { chatService } from '../modules/chat/chat.service';
 import { registerLivestreamSocket } from '../modules/livestream/livestream.socket';
+import { Types } from 'mongoose';
 
 export let io: Server;
 
@@ -68,6 +69,20 @@ export const initSocket = (server: http.Server) => {
           chatId: data.chatId, 
           userId 
         });
+      }
+    });
+
+    socket.on('mark_seen', async (data: { messageId?: string; chatId?: string }) => {
+      try {
+        if (data.messageId) {
+          await chatService.markMessageAsSeen(data.messageId, userId);
+        } else if (data.chatId) {
+          // If only chatId is provided, mark all messages in that chat as read
+          // This is already handled by getMessages API, but we can expose it here too
+          await chatService.getMessages(data.chatId, userId, { page: 1, limit: 1 });
+        }
+      } catch (error) {
+        logger.error('Error marking message as seen:', error);
       }
     });
 

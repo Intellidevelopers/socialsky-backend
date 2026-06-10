@@ -17,6 +17,7 @@ export interface IMessage extends Document {
   deletedFor: Types.ObjectId[];
   isEdited: boolean;
   readBy: Types.ObjectId[];
+  seenAt?: Date;
   createdAt: Date;
   updatedAt: Date;
   tempId?: string;
@@ -56,6 +57,7 @@ export interface IPopulatedMessage {
   isLiked: boolean;
   isDeleted: boolean;
   readBy: Types.ObjectId[];
+  seenAt?: Date;
   createdAt: Date;
   updatedAt: Date;
   tempId?: string;

@@ -12,6 +12,20 @@ export class NotificationService {
    */
   async createNotification(dto: CreateNotificationDto) {
     try {
+      // Prevent duplicate notifications within a short timeframe (e.g., 1 minute)
+      const duplicateCheckTypes = ['like_post', 'like_comment', 'like_reply', 'follow', 'bookmark'];
+      if (duplicateCheckTypes.includes(dto.type)) {
+        const oneMinuteAgo = new Date(Date.now() - 60000);
+        const existing = await notificationRepository.findOne({
+          recipient: (dto.recipient as any)._id || dto.recipient,
+          sender: (dto.sender as any)._id || dto.sender,
+          type: dto.type,
+          post: dto.post ? (dto.post as any)._id || dto.post : undefined,
+          createdAt: { $gte: oneMinuteAgo }
+        });
+        if (existing) return existing;
+      }
+
       // Ensure IDs are used for database storage, not populated objects
       const notificationData = {
         ...dto,
@@ -74,6 +88,9 @@ export class NotificationService {
             break;
           case 'live_started':
             body = `${senderName} is live now${dto.text ? `: ${dto.text}` : ''}`;
+            break;
+          case 'profile_view':
+            body = `${senderName} viewed your profile`;
             break;
           default:
             body = 'You have a new notification';

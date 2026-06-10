@@ -197,6 +197,30 @@ export const registerPushToken = async (userId: string, pushToken: string) => {
   return { message: 'Push token registered successfully' };
 };
 
+export const checkUsername = async (username: string) => {
+  const user = await AuthRepository.findUserByUsername(username);
+  const available = !user;
+  
+  const suggestions: string[] = [];
+  if (!available) {
+    // Generate suggestions
+    const base = username.replace(/[0-9]/g, '');
+    const now = new Date();
+    const year = now.getFullYear();
+    
+    suggestions.push(`${username}${Math.floor(Math.random() * 1000)}`);
+    suggestions.push(`${username}_${Math.floor(Math.random() * 100)}`);
+    suggestions.push(`${username}${year}`);
+    suggestions.push(`official${username}`);
+    suggestions.push(`${base}_sky`);
+  }
+
+  return {
+    available,
+    suggestedUsernames: suggestions,
+  };
+};
+
 export const updateProfile = async (
   userId: string, 
   profileData: UpdateProfileDTO, 

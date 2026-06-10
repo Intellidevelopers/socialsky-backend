@@ -2,6 +2,7 @@ import { Types } from 'mongoose';
 import { followRepository } from './follow.repository';
 import { FollowQueryDto, FollowStats } from './follow.types';
 import { notificationService } from '../notifications/notifications.service';
+import * as authRepository from '../auth/auth.repository';
 
 export class FollowService {
   async followUser(followerId: Types.ObjectId, followingId: string) {
