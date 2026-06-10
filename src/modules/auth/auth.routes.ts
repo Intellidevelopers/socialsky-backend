@@ -31,6 +31,7 @@ router.get('/public-profile/:userId', authenticate, validate(publicProfileSchema
 
 // Protected routes
 router.get('/me', authenticate, AuthController.getProfile);
+router.get('/viewers', authenticate, AuthController.getViewers);
 router.post('/logout', authenticate, AuthController.logout);
 router.post('/push-token', authenticate, validate(pushTokenSchema), AuthController.registerPushToken);
 router.patch(

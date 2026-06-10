@@ -1,7 +1,5 @@
 import { Request, Response, NextFunction } from 'express';
-import { Types } from 'mongoose';
 import * as AuthService from './auth.service';
-import { profileViewService } from '../profile-view/profile-view.service';
 
 export const register = async (req: Request, res: Response, next: NextFunction) => {
   try {
@@ -168,11 +166,6 @@ export const getPublicProfile = async (req: Request, res: Response, next: NextFu
     
     const result = await AuthService.getPublicProfile(userId, requestingUserId, anonymous);
 
-    // Log profile view
-    if (requestingUserId && userId !== requestingUserId) {
-      profileViewService.logView(new Types.ObjectId(requestingUserId), new Types.ObjectId(userId));
-    }
-
     res.status(200).json({
       status: 'success',
       data: result,
@@ -202,6 +195,19 @@ export const logout = async (req: Request, res: Response, next: NextFunction) =>
   try {
     const token = (req as any).token;
     const result = await AuthService.logout(token);
+    res.status(200).json({
+      status: 'success',
+      data: result,
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+export const getViewers = async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const userId = (req as any).user.id;
+    const result = await AuthService.getViewers(userId);
     res.status(200).json({
       status: 'success',
       data: result,

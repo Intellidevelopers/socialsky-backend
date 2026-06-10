@@ -366,6 +366,25 @@ export class ChatService {
     return formatted;
   }
 
+  async markChatAsSeen(chatId: string, userId: Types.ObjectId) {
+    const chatObjectId = new Types.ObjectId(chatId);
+    await chatRepository.markMessagesAsRead(chatObjectId, userId);
+
+    // Notify participants
+    const chat = await chatRepository.findChatById(chatObjectId);
+    if (chat) {
+      chat.participants.forEach(participantId => {
+        if (participantId.toString() !== userId.toString()) {
+          SocketService.emitToUser(participantId.toString(), 'messages_seen', {
+            chatId: chat._id,
+            seenBy: userId,
+            seenAt: new Date()
+          });
+        }
+      });
+    }
+  }
+
   async deleteChat(chatId: string, userId: Types.ObjectId) {
     const success = await chatRepository.deleteChat(new Types.ObjectId(chatId), userId);
     if (!success) throw new Error('Chat not found or unauthorized');

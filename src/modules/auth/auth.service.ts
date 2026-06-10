@@ -10,6 +10,7 @@ import cloudinary from '../../config/cloudinary';
 import { postService } from '../posts/posts.service';
 import { followService } from '../follow/follow.service';
 import { storyRepository } from '../story/story.repository';
+import { profileViewService } from '../profile-view/profile-view.service';
 import { Types } from 'mongoose';
 import { redisClient } from '../../config/redis';
 
@@ -323,8 +324,10 @@ export const getPublicProfile = async (userId: string, requestingUserId: string,
   const requestingUser = await AuthRepository.findUserById(requestingUserId);
   const storyNotificationsEnabled = requestingUser?.storyNotificationsFrom?.some(id => id.toString() === userId) || false;
 
-  // If not anonymous, we could track a profile view here in the future
-  // For now, "anonymous" simply means we don't perform any view-tracking logic if we had any.
+  // Log profile view if not self-view
+  if (requestingUserId && userId !== requestingUserId) {
+    profileViewService.logView(new Types.ObjectId(requestingUserId), new Types.ObjectId(userId));
+  }
 
   return { 
     user: {
@@ -364,4 +367,8 @@ export const logout = async (token: string) => {
     }
   }
   return { message: 'Logged out successfully' };
+};
+
+export const getViewers = async (userId: string) => {
+  return profileViewService.getProfileViews(new Types.ObjectId(userId));
 };

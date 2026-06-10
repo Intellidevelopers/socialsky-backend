@@ -153,7 +153,7 @@ export class ChatController {
   markChatAsSeen = async (req: Request, res: Response, next: NextFunction) => {
     try {
       const userId = (req as any).user.id;
-      await chatService.getMessages(req.params.chatId as string, new Types.ObjectId(userId), { page: 1, limit: 1 });
+      await chatService.markChatAsSeen(req.params.chatId as string, new Types.ObjectId(userId));
       res.status(200).json({
         status: 'success',
         message: 'Chat marked as seen',
