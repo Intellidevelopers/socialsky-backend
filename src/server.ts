@@ -23,9 +23,14 @@ const startServer = async () => {
 
     if (env.QUEUES.ENABLE_WORKERS) {
       logger.info('Background workers enabled; starting workers...');
-      await startWorkers();
-      await queueService.scheduleGlobalFeedRefresh();
-      logger.info('Background worker repeat jobs scheduled');
+      try {
+        await startWorkers();
+        await queueService.scheduleGlobalFeedRefresh();
+        logger.info('Background worker repeat jobs scheduled');
+      } catch (error) {
+        logger.error('Failed to start background workers:', error);
+        // Continue server startup even if workers fail - important for uptime
+      }
     } else {
       logger.info('Background workers disabled by ENABLE_QUEUE_WORKERS=false');
     }

@@ -3,7 +3,11 @@ import IORedis from 'ioredis';
 import { env } from '../../config/env';
 
 const connection = new IORedis(env.REDIS_URI, {
-  maxRetriesPerRequest: null,
+  maxRetriesPerRequest: 3,
+  retryStrategy(times) {
+    const delay = Math.min(times * 500, 2000);
+    return delay;
+  },
 }) as any;
 
 export type VideoProcessingJob = {

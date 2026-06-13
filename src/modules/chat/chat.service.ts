@@ -14,16 +14,21 @@ export class ChatService {
   // ── Online Status (Redis) ──────────────────────────────────────────────────
 
   async setUserOnline(userId: string, socketId: string) {
-    await redisClient.hSet('online_users', userId, socketId);
+    if (redisClient.isOpen) {
+      await redisClient.hSet('online_users', userId, socketId);
+    }
     SocketService.emitToAll('user_online', { userId });
   }
 
   async setUserOffline(userId: string) {
-    await redisClient.hDel('online_users', userId);
+    if (redisClient.isOpen) {
+      await redisClient.hDel('online_users', userId);
+    }
     SocketService.emitToAll('user_offline', { userId });
   }
 
   async getOnlineUsers(userId: Types.ObjectId): Promise<any[]> {
+    if (!redisClient.isOpen) return [];
     const userIds = await redisClient.hKeys('online_users');
     if (userIds.length === 0) return [];
     

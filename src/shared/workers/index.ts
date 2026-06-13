@@ -22,7 +22,11 @@ const emitVideoProcessing = (userId: string | undefined, payload: Record<string,
 };
 
 const connection = new IORedis(env.REDIS_URI, {
-  maxRetriesPerRequest: null,
+  maxRetriesPerRequest: 3,
+  retryStrategy(times) {
+    const delay = Math.min(times * 500, 2000);
+    return delay;
+  },
 }) as any;
 
 let workers: Worker[] = [];

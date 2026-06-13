@@ -4,6 +4,13 @@ import logger from '../shared/logger';
 
 export const redisClient = createClient({
   url: env.REDIS_URI,
+  socket: {
+    reconnectStrategy(retries) {
+      // Exponential backoff with max delay of 2 seconds
+      const delay = Math.min(retries * 500, 2000);
+      return delay;
+    },
+  },
 });
 
 redisClient.on('error', (err) => logger.error('Redis Client Error', err));
