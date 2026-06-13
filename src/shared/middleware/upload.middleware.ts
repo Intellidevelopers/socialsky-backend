@@ -16,7 +16,7 @@ const ALLOWED_VIDEO_TYPES = ['video/mp4', 'video/quicktime', 'video/x-msvideo', 
 
 // ── Size limits ────────────────────────────────────────────────────────────────
 const IMAGE_MAX_SIZE = 10 * 1024 * 1024;  // 10 MB
-const VIDEO_MAX_SIZE = 200 * 1024 * 1024; // 200 MB (trimmed server-side for reels)
+const VIDEO_MAX_SIZE = 2 * 1024 * 1024 * 1024; // 2 GB
 
 // ── Generic post upload (image OR video) ──────────────────────────────────────
 export const postUpload = multer({
