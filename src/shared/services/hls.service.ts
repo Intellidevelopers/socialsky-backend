@@ -148,10 +148,7 @@ export class HlsService {
       if (isSource) {
         // For source rendition: copy video codec (no compression, no re-encoding!)
         command = command
-          .videoCodec('copy')
-          .outputOptions([
-            '-pix_fmt yuv420p'
-          ]);
+          .videoCodec('copy');
       } else {
         // For all other renditions: still compress normally
         command = command

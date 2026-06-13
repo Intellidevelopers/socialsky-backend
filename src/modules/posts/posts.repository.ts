@@ -269,6 +269,7 @@ export class PostRepository {
           playbackKey: result.playbackKey,
           mediaUrl: result.playbackUrl,
           mediaThumbnail: result.thumbnailUrl,
+          mediaDuration: result.duration,
           mediaProcessingStatus: 'ready',
           mediaVariants: result.variants,
           thumbnails: {
@@ -281,6 +282,7 @@ export class PostRepository {
           'media.0.playbackUrl': result.playbackUrl,
           'media.0.playbackKey': result.playbackKey,
           'media.0.thumbnail': result.thumbnailUrl,
+          'media.0.duration': result.duration,
           'media.0.processingStatus': 'ready',
           'media.0.variants': result.variants,
           'media.0.thumbnails': {
