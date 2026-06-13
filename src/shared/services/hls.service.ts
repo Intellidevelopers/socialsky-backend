@@ -60,20 +60,30 @@ export class HlsService {
 
     try {
       const source = await this.probeSource(sourceUrl);
+      const activeRenditions = this.resolveRenditions(source);
       logger.info(
-        `Video processing started for ${outputPrefix} with source ${source.width}x${source.height} - using original MP4 directly`
+        `HLS processing started for ${outputPrefix} with source ${source.width}x${source.height} and renditions: ${activeRenditions.map((r) => r.name).join(', ')}`
       );
+
+      for (const rendition of activeRenditions) {
+        await this.generateVariant(sourceUrl, workDir, rendition);
+      }
 
       await this.generateThumbnails(sourceUrl, workDir);
 
+      const master = this.createMasterPlaylist(outputPrefix, activeRenditions);
+      await fs.writeFile(path.join(workDir, 'master.m3u8'), master);
+
       const files = await fs.readdir(workDir);
       const uploadedKeys: string[] = [];
-      logger.info(`Uploading ${files.length} video assets for ${outputPrefix}`);
+      logger.info(`Uploading ${files.length} HLS assets for ${outputPrefix}`);
 
       for (const file of files) {
         const key = `${outputPrefix}/${file}`;
         const contentType = this.contentTypeFor(file);
-        const cacheControl = env.CDN.ASSET_CACHE_CONTROL;
+        const cacheControl = file.endsWith('.m3u8')
+          ? env.CDN.PLAYLIST_CACHE_CONTROL
+          : env.CDN.ASSET_CACHE_CONTROL;
 
         const buffer = await fs.readFile(path.join(workDir, file));
         await storageService.uploadBuffer(key, buffer, contentType, cacheControl);
@@ -83,21 +93,25 @@ export class HlsService {
       completed = true;
 
       return {
-        playbackUrl: sourceUrl, // Use original source URL directly for instant playback!
-        playbackKey: '',
+        playbackUrl: storageService.publicUrl(`${outputPrefix}/master.m3u8`),
+        playbackKey: `${outputPrefix}/master.m3u8`,
         thumbnailUrl: uploadedKeys.includes(`${outputPrefix}/large.webp`)
           ? storageService.publicUrl(`${outputPrefix}/large.webp`)
           : null,
         duration: source.duration,
-        variants: [], // No variants needed, just original quality!
+        variants: activeRenditions.map((rendition) => ({
+          resolution: rendition.name,
+          bandwidth: rendition.bandwidth,
+          url: storageService.publicUrl(`${outputPrefix}/${rendition.name}.m3u8`),
+        })),
       };
     } finally {
       await fs.rm(workDir, { recursive: true, force: true });
       const seconds = Math.round((Date.now() - startedAt) / 1000);
       if (completed) {
-        logger.info(`Video processing finished for ${outputPrefix} in ${seconds}s`);
+        logger.info(`HLS processing finished for ${outputPrefix} in ${seconds}s`);
       } else {
-        logger.error(`Video processing aborted for ${outputPrefix} after ${seconds}s`);
+        logger.error(`HLS processing aborted for ${outputPrefix} after ${seconds}s`);
       }
     }
   }
