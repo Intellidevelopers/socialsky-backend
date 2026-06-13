@@ -3,7 +3,7 @@ import IORedis from 'ioredis';
 import { env } from '../../config/env';
 
 const connection = new IORedis(env.REDIS_URI, {
-  maxRetriesPerRequest: 3,
+  maxRetriesPerRequest: null, // Required by BullMQ
   retryStrategy(times) {
     const delay = Math.min(times * 500, 2000);
     return delay;

@@ -125,15 +125,12 @@ export class HlsService {
       const stderrLines: string[] = [];
       const segmentPattern = path.join(workDir, `${rendition.name}-%05d.m4s`);
       const initFile = `${rendition.name}-init.mp4`;
-
-      ffmpeg(sourceUrl)
-        .videoCodec('libx264')
-        .audioCodec('aac')
+      
+      const isSource = rendition.name === 'source';
+      
+      let command = ffmpeg(sourceUrl)
+        .audioCodec('copy') // Use original audio without re-encoding
         .outputOptions([
-          `-preset ${env.HLS.FFMPEG_PRESET}`,
-          '-profile:v high',
-          '-level 4.1',
-          `-crf ${env.HLS.FFMPEG_CRF}`,
           '-g 96',
           '-sc_threshold 0',
           `-hls_time ${env.HLS.SEGMENT_SECONDS}`,
@@ -141,14 +138,36 @@ export class HlsService {
           '-hls_segment_type fmp4',
           `-hls_fmp4_init_filename ${initFile}`,
           `-hls_segment_filename ${segmentPattern}`,
-          `-vf scale=${rendition.width}:${rendition.height}:force_original_aspect_ratio=decrease:force_divisible_by=2,setsar=1`,
-          '-pix_fmt yuv420p',
-          `-b:v ${Math.round(rendition.bandwidth / 1000)}k`,
-          `-maxrate ${Math.round((rendition.bandwidth * 1.15) / 1000)}k`,
-          `-bufsize ${Math.round((rendition.bandwidth * 2) / 1000)}k`,
-          '-b:a 160k',
           '-movflags +faststart',
-        ])
+        ]);
+      
+      if (isSource) {
+        // For source rendition: copy video codec (no compression, no re-encoding!)
+        command = command
+          .videoCodec('copy')
+          .outputOptions([
+            '-pix_fmt yuv420p'
+          ]);
+      } else {
+        // For all other renditions: still compress normally
+        command = command
+          .videoCodec('libx264')
+          .audioCodec('aac') // Re-encode audio for compressed versions
+          .outputOptions([
+            `-preset ${env.HLS.FFMPEG_PRESET}`,
+            '-profile:v high',
+            '-level 4.1',
+            `-crf ${env.HLS.FFMPEG_CRF}`,
+            `-vf scale=${rendition.width}:${rendition.height}:force_original_aspect_ratio=decrease:force_divisible_by=2,setsar=1`,
+            '-pix_fmt yuv420p',
+            `-b:v ${Math.round(rendition.bandwidth / 1000)}k`,
+            `-maxrate ${Math.round((rendition.bandwidth * 1.15) / 1000)}k`,
+            `-bufsize ${Math.round((rendition.bandwidth * 2) / 1000)}k`,
+            '-b:a 160k',
+          ]);
+      }
+
+      command
         .output(path.join(workDir, `${rendition.name}.m3u8`))
         .on('end', async () => {
           await this.normalizeVariantPlaylist(workDir, rendition.name);
@@ -207,14 +226,13 @@ export class HlsService {
     const sourceLongEdge = Math.max(source.width, source.height);
 
     const renditions: HlsRendition[] = [];
-    if (enabled.has('source')) {
-      renditions.push({
-        name: 'source',
-        width: source.width,
-        height: source.height,
-        bandwidth: this.sourceBandwidth(source),
-      });
-    }
+    // Always add source first (so it's the default quality in the playlist)
+    renditions.push({
+      name: 'source',
+      width: source.width,
+      height: source.height,
+      bandwidth: this.sourceBandwidth(source),
+    });
 
     for (const preset of renditionPresets) {
       if (!enabled.has(preset.name)) continue;
@@ -253,7 +271,8 @@ export class HlsService {
               longEdge >= 854 ? 3500000 :
                 1800000;
 
-    return Math.max(target, Math.min(sourceBitrate, 25000000));
+    // For original quality, use the actual source bitrate without capping!
+    return Math.max(target, sourceBitrate);
   }
 
   private contentTypeFor(file: string) {

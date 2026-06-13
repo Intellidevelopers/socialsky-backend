@@ -22,7 +22,7 @@ const emitVideoProcessing = (userId: string | undefined, payload: Record<string,
 };
 
 const connection = new IORedis(env.REDIS_URI, {
-  maxRetriesPerRequest: 3,
+  maxRetriesPerRequest: null, // Required by BullMQ
   retryStrategy(times) {
     const delay = Math.min(times * 500, 2000);
     return delay;
