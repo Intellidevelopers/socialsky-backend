@@ -356,7 +356,8 @@ export class PostService {
             thumbnail: uploaded.thumbnailUrl || undefined,
             duration: uploaded.duration || undefined,
             storageKey: uploaded.key,
-            processingStatus: uploaded.provider === 'r2' && isReel ? 'queued' : 'ready',
+            // Always queue R2 videos for processing, regardless of reel status
+            processingStatus: uploaded.provider === 'r2' ? 'queued' : 'ready',
           });
         }
       }
@@ -391,8 +392,6 @@ export class PostService {
     const formattedPost = this.formatPost(populated, userId);
 
     // Invalidate cache for the creator and all followers
-    // We clear anything starting with feed:v2 to ensure no stale feed remains
-    // A more targeted approach would be better, but feed keys are complex
     await Promise.all([
       cacheService.delPattern(`feed:v2:*:${userId.toString()}:*`),
       cacheService.delPattern(`feed:v2:global:*:${userId.toString()}:*`)
@@ -411,11 +410,10 @@ export class PostService {
       );
     }
 
-    // Emit real-time post event
+    // Emit real-time post event immediately (even if still processing)
     if (isReel) {
       SocketService.emitToAll('reel:created', formattedPost);
     } else {
-      // Emit to followers + self
       [userId.toString(), ...followerIds].forEach(id => {
         SocketService.emitToUser(id, 'post:created', formattedPost);
       });
@@ -432,8 +430,6 @@ export class PostService {
             post: post._id as Types.ObjectId,
           })
         );
-        // We use Promise.allSettled to ensure one failure doesn't block others
-        // and we don't await it to avoid blocking the response
         Promise.allSettled(notificationPromises).catch(err => 
           logger.error('Failed to send follower notifications:', err)
         );
@@ -442,8 +438,10 @@ export class PostService {
       logger.error('Error in notifying followers about new post:', err);
     }
 
-    if (mediaType === 'video' && isReel && firstMedia?.storageKey && firstMedia.processingStatus === 'queued') {
-      await queueService.enqueueVideoProcessing({
+    // Queue for processing if it's an R2 video (regardless of reel status)
+    if (mediaType === 'video' && firstMedia?.storageKey && firstMedia.processingStatus === 'queued') {
+      // Fire and forget - don't await this
+      queueService.enqueueVideoProcessing({
         postId: String(post._id),
         userId: userId.toString(),
         sourceKey: firstMedia.storageKey,
@@ -451,18 +449,21 @@ export class PostService {
         originalName: files?.[0]?.originalname || 'video.mp4',
         contentType: files?.[0]?.mimetype || 'video/mp4',
         isReel,
+      }).catch(err => {
+        logger.error(`Failed to enqueue video processing for post ${post._id}:`, err);
+        // Optionally update post status to failed here if needed
       });
 
       SocketService.emitToUser(userId.toString(), 'post:video-processing', {
         postId: String(post._id),
         status: 'queued',
         progress: 75,
-        post: this.formatPost(populated, userId),
+        post: formattedPost,
         updatedAt: new Date().toISOString(),
       });
     }
 
-    return this.formatPost(populated, userId);
+    return formattedPost;
   }
 
   // ── Update post ────────────────────────────────────────────────────────────
