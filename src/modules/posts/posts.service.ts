@@ -348,12 +348,11 @@ export class PostService {
 
           mediaItems.push({
             url: uploaded.url,
-            playbackUrl: uploaded.provider === 'cloudinary' ? uploaded.url : null,
+            playbackUrl: uploaded.url, // Direct MP4 playback
             thumbnail: uploaded.thumbnailUrl || undefined,
             duration: uploaded.duration || undefined,
             storageKey: uploaded.key,
-            // Always queue R2 videos for processing, regardless of reel status
-            processingStatus: uploaded.provider === 'r2' ? 'queued' : 'ready',
+            processingStatus: 'ready', // No HLS processing needed
           });
         }
       }
@@ -371,11 +370,11 @@ export class PostService {
       playbackUrl: firstMedia?.playbackUrl || null,
       mediaThumbnail: firstMedia?.thumbnail || null,
       mediaDuration: firstMedia?.duration || null,
-      mediaProcessingStatus: firstMedia?.processingStatus || 'none',
+      mediaProcessingStatus: 'ready', // No processing needed
       storageKey: firstMedia?.storageKey || null,
-      playbackKey: firstMedia?.playbackKey || null,
-      mediaVariants: firstMedia?.variants || [],
-      thumbnails: firstMedia?.thumbnails || {},
+      playbackKey: null, // No HLS playback key
+      mediaVariants: [], // No variants needed
+      thumbnails: {},
       media: mediaItems,
       isReel,
       visibility,
@@ -432,31 +431,6 @@ export class PostService {
       }
     } catch (err) {
       logger.error('Error in notifying followers about new post:', err);
-    }
-
-    // Queue for processing if it's an R2 video (regardless of reel status)
-    if (mediaType === 'video' && firstMedia?.storageKey && firstMedia.processingStatus === 'queued') {
-      // Fire and forget - don't await this
-      queueService.enqueueVideoProcessing({
-        postId: String(post._id),
-        userId: userId.toString(),
-        sourceKey: firstMedia.storageKey,
-        sourceUrl: firstMedia.url,
-        originalName: files?.[0]?.originalname || 'video.mp4',
-        contentType: files?.[0]?.mimetype || 'video/mp4',
-        isReel,
-      }).catch(err => {
-        logger.error(`Failed to enqueue video processing for post ${post._id}:`, err);
-        // Optionally update post status to failed here if needed
-      });
-
-      SocketService.emitToUser(userId.toString(), 'post:video-processing', {
-        postId: String(post._id),
-        status: 'queued',
-        progress: 75,
-        post: formattedPost,
-        updatedAt: new Date().toISOString(),
-      });
     }
 
     return formattedPost;
