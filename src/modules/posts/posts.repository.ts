@@ -15,11 +15,8 @@ export class PostRepository {
     requestingUserId: Types.ObjectId,
     query: FeedQueryDto
   ) {
-    const page = Number(query.page) || 1;
     const limit = Number(query.limit) || 10;
     const reelsOnly = String(query.reelsOnly) === 'true';
-
-    const skip = Number.isFinite(Number(query.cursor)) ? Number(query.cursor) : (page - 1) * limit;
 
     const baseFilter: Record<string, unknown> = {
       isDeleted: false,
@@ -36,26 +33,46 @@ export class PostRepository {
       baseFilter.isReel = { $ne: true };
     }
 
-    const [posts, total] = await Promise.all([
-      Post.find(baseFilter)
-        .populate('user', USER_SELECT)
-        .sort({ createdAt: -1 })
-        .skip(skip)
-        .limit(limit)
-        .lean(),
-      Post.countDocuments(baseFilter),
-    ]);
+    if (query.cursor) {
+      baseFilter._id = { $lt: new Types.ObjectId(query.cursor) };
+    }
 
-    return { posts, total };
+    const posts = await Post.find(baseFilter)
+      .populate('user', USER_SELECT)
+      .sort({ _id: -1 })
+      .limit(limit + 1) // Get one extra to check if there's a next page
+      .lean();
+
+    const hasNextPage = posts.length > limit;
+    const paginatedPosts = hasNextPage ? posts.slice(0, -1) : posts;
+    const nextCursor = hasNextPage ? paginatedPosts[paginatedPosts.length - 1]._id.toString() : null;
+
+    const preloadVideos: any[] = [];
+    if (reelsOnly && paginatedPosts.length > 0) {
+      // For reels, preload next 2 videos
+      const preloadFilter = { ...baseFilter, _id: { $lt: new Types.ObjectId(paginatedPosts[paginatedPosts.length - 1]._id) } };
+      const preloadPosts = await Post.find(preloadFilter)
+        .populate('user', USER_SELECT)
+        .sort({ _id: -1 })
+        .limit(2)
+        .lean();
+      preloadVideos.push(...preloadPosts);
+    }
+
+    return {
+      posts: paginatedPosts,
+      nextCursor,
+      hasNextPage,
+      currentVideo: paginatedPosts[0] || null,
+      preloadVideos,
+    };
   }
 
   async getGlobalFeed(
     type: 'trending' | 'recommended' | 'new',
     query: FeedQueryDto
   ) {
-    const page = Number(query.page) || 1;
     const limit = Number(query.limit) || 20;
-    const skip = Number.isFinite(Number(query.cursor)) ? Number(query.cursor) : (page - 1) * limit;
 
     const baseFilter: Record<string, unknown> = {
       isDeleted: false,
@@ -67,49 +84,95 @@ export class PostRepository {
 
     const sort: Record<string, 1 | -1> =
       type === 'trending'
-        ? { views: -1, createdAt: -1 }
+        ? { views: -1, _id: -1 }
         : type === 'recommended'
-          ? { createdAt: -1, views: -1 }
-          : { createdAt: -1 };
+          ? { _id: -1, views: -1 }
+          : { _id: -1 };
 
-    const [posts, total] = await Promise.all([
-      Post.find(baseFilter)
+    if (query.cursor) {
+      if (type === 'trending') {
+        const lastPost = await Post.findOne({ _id: new Types.ObjectId(query.cursor) });
+        if (lastPost) {
+          baseFilter.$or = [
+            { views: { $lt: lastPost.views } },
+            { views: lastPost.views, _id: { $lt: new Types.ObjectId(query.cursor) } },
+          ];
+        }
+      } else {
+        baseFilter._id = { $lt: new Types.ObjectId(query.cursor) };
+      }
+    }
+
+    const posts = await Post.find(baseFilter)
+      .populate('user', USER_SELECT)
+      .sort(sort)
+      .limit(limit + 1)
+      .lean();
+
+    const hasNextPage = posts.length > limit;
+    const paginatedPosts = hasNextPage ? posts.slice(0, -1) : posts;
+    const nextCursor = hasNextPage ? paginatedPosts[paginatedPosts.length - 1]._id.toString() : null;
+
+    const preloadVideos: any[] = [];
+    if (paginatedPosts.length > 0) {
+      const preloadFilter = { ...baseFilter };
+      delete preloadFilter._id;
+      if (type === 'trending') {
+        const lastPost = paginatedPosts[paginatedPosts.length - 1];
+        preloadFilter.$or = [
+          { views: { $lt: lastPost.views } },
+          { views: lastPost.views, _id: { $lt: new Types.ObjectId(lastPost._id) } },
+        ];
+      } else {
+        preloadFilter._id = { $lt: new Types.ObjectId(paginatedPosts[paginatedPosts.length - 1]._id) };
+      }
+      const preloadPosts = await Post.find(preloadFilter)
         .populate('user', USER_SELECT)
         .sort(sort)
-        .skip(skip)
-        .limit(limit)
-        .lean(),
-      Post.countDocuments(baseFilter),
-    ]);
+        .limit(2)
+        .lean();
+      preloadVideos.push(...preloadPosts);
+    }
 
-    return { posts, total };
+    return {
+      posts: paginatedPosts,
+      nextCursor,
+      hasNextPage,
+      currentVideo: paginatedPosts[0] || null,
+      preloadVideos,
+    };
   }
 
   async getUserPosts(
     userId: Types.ObjectId,
     query: FeedQueryDto
   ) {
-    const page = Number(query.page) || 1;
     const limit = Number(query.limit) || 10;
-
-    const skip = (page - 1) * limit;
 
     const baseFilter: Record<string, unknown> = {
       user: userId,
       isDeleted: false,
     };
 
-    const [posts, total] = await Promise.all([
-      Post.find(baseFilter)
-        .populate('user', USER_SELECT)
-        .sort({ createdAt: -1 })
-        .skip(skip)
-        .limit(limit)
-        .lean(),
-      Post.countDocuments(baseFilter),
-    ]);
+    if (query.cursor) {
+      baseFilter._id = { $lt: new Types.ObjectId(query.cursor) };
+    }
 
-    return { posts, total };
+    const posts = await Post.find(baseFilter)
+      .populate('user', USER_SELECT)
+      .sort({ _id: -1 })
+      .limit(limit + 1)
+      .lean();
+
+    const hasNextPage = posts.length > limit;
+    const paginatedPosts = hasNextPage ? posts.slice(0, -1) : posts;
+    const nextCursor = hasNextPage ? paginatedPosts[paginatedPosts.length - 1]._id.toString() : null;
+
+    return {
+      posts: paginatedPosts,
+      nextCursor,
+      hasNextPage,
+    };
   }
 
   async getTotalLikes(userId: Types.ObjectId): Promise<number> {
@@ -213,6 +276,7 @@ export class PostRepository {
             medium: result.thumbnailUrl?.replace('/large.webp', '/medium.webp') || null,
             large: result.thumbnailUrl,
           },
+          previewUrl: result.previewUrl,
           'media.0.url': result.playbackUrl,
           'media.0.playbackUrl': result.playbackUrl,
           'media.0.playbackKey': result.playbackKey,
@@ -224,6 +288,7 @@ export class PostRepository {
             medium: result.thumbnailUrl?.replace('/large.webp', '/medium.webp') || null,
             large: result.thumbnailUrl,
           },
+          'media.0.previewUrl': result.previewUrl,
         },
       },
       { returnDocument: 'after' }

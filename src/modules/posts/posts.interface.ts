@@ -16,6 +16,7 @@ export interface IMedia {
   processingStatus?: MediaProcessingStatus;
   variants?: IMediaVariant[];
   thumbnails?: IMediaThumbnails;
+  previewUrl?: string | null;
 }
 
 export type MediaProcessingStatus = 'none' | 'queued' | 'processing' | 'ready' | 'failed';
@@ -77,6 +78,7 @@ export interface IPost extends Document {
   mediaVariants: IMediaVariant[];
   thumbnails: IMediaThumbnails;
   media: IMedia[];
+  previewUrl: string | null;
 
   // Reel flag — true only when mediaType === 'video' and duration <= 300s
   isReel: boolean;
@@ -152,6 +154,7 @@ export interface IPopulatedPost {
   mediaVariants: IMediaVariant[];
   thumbnails: IMediaThumbnails;
   media: IMedia[];
+  previewUrl: string | null;
   isReel: boolean;
   visibility: Visibility;
   allowComments: boolean;

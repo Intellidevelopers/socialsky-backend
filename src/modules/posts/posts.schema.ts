@@ -163,6 +163,10 @@ const PostSchema = new Schema<IPost>(
       medium: { type: String, default: null },
       large: { type: String, default: null },
     },
+    previewUrl: {
+      type: String,
+      default: null,
+    },
 
     // Reel flag — set when user toggles "Reel" in PostScreen
     // Only valid when mediaType === 'video' && mediaDuration <= 300

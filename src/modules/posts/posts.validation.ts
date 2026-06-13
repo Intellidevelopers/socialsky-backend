@@ -51,7 +51,7 @@ export const createReplySchema = [
 
 export const feedQuerySchema = [
   query('page').optional().isInt({ min: 1 }).toInt().default(1),
-  query('cursor').optional().isInt({ min: 0 }).toInt(),
+  query('cursor').optional().isString().trim(),
   query('limit').optional().isInt({ min: 1, max: 50 }).toInt().default(10),
   query('reelsOnly')
     .optional()

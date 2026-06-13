@@ -108,6 +108,7 @@ export class PostService {
       mediaVariants: post.mediaVariants || [],
       thumbnails:    post.thumbnails || {},
       media:         post.media || [],
+      previewUrl:    post.previewUrl || null,
       isReel:        post.isReel,
       visibility:    post.visibility,
       allowComments: post.allowComments ?? true,
@@ -164,29 +165,28 @@ export class PostService {
   async getFeed(
     requestingUserId: Types.ObjectId,
     query: FeedQueryDto
-  ): Promise<PaginatedResult<IPopulatedPost>> {
-    const page  = Number(query.page)  || 1;
+  ): Promise<any> {
     const limit = Number(query.limit) || 10;
-    const cursor = Number.isFinite(Number(query.cursor)) ? Number(query.cursor) : (page - 1) * limit;
+    const cursor = query.cursor || null;
     const reelsOnly = String(query.reelsOnly) === 'true';
     const cacheKey = cacheKeys.feed(requestingUserId.toString(), cursor, limit, reelsOnly);
-    const cached = await cacheService.getJson<PaginatedResult<IPopulatedPost>>(cacheKey);
+    const cached = await cacheService.getJson<any>(cacheKey);
     if (cached) return cached;
 
-    const { posts, total } = await postRepository.getFeed(requestingUserId, query);
+    const resultRaw = await postRepository.getFeed(requestingUserId, query);
+
+    const formattedPosts = (resultRaw.posts as unknown as IPost[]).map((p) =>
+        this.formatPost(p, requestingUserId)
+    );
 
     const result = {
-      data: (posts as unknown as IPost[]).map((p) =>
+      posts: formattedPosts,
+      nextCursor: resultRaw.nextCursor,
+      hasNextPage: resultRaw.hasNextPage,
+      currentVideo: resultRaw.currentVideo ? this.formatPost(resultRaw.currentVideo as IPost, requestingUserId) : null,
+      preloadVideos: (resultRaw.preloadVideos as unknown as IPost[]).map((p) =>
         this.formatPost(p, requestingUserId)
-      ),
-      pagination: {
-        page,
-        limit,
-        total,
-        totalPages:  Math.ceil(total / limit) || 0,
-        hasNextPage: cursor + limit < total,
-        hasPrevPage: cursor > 0,
-      },
+      )
     };
 
     await cacheService.setJson(cacheKey, result, env.FEED_CACHE_TTL_SECONDS);
@@ -197,25 +197,25 @@ export class PostService {
     requestingUserId: Types.ObjectId,
     type: 'trending' | 'recommended' | 'new',
     query: FeedQueryDto
-  ): Promise<PaginatedResult<IPopulatedPost>> {
-    const page  = Number(query.page)  || 1;
+  ): Promise<any> {
     const limit = Number(query.limit) || 20;
-    const cursor = Number.isFinite(Number(query.cursor)) ? Number(query.cursor) : (page - 1) * limit;
+    const cursor = query.cursor || null;
     const cacheKey = cacheKeys.globalFeed(type, requestingUserId.toString(), cursor, limit);
-    const cached = await cacheService.getJson<PaginatedResult<IPopulatedPost>>(cacheKey);
+    const cached = await cacheService.getJson<any>(cacheKey);
     if (cached) return cached;
 
-    const { posts, total } = await postRepository.getGlobalFeed(type, query);
+    const resultRaw = await postRepository.getGlobalFeed(type, query);
+
+    const formattedPosts = (resultRaw.posts as unknown as IPost[]).map((p) => this.formatPost(p, requestingUserId));
+
     const result = {
-      data: (posts as unknown as IPost[]).map((p) => this.formatPost(p, requestingUserId)),
-      pagination: {
-        page,
-        limit,
-        total,
-        totalPages: Math.ceil(total / limit) || 0,
-        hasNextPage: cursor + limit < total,
-        hasPrevPage: cursor > 0,
-      },
+      posts: formattedPosts,
+      nextCursor: resultRaw.nextCursor,
+      hasNextPage: resultRaw.hasNextPage,
+      currentVideo: resultRaw.currentVideo ? this.formatPost(resultRaw.currentVideo as IPost, requestingUserId) : null,
+      preloadVideos: (resultRaw.preloadVideos as unknown as IPost[]).map((p) =>
+        this.formatPost(p, requestingUserId)
+      )
     };
 
     await cacheService.setJson(cacheKey, result, env.FEED_CACHE_TTL_SECONDS);
@@ -225,23 +225,19 @@ export class PostService {
   async getUserPosts(
     userId: Types.ObjectId,
     query: FeedQueryDto
-  ): Promise<PaginatedResult<IPopulatedPost>> {
-    const { posts, total } = await postRepository.getUserPosts(userId, query);
-    const page  = Number(query.page)  || 1;
+  ): Promise<any> {
     const limit = Number(query.limit) || 10;
+    const cursor = query.cursor || null;
+    const resultRaw = await postRepository.getUserPosts(userId, query);
+
+    const formattedPosts = (resultRaw.posts as unknown as IPost[]).map((p) =>
+        this.formatPost(p, userId)
+      );
 
     return {
-      data: (posts as unknown as IPost[]).map((p) =>
-        this.formatPost(p, userId)
-      ),
-      pagination: {
-        page,
-        limit,
-        total,
-        totalPages:  Math.ceil(total / limit) || 0,
-        hasNextPage: page < (Math.ceil(total / limit) || 0),
-        hasPrevPage: page > 1,
-      },
+      posts: formattedPosts,
+      nextCursor: resultRaw.nextCursor,
+      hasNextPage: resultRaw.hasNextPage,
     };
   }
 

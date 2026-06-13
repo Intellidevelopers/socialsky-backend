@@ -12,6 +12,7 @@ export interface HlsProcessingResult {
   thumbnailUrl: string | null;
   duration: number | null;
   variants: Array<{ resolution: string; bandwidth: number; url: string }>;
+  previewUrl: string | null;
 }
 
 type SourceMetadata = {
@@ -42,6 +43,7 @@ const renditionPresets: RenditionPreset[] = [
   { name: '720p', landscapeWidth: 1280, landscapeHeight: 720, bandwidth: 5000000 },
   { name: '480p', landscapeWidth: 854, landscapeHeight: 480, bandwidth: 2500000 },
   { name: '360p', landscapeWidth: 640, landscapeHeight: 360, bandwidth: 1200000 },
+  { name: '240p', landscapeWidth: 426, landscapeHeight: 240, bandwidth: 600000 },
 ];
 
 if (env.HLS.FFMPEG_PATH) {
@@ -70,6 +72,7 @@ export class HlsService {
       }
 
       await this.generateThumbnails(sourceUrl, workDir);
+      const previewUrl = await this.generatePreviewClip(sourceUrl, workDir, outputPrefix);
 
       const master = this.createMasterPlaylist(outputPrefix, activeRenditions);
       await fs.writeFile(path.join(workDir, 'master.m3u8'), master);
@@ -104,6 +107,7 @@ export class HlsService {
           bandwidth: rendition.bandwidth,
           url: storageService.publicUrl(`${outputPrefix}/${rendition.name}.m3u8`),
         })),
+        previewUrl,
       };
     } finally {
       await fs.rm(workDir, { recursive: true, force: true });
@@ -318,6 +322,47 @@ export class HlsService {
           })
       )
     ).then(() => undefined);
+  }
+
+  private generatePreviewClip(
+    sourceUrl: string,
+    workDir: string,
+    outputPrefix: string
+  ): Promise<string | null> {
+    return new Promise((resolve) => {
+      const outputPath = path.join(workDir, 'preview.mp4');
+      let success = false;
+
+      ffmpeg(sourceUrl)
+        .videoCodec('libx264')
+        .audioCodec('aac')
+        .outputOptions([
+          '-ss 1', // Start at 1 second
+          '-t 3', // 3 second preview
+          '-vf scale=480:-2', // 480p width
+          '-crf 23',
+          '-preset veryfast',
+          '-movflags +faststart',
+        ])
+        .output(outputPath)
+        .on('end', async () => {
+          success = true;
+          const key = `${outputPrefix}/preview.mp4`;
+          const buffer = await fs.readFile(outputPath);
+          await storageService.uploadBuffer(
+            key,
+            buffer,
+            'video/mp4',
+            env.CDN.ASSET_CACHE_CONTROL
+          );
+          resolve(storageService.publicUrl(key));
+        })
+        .on('error', (error) => {
+          logger.warn('Failed to generate preview clip, continuing anyway:', error.message);
+          resolve(null);
+        })
+        .run();
+    });
   }
 }
 

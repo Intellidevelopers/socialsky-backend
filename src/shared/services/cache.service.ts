@@ -3,10 +3,10 @@ import { env } from '../../config/env';
 import logger from '../logger';
 
 export const cacheKeys = {
-  feed: (userId: string, cursor: number, limit: number, reelsOnly: boolean, type = 'personal') =>
-    `feed:v2:${type}:${userId}:${cursor}:${limit}:${reelsOnly ? 'reels' : 'posts'}`,
-  globalFeed: (type: 'trending' | 'recommended' | 'new', userId: string, cursor: number, limit: number) =>
-    `feed:v2:global:${type}:${userId}:${cursor}:${limit}`,
+  feed: (userId: string, cursor: string | null, limit: number, reelsOnly: boolean, type = 'personal') =>
+    `feed:v2:${type}:${userId}:${cursor || 'start'}:${limit}:${reelsOnly ? 'reels' : 'posts'}`,
+  globalFeed: (type: 'trending' | 'recommended' | 'new', userId: string, cursor: string | null, limit: number) =>
+    `feed:v2:global:${type}:${userId}:${cursor || 'start'}:${limit}`,
   post: (id: string) => `video:${id}`,
   stats: (id: string) => `stats:${id}`,
   viewDedup: (postId: string, userId: string) => `views:dedupe:${postId}:${userId}`,
