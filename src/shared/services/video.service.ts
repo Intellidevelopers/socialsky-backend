@@ -2,7 +2,7 @@ import ffmpeg from 'fluent-ffmpeg';
 import { Readable, PassThrough } from 'stream';
 import { ProcessedVideo } from '../../modules/posts/posts.types';
 
-const REEL_MAX_SECONDS = 300;
+export const REEL_MAX_SECONDS = 40;
 
 /**
  * Probes a video buffer and returns its duration in seconds.
@@ -19,6 +19,35 @@ export function getVideoDuration(buffer: Buffer): Promise<number> {
       }
       resolve(Math.round(duration));
     });
+  });
+}
+
+/**
+ * Extracts a thumbnail from a video buffer at the 1 second mark.
+ * Returns a Buffer of the thumbnail in WebP format.
+ */
+export function extractVideoThumbnail(buffer: Buffer, size: string = '720x?'): Promise<Buffer> {
+  return new Promise((resolve, reject) => {
+    const readable = bufferToStream(buffer);
+    const chunks: Buffer[] = [];
+    const outputStream = new PassThrough();
+
+    outputStream.on('data', (chunk: Buffer) => chunks.push(chunk));
+    outputStream.on('error', reject);
+    outputStream.on('end', () => {
+      resolve(Buffer.concat(chunks));
+    });
+
+    ffmpeg(readable)
+      .seekInput('00:00:01')
+      .outputFormat('webp')
+      .outputOptions([
+        '-vframes', '1',
+        '-q:v', '80',
+        `-vf`, `scale=${size}`
+      ])
+      .on('error', (err: Error) => reject(new Error(`Thumbnail extraction failed: ${err.message}`)))
+      .pipe(outputStream, { end: true });
   });
 }
 

@@ -27,6 +27,7 @@ import { storageService, StorageUploadResult } from '../../shared/services/stora
 import { queueService } from '../../shared/queues/queue.service';
 import { env } from '../../config/env';
 import { SocketService } from '../../shared/services/socket.service';
+import { getVideoDuration, extractVideoThumbnail, trimVideoToMaxDuration, REEL_MAX_SECONDS } from '../../shared/services/video.service';
 
 const uploadToCloudinary = (fileBuffer: Buffer, options: any): Promise<any> => {
   return new Promise((resolve, reject) => {
@@ -339,20 +340,96 @@ export class PostService {
           });
           mediaItems.push({ url: uploaded.url, storageKey: uploaded.key, processingStatus: 'ready' });
         } else if (mediaType === 'video') {
+          let fileBufferToUse = file.buffer;
+          let wasTrimmed = false;
+          
+          // First check video duration to see if we need to trim
+          try {
+            const originalDuration = await getVideoDuration(file.buffer);
+            if (originalDuration > REEL_MAX_SECONDS) {
+              logger.info(`Trimming video from ${originalDuration}s to ${REEL_MAX_SECONDS}s`);
+              const trimmedVideo = await trimVideoToMaxDuration(file.buffer, REEL_MAX_SECONDS);
+              // Convert data URL back to buffer
+              const base64Data = trimmedVideo.url.split(',')[1];
+              fileBufferToUse = Buffer.from(base64Data, 'base64');
+              wasTrimmed = true;
+            }
+          } catch (error) {
+            logger.error('Failed to check/trim video duration:', error);
+          }
+
+          // Create a "virtual" file object with the trimmed buffer (if applicable)
+          const fileToUpload = {
+            ...file,
+            buffer: fileBufferToUse
+          };
+
           const sourceKey = storageService.buildObjectKey(`uploads/${userId}/videos`, file.originalname);
-          const uploaded = await uploadMediaWithFallback(file, sourceKey, {
+          const uploaded = await uploadMediaWithFallback(fileToUpload, sourceKey, {
             folder: isReel ? 'posts/reels' : 'posts/videos',
             resource_type: 'video',
             eager: [{ format: 'jpg', transformation: [{ start_offset: '1' }] }],
           });
 
+          let duration: number | undefined;
+          let thumbnailUrl: string | undefined;
+          let thumbnails: { small?: string; medium?: string; large?: string } = {};
+
+          // If we're using R2, we need to get duration and generate thumbnails ourselves
+          if (uploaded.provider === 'r2') {
+            try {
+              // Get video duration from trimmed buffer
+              duration = await getVideoDuration(fileBufferToUse);
+              
+              // Generate thumbnails from trimmed buffer
+              const [smallThumbBuffer, mediumThumbBuffer, largeThumbBuffer] = await Promise.all([
+                extractVideoThumbnail(fileBufferToUse, '240x?'),
+                extractVideoThumbnail(fileBufferToUse, '480x?'),
+                extractVideoThumbnail(fileBufferToUse, '720x?')
+              ]);
+              
+              // Upload thumbnails to R2
+              const thumbKeyPrefix = sourceKey.replace(/\.[^/.]+$/, '');
+              const smallThumbKey = `${thumbKeyPrefix}/small.webp`;
+              const mediumThumbKey = `${thumbKeyPrefix}/medium.webp`;
+              const largeThumbKey = `${thumbKeyPrefix}/large.webp`;
+              
+              await Promise.all([
+                storageService.uploadBuffer(smallThumbKey, smallThumbBuffer, 'image/webp', env.CDN.ASSET_CACHE_CONTROL),
+                storageService.uploadBuffer(mediumThumbKey, mediumThumbBuffer, 'image/webp', env.CDN.ASSET_CACHE_CONTROL),
+                storageService.uploadBuffer(largeThumbKey, largeThumbBuffer, 'image/webp', env.CDN.ASSET_CACHE_CONTROL)
+              ]);
+              
+              thumbnails = {
+                small: storageService.publicUrl(smallThumbKey),
+                medium: storageService.publicUrl(mediumThumbKey),
+                large: storageService.publicUrl(largeThumbKey)
+              };
+              thumbnailUrl = thumbnails.large;
+            } catch (error) {
+              logger.error('Failed to process video for R2 upload:', error);
+            }
+          } else {
+            // Using Cloudinary, use their provided values
+            duration = uploaded.duration;
+            thumbnailUrl = uploaded.thumbnailUrl;
+            if (thumbnailUrl) {
+              thumbnails = {
+                small: thumbnailUrl,
+                medium: thumbnailUrl,
+                large: thumbnailUrl
+              };
+            }
+          }
+
           mediaItems.push({
             url: uploaded.url,
             playbackUrl: uploaded.url, // Direct MP4 playback
-            thumbnail: uploaded.thumbnailUrl || undefined,
-            duration: uploaded.duration || undefined,
+            thumbnail: thumbnailUrl,
+            duration,
             storageKey: uploaded.key,
-            processingStatus: 'ready', // No HLS processing needed
+            processingStatus: 'ready',
+            thumbnails
           });
         }
       }
@@ -374,7 +451,7 @@ export class PostService {
       storageKey: firstMedia?.storageKey || null,
       playbackKey: null, // No HLS playback key
       mediaVariants: [], // No variants needed
-      thumbnails: {},
+      thumbnails: firstMedia?.thumbnails || {},
       media: mediaItems,
       isReel,
       visibility,
