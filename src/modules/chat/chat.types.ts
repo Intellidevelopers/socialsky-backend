@@ -5,6 +5,7 @@ export interface SendMessageDto {
   recipientId?: string;
   text?: string;
   replyToId?: string;
+  forwardFromMessageId?: string;
   tempId?: string;
 }
 
@@ -16,4 +17,8 @@ export interface ChatQueryDto {
 export interface MessageQueryDto {
   page?: number;
   limit?: number;
+}
+
+export interface ReactToMessageDto {
+  emoji: string;
 }

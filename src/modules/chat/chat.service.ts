@@ -1,6 +1,6 @@
 import { Types } from 'mongoose';
 import { chatRepository } from './chat.repository';
-import { SendMessageDto, ChatQueryDto, MessageQueryDto } from './chat.types';
+import { SendMessageDto, ChatQueryDto, MessageQueryDto, ReactToMessageDto } from './chat.types';
 import { IMessage, IChat, IPopulatedChat, IPopulatedMessage, IPopulatedUser } from './chat.interface';
 import { sendPushNotification } from '../../shared/services/push-notification.service';
 import * as authRepository from '../auth/auth.repository';
@@ -46,8 +46,11 @@ export class ChatService {
   private formatMessage(msg: any, userId: Types.ObjectId): IPopulatedMessage {
     return {
       ...msg,
-      likesCount: msg.likes?.length || 0,
-      isLiked: msg.likes?.map(String).includes(userId.toString()) || false,
+      reactions: (msg.reactions || []).map((r: any) => ({
+        emoji: r.emoji,
+        count: r.users?.length || 0,
+        hasReacted: r.users?.map(String).includes(userId.toString()) || false,
+      })),
     };
   }
 
@@ -178,12 +181,13 @@ export class ChatService {
     dto: SendMessageDto,
     files?: Express.Multer.File[]
   ): Promise<IPopulatedMessage> {
-    let { chatId, recipientId, text, replyToId, tempId } = dto;
+    let { chatId, recipientId, text, replyToId, forwardFromMessageId, tempId } = dto;
 
     // Normalize empty strings or "null"/"undefined" strings from multipart/form-data
     if (chatId === 'null' || chatId === 'undefined' || chatId === '') chatId = undefined;
     if (recipientId === 'null' || recipientId === 'undefined' || recipientId === '') recipientId = undefined;
     if (replyToId === 'null' || replyToId === 'undefined' || replyToId === '') replyToId = undefined;
+    if (forwardFromMessageId === 'null' || forwardFromMessageId === 'undefined' || forwardFromMessageId === '') forwardFromMessageId = undefined;
     if (tempId === 'null' || tempId === 'undefined' || tempId === '') tempId = undefined;
 
     let chat: IChat | null = null;
@@ -234,6 +238,18 @@ export class ChatService {
       }
     }
 
+    // Handle forward
+    let forwardFrom: any = undefined;
+    if (forwardFromMessageId) {
+      const originalMessage = await Message.findById(forwardFromMessageId).populate('sender');
+      if (originalMessage) {
+        forwardFrom = {
+          user: originalMessage.sender._id,
+          message: originalMessage._id,
+        };
+      }
+    }
+
     // 3. Save message
     const messageData: Partial<IMessage> = {
       chat: chatObjectId,
@@ -241,7 +257,8 @@ export class ChatService {
       text: text,
       media: mediaItems,
       replyTo: replyToId ? new Types.ObjectId(replyToId) : undefined,
-      likes: [],
+      forwardFrom: forwardFrom,
+      reactions: [],
       readBy: [userId],
       isDeleted: false,
     };
@@ -254,6 +271,10 @@ export class ChatService {
       .populate({
         path: 'replyTo',
         populate: { path: 'sender', select: '_id username fullName profilePhoto' },
+      })
+      .populate({
+        path: 'forwardFrom.user',
+        select: '_id username fullName profilePhoto',
       })
       .lean();
 
@@ -275,7 +296,7 @@ export class ChatService {
       const recipient = await authRepository.findUserById(recipientId.toString());
       if (recipient?.pushToken) {
         const title = sender?.fullName || sender?.username || 'New Message';
-        const body = dto.text || (mediaItems.length > 0 ? 'Sent an attachment' : 'New message');
+        const body = text || (forwardFrom ? 'Forwarded a message' : mediaItems.length > 0 ? 'Sent an attachment' : 'New message');
         
         sendPushNotification(recipient.pushToken, title, body, {
           type: 'chat_message',
@@ -331,8 +352,10 @@ export class ChatService {
     return formatted;
   }
 
-  async likeMessage(messageId: string, userId: Types.ObjectId) {
-    const message = await chatRepository.likeMessage(new Types.ObjectId(messageId), userId);
+  async reactToMessage(messageId: string, userId: Types.ObjectId, emoji: string) {
+    if (!emoji) throw new Error('Emoji is required');
+    
+    const message = await chatRepository.reactToMessage(new Types.ObjectId(messageId), userId, emoji);
     if (!message) throw new Error('Message not found');
 
     const formatted = this.formatMessage(message.toObject(), userId);
@@ -340,31 +363,11 @@ export class ChatService {
     // Notify participants via socket
     const chat = await Chat.findById(message.chat);
     chat?.participants.forEach((p: Types.ObjectId) => {
-      SocketService.emitToUser(p.toString(), 'message_liked', { 
+      SocketService.emitToUser(p.toString(), 'message_reacted', { 
         messageId, 
         chatId: message.chat,
         userId,
-        likesCount: formatted.likesCount
-      });
-    });
-
-    return formatted;
-  }
-
-  async unlikeMessage(messageId: string, userId: Types.ObjectId) {
-    const message = await chatRepository.unlikeMessage(new Types.ObjectId(messageId), userId);
-    if (!message) throw new Error('Message not found');
-
-    const formatted = this.formatMessage(message.toObject(), userId);
-
-    // Notify participants via socket
-    const chat = await Chat.findById(message.chat);
-    chat?.participants.forEach((p: Types.ObjectId) => {
-      SocketService.emitToUser(p.toString(), 'message_unliked', { 
-        messageId, 
-        chatId: message.chat,
-        userId,
-        likesCount: formatted.likesCount
+        reactions: formatted.reactions
       });
     });
 

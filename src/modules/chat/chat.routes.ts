@@ -11,6 +11,7 @@ import {
   editMessageSchema,
   chatIdParamSchema,
   recipientIdParamSchema,
+  reactToMessageSchema,
 } from './chat.validation';
 
 const router = Router();
@@ -41,8 +42,11 @@ router.delete(
   validate(messageIdParamSchema),
   chatController.deleteMessageForMe
 );
-router.post('/messages/:messageId/like', validate(messageIdParamSchema), chatController.likeMessage);
-router.delete('/messages/:messageId/like', validate(messageIdParamSchema), chatController.unlikeMessage);
+router.post(
+  '/messages/:messageId/react',
+  validate([...messageIdParamSchema, ...reactToMessageSchema]),
+  chatController.reactToMessage
+);
 router.post('/messages/:messageId/seen', validate(messageIdParamSchema), chatController.markMessageAsSeen);
 router.post('/:chatId/seen', validate(chatIdParamSchema), chatController.markChatAsSeen);
 

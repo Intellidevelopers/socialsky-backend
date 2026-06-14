@@ -1,5 +1,10 @@
 import { Document, Types } from 'mongoose';
 
+export interface IMessageReaction {
+  emoji: string;
+  users: Types.ObjectId[];
+}
+
 export interface IMessage extends Document {
   _id: Types.ObjectId;
   chat: Types.ObjectId;
@@ -12,7 +17,11 @@ export interface IMessage extends Document {
     duration?: number;
   }[];
   replyTo?: Types.ObjectId;
-  likes: Types.ObjectId[];
+  forwardFrom?: {
+    user: Types.ObjectId;
+    message: Types.ObjectId;
+  };
+  reactions: IMessageReaction[];
   isDeleted: boolean;
   deletedFor: Types.ObjectId[];
   isEdited: boolean;
@@ -40,6 +49,12 @@ export interface IPopulatedUser {
   profilePhoto: string | null;
 }
 
+export interface IPopulatedMessageReaction {
+  emoji: string;
+  count: number;
+  hasReacted: boolean;
+}
+
 export interface IPopulatedMessage {
   _id: Types.ObjectId;
   chat: Types.ObjectId;
@@ -52,9 +67,11 @@ export interface IPopulatedMessage {
     duration?: number;
   }[];
   replyTo?: IPopulatedMessage | null;
-  likes: Types.ObjectId[];
-  likesCount: number;
-  isLiked: boolean;
+  forwardFrom?: {
+    user: IPopulatedUser;
+    message: Types.ObjectId;
+  };
+  reactions: IPopulatedMessageReaction[];
   isDeleted: boolean;
   readBy: Types.ObjectId[];
   seenAt?: Date;

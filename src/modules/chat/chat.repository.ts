@@ -88,6 +88,10 @@ export class ChatRepository {
         match: { deletedFor: { $ne: userId } },
         populate: { path: 'sender', select: USER_SELECT },
       })
+      .populate({
+        path: 'forwardFrom.user',
+        select: USER_SELECT,
+      })
       .sort({ createdAt: -1 })
       .skip(skip)
       .limit(limit)
@@ -180,18 +184,69 @@ export class ChatRepository {
     });
   }
 
-  async likeMessage(messageId: Types.ObjectId, userId: Types.ObjectId): Promise<IMessage | null> {
+  async reactToMessage(messageId: Types.ObjectId, userId: Types.ObjectId, emoji: string): Promise<IMessage | null> {
     return Message.findOneAndUpdate(
       { _id: messageId, isDeleted: false },
-      { $addToSet: { likes: userId } },
-      { new: true }
-    );
-  }
-
-  async unlikeMessage(messageId: Types.ObjectId, userId: Types.ObjectId): Promise<IMessage | null> {
-    return Message.findOneAndUpdate(
-      { _id: messageId, isDeleted: false },
-      { $pull: { likes: userId } },
+      [
+        {
+          $set: {
+            reactions: {
+              $let: {
+                vars: {
+                  existingReaction: {
+                    $arrayElemAt: [
+                      {
+                        $filter: {
+                          input: '$reactions',
+                          as: 'r',
+                          cond: { $eq: ['$$r.emoji', emoji] }
+                        }
+                      },
+                      0
+                    ]
+                  }
+                },
+                in: {
+                  $cond: {
+                    if: '$$existingReaction',
+                    then: {
+                      $map: {
+                        input: '$reactions',
+                        as: 'r',
+                        in: {
+                          $cond: {
+                            if: { $eq: ['$$r.emoji', emoji] },
+                            then: {
+                              emoji: '$$r.emoji',
+                              users: {
+                                $cond: {
+                                  if: { $in: [userId, '$$r.users'] },
+                                  then: {
+                                    $filter: {
+                                      input: '$$r.users',
+                                      as: 'u',
+                                      cond: { $ne: ['$$u', userId] }
+                                    }
+                                  },
+                                  else: { $concatArrays: ['$$r.users', [userId]] }
+                                }
+                              }
+                            },
+                            else: '$$r'
+                          }
+                        }
+                      }
+                    },
+                    else: {
+                      $concatArrays: ['$reactions', [{ emoji, users: [userId] }]]
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      ],
       { new: true }
     );
   }

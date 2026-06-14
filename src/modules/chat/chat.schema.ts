@@ -1,6 +1,11 @@
 import mongoose, { Schema } from 'mongoose';
 import { IChat, IMessage } from './chat.interface';
 
+const ReactionSchema = new Schema({
+  emoji: { type: String, required: true },
+  users: [{ type: Schema.Types.ObjectId, ref: 'User' }],
+});
+
 const MessageSchema = new Schema<IMessage>(
   {
     chat: {
@@ -33,12 +38,11 @@ const MessageSchema = new Schema<IMessage>(
       ref: 'Message',
       default: null,
     },
-    likes: [
-      {
-        type: Schema.Types.ObjectId,
-        ref: 'User',
-      },
-    ],
+    forwardFrom: {
+      user: { type: Schema.Types.ObjectId, ref: 'User' },
+      message: { type: Schema.Types.ObjectId, ref: 'Message' },
+    },
+    reactions: [ReactionSchema],
     isDeleted: {
       type: Boolean,
       default: false,

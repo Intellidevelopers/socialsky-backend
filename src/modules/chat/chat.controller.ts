@@ -108,30 +108,16 @@ export class ChatController {
     }
   };
 
-  likeMessage = async (req: Request, res: Response, next: NextFunction) => {
+  reactToMessage = async (req: Request, res: Response, next: NextFunction) => {
     try {
       const userId = (req as any).user.id;
-      const message = await chatService.likeMessage(req.params.messageId as string, new Types.ObjectId(userId));
+      const message = await chatService.reactToMessage(req.params.messageId as string, new Types.ObjectId(userId), req.body.emoji);
       res.status(200).json({
         status: 'success',
         data: message,
       });
     } catch (err) {
-      logger.error('Error in likeMessage:', err);
-      next(err);
-    }
-  };
-
-  unlikeMessage = async (req: Request, res: Response, next: NextFunction) => {
-    try {
-      const userId = (req as any).user.id;
-      const message = await chatService.unlikeMessage(req.params.messageId as string, new Types.ObjectId(userId));
-      res.status(200).json({
-        status: 'success',
-        data: message,
-      });
-    } catch (err) {
-      logger.error('Error in unlikeMessage:', err);
+      logger.error('Error in reactToMessage:', err);
       next(err);
     }
   };

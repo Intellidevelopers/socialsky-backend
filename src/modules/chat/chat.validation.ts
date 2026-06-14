@@ -11,6 +11,7 @@ export const sendMessageSchema = [
   body('recipientId').optional().isMongoId().withMessage('Invalid recipient ID'),
   body('text').optional().trim().isLength({ max: 1000 }).withMessage('Message too long'),
   body('replyToId').optional().isMongoId().withMessage('Invalid reply message ID'),
+  body('forwardFromMessageId').optional().isMongoId().withMessage('Invalid forward message ID'),
   body('tempId').optional().isString().withMessage('Invalid temp ID'),
 ];
 
@@ -27,6 +28,10 @@ export const messageQuerySchema = [
 
 export const messageIdParamSchema = [
   param('messageId').isMongoId().withMessage('Invalid message ID'),
+];
+
+export const reactToMessageSchema = [
+  body('emoji').trim().notEmpty().withMessage('Emoji is required'),
 ];
 
 export const editMessageSchema = [
