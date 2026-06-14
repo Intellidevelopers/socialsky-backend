@@ -23,8 +23,8 @@ export function getVideoDuration(buffer: Buffer): Promise<number> {
 }
 
 /**
- * Extracts a thumbnail from a video buffer at the 1 second mark.
- * Returns a Buffer of the thumbnail in WebP format.
+ * Extracts a thumbnail from a video buffer at the 0 second mark.
+ * Returns a Buffer of the thumbnail in JPEG format.
  */
 export function extractVideoThumbnail(buffer: Buffer, size: string = '720x?'): Promise<Buffer> {
   return new Promise((resolve, reject) => {
@@ -35,18 +35,26 @@ export function extractVideoThumbnail(buffer: Buffer, size: string = '720x?'): P
     outputStream.on('data', (chunk: Buffer) => chunks.push(chunk));
     outputStream.on('error', reject);
     outputStream.on('end', () => {
-      resolve(Buffer.concat(chunks));
+      const result = Buffer.concat(chunks);
+      if (result.length === 0) {
+        reject(new Error('Extracted thumbnail is empty'));
+      } else {
+        resolve(result);
+      }
     });
 
     ffmpeg(readable)
-      .seekInput('00:00:01')
-      .outputFormat('webp')
+      .seekInput(0)
+      .outputFormat('mjpeg')
       .outputOptions([
         '-vframes', '1',
-        '-q:v', '80',
+        '-q:v', '8',
         `-vf`, `scale=${size}`
       ])
-      .on('error', (err: Error) => reject(new Error(`Thumbnail extraction failed: ${err.message}`)))
+      .on('error', (err: Error) => {
+        console.error('Thumbnail extraction error:', err.message);
+        reject(new Error(`Thumbnail extraction failed: ${err.message}`));
+      })
       .pipe(outputStream, { end: true });
   });
 }

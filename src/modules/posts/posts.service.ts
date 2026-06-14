@@ -390,14 +390,14 @@ export class PostService {
               
               // Upload thumbnails to R2
               const thumbKeyPrefix = sourceKey.replace(/\.[^/.]+$/, '');
-              const smallThumbKey = `${thumbKeyPrefix}/small.webp`;
-              const mediumThumbKey = `${thumbKeyPrefix}/medium.webp`;
-              const largeThumbKey = `${thumbKeyPrefix}/large.webp`;
+              const smallThumbKey = `${thumbKeyPrefix}/small.jpg`;
+              const mediumThumbKey = `${thumbKeyPrefix}/medium.jpg`;
+              const largeThumbKey = `${thumbKeyPrefix}/large.jpg`;
               
               await Promise.all([
-                storageService.uploadBuffer(smallThumbKey, smallThumbBuffer, 'image/webp', env.CDN.ASSET_CACHE_CONTROL),
-                storageService.uploadBuffer(mediumThumbKey, mediumThumbBuffer, 'image/webp', env.CDN.ASSET_CACHE_CONTROL),
-                storageService.uploadBuffer(largeThumbKey, largeThumbBuffer, 'image/webp', env.CDN.ASSET_CACHE_CONTROL)
+                storageService.uploadBuffer(smallThumbKey, smallThumbBuffer, 'image/jpeg', env.CDN.ASSET_CACHE_CONTROL),
+                storageService.uploadBuffer(mediumThumbKey, mediumThumbBuffer, 'image/jpeg', env.CDN.ASSET_CACHE_CONTROL),
+                storageService.uploadBuffer(largeThumbKey, largeThumbBuffer, 'image/jpeg', env.CDN.ASSET_CACHE_CONTROL)
               ]);
               
               thumbnails = {
