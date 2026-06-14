@@ -378,27 +378,33 @@ export class PostService {
           // If we're using R2, we need to get duration and generate thumbnails ourselves
           if (uploaded.provider === 'r2') {
             try {
+              console.log('Starting R2 video processing');
               // Get video duration from trimmed buffer
               duration = await getVideoDuration(fileBufferToUse);
+              console.log('Got video duration:', duration);
               
               // Generate thumbnails from trimmed buffer
+              console.log('Generating thumbnails');
               const [smallThumbBuffer, mediumThumbBuffer, largeThumbBuffer] = await Promise.all([
                 extractVideoThumbnail(fileBufferToUse, '240x?'),
                 extractVideoThumbnail(fileBufferToUse, '480x?'),
                 extractVideoThumbnail(fileBufferToUse, '720x?')
               ]);
+              console.log('Generated thumbnails, sizes:', smallThumbBuffer.length, mediumThumbBuffer.length, largeThumbBuffer.length);
               
               // Upload thumbnails to R2
               const thumbKeyPrefix = sourceKey.replace(/\.[^/.]+$/, '');
               const smallThumbKey = `${thumbKeyPrefix}/small.jpg`;
               const mediumThumbKey = `${thumbKeyPrefix}/medium.jpg`;
               const largeThumbKey = `${thumbKeyPrefix}/large.jpg`;
+              console.log('Uploading thumbnails to keys:', smallThumbKey, mediumThumbKey, largeThumbKey);
               
               await Promise.all([
                 storageService.uploadBuffer(smallThumbKey, smallThumbBuffer, 'image/jpeg', env.CDN.ASSET_CACHE_CONTROL),
                 storageService.uploadBuffer(mediumThumbKey, mediumThumbBuffer, 'image/jpeg', env.CDN.ASSET_CACHE_CONTROL),
                 storageService.uploadBuffer(largeThumbKey, largeThumbBuffer, 'image/jpeg', env.CDN.ASSET_CACHE_CONTROL)
               ]);
+              console.log('Uploaded thumbnails');
               
               thumbnails = {
                 small: storageService.publicUrl(smallThumbKey),
@@ -406,8 +412,10 @@ export class PostService {
                 large: storageService.publicUrl(largeThumbKey)
               };
               thumbnailUrl = thumbnails.large;
+              console.log('Set thumbnailUrl:', thumbnailUrl);
             } catch (error) {
               logger.error('Failed to process video for R2 upload:', error);
+              console.error('Detailed error processing video for R2 upload:', error);
             }
           } else {
             // Using Cloudinary, use their provided values

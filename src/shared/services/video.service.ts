@@ -1,6 +1,9 @@
 import ffmpeg from 'fluent-ffmpeg';
 import { Readable, PassThrough } from 'stream';
 import { ProcessedVideo } from '../../modules/posts/posts.types';
+import os from 'os';
+import path from 'path';
+import fs from 'fs';
 
 export const REEL_MAX_SECONDS = 40;
 
@@ -26,36 +29,62 @@ export function getVideoDuration(buffer: Buffer): Promise<number> {
  * Extracts a thumbnail from a video buffer at the 0 second mark.
  * Returns a Buffer of the thumbnail in JPEG format.
  */
+
 export function extractVideoThumbnail(buffer: Buffer, size: string = '720x?'): Promise<Buffer> {
   return new Promise((resolve, reject) => {
-    const readable = bufferToStream(buffer);
-    const chunks: Buffer[] = [];
-    const outputStream = new PassThrough();
+    console.log('Starting thumbnail extraction, buffer size:', buffer.length, 'size param:', size);
+    
+    // Create temp file
+    const tempDir = os.tmpdir();
+    const tempVideoPath = path.join(tempDir, `temp-video-${Date.now()}.mp4`);
+    const tempThumbPath = path.join(tempDir, `temp-thumb-${Date.now()}.jpg`);
+    
+    console.log('Temp files:', tempVideoPath, tempThumbPath);
 
-    outputStream.on('data', (chunk: Buffer) => chunks.push(chunk));
-    outputStream.on('error', reject);
-    outputStream.on('end', () => {
-      const result = Buffer.concat(chunks);
-      if (result.length === 0) {
-        reject(new Error('Extracted thumbnail is empty'));
-      } else {
-        resolve(result);
-      }
-    });
+    // Write buffer to temp file
+    fs.writeFileSync(tempVideoPath, buffer);
+    console.log('Wrote temp video file');
 
-    ffmpeg(readable)
-      .seekInput(0)
-      .outputFormat('mjpeg')
-      .outputOptions([
-        '-vframes', '1',
-        '-q:v', '8',
-        `-vf`, `scale=${size}`
-      ])
+    ffmpeg(tempVideoPath)
+      .on('start', (commandLine) => {
+        console.log('FFmpeg command:', commandLine);
+      })
+      .on('stderr', (stderrLine) => {
+        console.log('FFmpeg stderr:', stderrLine);
+      })
+      .on('end', () => {
+        console.log('FFmpeg process ended');
+        try {
+          const thumbnailBuffer = fs.readFileSync(tempThumbPath);
+          console.log('Read thumbnail buffer, size:', thumbnailBuffer.length);
+          
+          // Cleanup
+          try { fs.unlinkSync(tempVideoPath); } catch {}
+          try { fs.unlinkSync(tempThumbPath); } catch {}
+          
+          if (thumbnailBuffer.length === 0) {
+            reject(new Error('Extracted thumbnail is empty'));
+          } else {
+            resolve(thumbnailBuffer);
+          }
+        } catch (err) {
+          console.error('Error reading thumbnail file:', err);
+          reject(err);
+        }
+      })
       .on('error', (err: Error) => {
-        console.error('Thumbnail extraction error:', err.message);
+        console.error('FFmpeg extraction error:', err.message);
+        // Cleanup
+        try { fs.unlinkSync(tempVideoPath); } catch {}
         reject(new Error(`Thumbnail extraction failed: ${err.message}`));
       })
-      .pipe(outputStream, { end: true });
+      .screenshots({
+        count: 1,
+        timestamps: [0],
+        folder: tempDir,
+        filename: path.basename(tempThumbPath),
+        size: size
+      });
   });
 }
 
