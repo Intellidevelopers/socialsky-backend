@@ -247,7 +247,7 @@ export class ChatRepository {
           }
         }
       ],
-      { new: true }
+      { new: true, updatePipeline: true }
     );
   }
 
