@@ -4,7 +4,7 @@ import { INotification } from './notifications.interface';
 import { CreateNotificationDto, NotificationQueryDto } from './notifications.types';
 
 const USER_SELECT = '_id username fullName profilePhoto';
-const POST_SELECT = '_id text mediaUrl mediaType mediaThumbnail';
+const POST_SELECT = '_id text mediaUrl mediaType mediaThumbnail background';
 
 export class NotificationRepository {
   async create(data: CreateNotificationDto): Promise<INotification> {
