@@ -316,7 +316,7 @@ export const getPublicProfile = async (userId: string, requestingUserId: string,
   const [stats, likesCount, posts, isFollowing, hasStories] = await Promise.all([
     followService.getStats(userId),
     postService.getTotalLikes(new Types.ObjectId(userId)),
-    postService.getUserPosts(new Types.ObjectId(userId), { page: 1, limit: 10 }),
+    postService.getUserPosts(new Types.ObjectId(userId), { page: 1, limit: 50 }),
     followService.isFollowing(requestingUserId, userId),
     storyRepository.hasActiveStories(new Types.ObjectId(userId))
   ]);
@@ -349,7 +349,7 @@ export const getPublicProfile = async (userId: string, requestingUserId: string,
       likesCount,
       isFollowing
     },
-    posts: posts.data
+    posts: posts.posts
   };
 };
 
