@@ -189,6 +189,10 @@ const PostSchema = new Schema<IPost>(
       type: Boolean,
       default: true,
     },
+    background: {
+      type: String,
+      default: null,
+    },
 
     // Engagement
     likes: [

@@ -114,6 +114,7 @@ export class PostService {
       visibility:    post.visibility,
       allowComments: post.allowComments ?? true,
       isCommentAllowed: post.allowComments ?? true,
+      background:    post.background || null,
       likesCount:    likes.length,
       commentsCount: comments.filter((c) => !c.isDeleted).length,
       viewsCount:    post.views || 0,
@@ -314,7 +315,7 @@ export class PostService {
     dto: CreatePostDto,
     files?: Express.Multer.File[]
   ): Promise<IPopulatedPost> {
-    const { text, mediaType, visibility = 'public', allowComments = true } = dto;
+    const { text, mediaType, visibility = 'public', allowComments = true, background } = dto;
     let { isReel = false } = dto;
 
     if (mediaType !== 'text' && (!files || files.length === 0)) {
@@ -464,6 +465,7 @@ export class PostService {
       isReel,
       visibility,
       allowComments,
+      background,
     });
 
     const populated = await postRepository.findById(post._id as Types.ObjectId);

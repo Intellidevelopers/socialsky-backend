@@ -88,6 +88,7 @@ export interface IPost extends Document {
 
   // Settings
   allowComments: boolean;
+  background: string | null;
 
   // Engagement
   likes: Types.ObjectId[];
@@ -159,6 +160,7 @@ export interface IPopulatedPost {
   visibility: Visibility;
   allowComments: boolean;
   isCommentAllowed: boolean;
+  background: string | null;
   likesCount: number;
   commentsCount: number;
   viewsCount: number;

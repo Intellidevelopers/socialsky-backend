@@ -2,6 +2,7 @@ import { body, query, param } from 'express-validator';
 
 const visibilityEnum = ['public', 'friends', 'private'];
 const mediaTypeEnum = ['image', 'video', 'text'];
+const backgroundEnum = ['sunset', 'ocean', 'emerald', 'neon', 'gold', 'purple', 'blue', 'pink'];
 
 export const createPostSchema = [
   body('text').optional().trim().isLength({ max: 2000 }).withMessage('Text too long'),
@@ -17,6 +18,7 @@ export const createPostSchema = [
     .customSanitizer((v) => v === 'true' || v === true)
     .isBoolean()
     .withMessage('allowComments must be a boolean'),
+  body('background').optional().trim().isIn(backgroundEnum).withMessage('Invalid background'),
 ];
 
 export const signedUploadSchema = [

@@ -14,6 +14,7 @@ export interface CreatePostDto {
   isReel?: boolean;
   visibility?: Visibility;
   allowComments?: boolean;
+  background?: string;
 }
 
 // ── Update Post DTO ────────────────────────────────────────────────────────────
