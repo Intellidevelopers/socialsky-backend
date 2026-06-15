@@ -207,38 +207,52 @@ export class ChatRepository {
                   }
                 },
                 in: {
-                  $cond: {
-                    if: '$$existingReaction',
-                    then: {
-                      $map: {
-                        input: '$reactions',
-                        as: 'r',
-                        in: {
-                          $cond: {
-                            if: { $eq: ['$$r.emoji', emoji] },
-                            then: {
-                              emoji: '$$r.emoji',
-                              users: {
+                  $let: {
+                    vars: {
+                      updatedReactions: {
+                        $cond: {
+                          if: '$$existingReaction',
+                          then: {
+                            $map: {
+                              input: '$reactions',
+                              as: 'r',
+                              in: {
                                 $cond: {
-                                  if: { $in: [userId, '$$r.users'] },
+                                  if: { $eq: ['$$r.emoji', emoji] },
                                   then: {
-                                    $filter: {
-                                      input: '$$r.users',
-                                      as: 'u',
-                                      cond: { $ne: ['$$u', userId] }
+                                    emoji: '$$r.emoji',
+                                    users: {
+                                      $cond: {
+                                        if: { $in: [userId, '$$r.users'] },
+                                        then: {
+                                          $filter: {
+                                            input: '$$r.users',
+                                            as: 'u',
+                                            cond: { $ne: ['$$u', userId] }
+                                          }
+                                        },
+                                        else: { $concatArrays: ['$$r.users', [userId]] }
+                                      }
                                     }
                                   },
-                                  else: { $concatArrays: ['$$r.users', [userId]] }
+                                  else: '$$r'
                                 }
                               }
-                            },
-                            else: '$$r'
+                            }
+                          },
+                          else: {
+                            $concatArrays: ['$reactions', [{ emoji, users: [userId] }]]
                           }
                         }
                       }
                     },
-                    else: {
-                      $concatArrays: ['$reactions', [{ emoji, users: [userId] }]]
+                    // Filter out any reactions that have empty users array
+                    in: {
+                      $filter: {
+                        input: '$$updatedReactions',
+                        as: 'r',
+                        cond: { $gt: [{ $size: '$$r.users' }, 0] }
+                      }
                     }
                   }
                 }

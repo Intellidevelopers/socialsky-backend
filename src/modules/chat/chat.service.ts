@@ -358,19 +358,20 @@ export class ChatService {
     const message = await chatRepository.reactToMessage(new Types.ObjectId(messageId), userId, emoji);
     if (!message) throw new Error('Message not found');
 
-    const formatted = this.formatMessage(message.toObject(), userId);
-
-    // Notify participants via socket
+    // Notify participants via socket, formatting reactions for each individual user
     const chat = await Chat.findById(message.chat);
     chat?.participants.forEach((p: Types.ObjectId) => {
+      const formattedForThisUser = this.formatMessage(message.toObject(), p);
       SocketService.emitToUser(p.toString(), 'message_reacted', { 
         messageId, 
         chatId: message.chat,
         userId,
-        reactions: formatted.reactions
+        reactions: formattedForThisUser.reactions
       });
     });
 
+    // Return formatted for the original user
+    const formatted = this.formatMessage(message.toObject(), userId);
     return formatted;
   }
 
