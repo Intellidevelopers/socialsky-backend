@@ -100,7 +100,7 @@ export const startWorkers = async () => {
         throw error;
       }
     },
-    { connection }
+    { connection, limiter: { max: 1, duration: 1000 } }
   );
   attachWorkerLogging(videoWorker, env.QUEUES.VIDEO_PROCESSING);
 
@@ -118,7 +118,7 @@ export const startWorkers = async () => {
         await redisClient.del(deltaKey);
       }
     },
-    { connection }
+    { connection, limiter: { max: 5, duration: 1000 } }
   );
   attachWorkerLogging(analyticsWorker, env.QUEUES.ANALYTICS_PROCESSING);
 
@@ -130,7 +130,7 @@ export const startWorkers = async () => {
       await postRepository.getGlobalFeed('recommended', { page: 1, limit: 50, reelsOnly: true });
       await postRepository.getGlobalFeed('new', { page: 1, limit: 50, reelsOnly: true });
     },
-    { connection }
+    { connection, limiter: { max: 1, duration: 10000 } }
   );
   attachWorkerLogging(feedWorker, env.QUEUES.FEED_REFRESH);
 
@@ -140,7 +140,7 @@ export const startWorkers = async () => {
       if (job.name !== 'flush-live-analytics') return;
       await livestreamService.persistAnalytics(String(job.data.streamId));
     },
-    { connection }
+    { connection, limiter: { max: 5, duration: 1000 } }
   );
   attachWorkerLogging(liveAnalyticsWorker, env.QUEUES.LIVE_ANALYTICS);
 
@@ -150,7 +150,7 @@ export const startWorkers = async () => {
       if (job.name !== 'cleanup-live-state') return;
       await livestreamService.cleanupRedis(String(job.data.streamId));
     },
-    { connection }
+    { connection, limiter: { max: 5, duration: 1000 } }
   );
   attachWorkerLogging(liveCleanupWorker, env.QUEUES.LIVE_CLEANUP);
 

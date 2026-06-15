@@ -46,7 +46,15 @@ export class QueueService {
   }
 
   async scheduleGlobalFeedRefresh(): Promise<void> {
-    const repeat = { pattern: '*/5 * * * *' };
+    const repeat = { pattern: '0 */15 * * * *' }; // Every 15 minutes instead of every 5 minutes
+    
+    // Clean up all existing repeatable jobs for this queue to avoid duplicates
+    const existingJobs = await this.feedRefresh.getRepeatableJobs();
+    for (const job of existingJobs) {
+      await this.feedRefresh.removeRepeatableByKey(job.key);
+    }
+    
+    // Add the repeatable job
     await this.feedRefresh.add('refresh-global-feeds', {}, { repeat, removeOnComplete: true });
   }
 
