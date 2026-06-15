@@ -370,10 +370,8 @@ export class ChatService {
   async reactToMessage(messageId: string, userId: Types.ObjectId, emoji: string) {
     if (!emoji) throw new Error('Emoji is required');
     
-    // First update the reactions
     await chatRepository.reactToMessage(new Types.ObjectId(messageId), userId, emoji);
     
-    // Then re-fetch the fully populated message (like sendMessage does)
     const populated = await Message.findById(messageId)
       .populate('sender', '_id username fullName profilePhoto')
       .populate({
@@ -388,9 +386,11 @@ export class ChatService {
       
     if (!populated) throw new Error('Message not found');
 
-    // Notify participants via socket, formatting reactions for each individual user
     const chat = await Chat.findById(populated.chat);
     chat?.participants.forEach((p: Types.ObjectId) => {
+      // Skip the reactor — they already get the update via the HTTP response
+      if (p.toString() === userId.toString()) return;
+
       const formattedForThisUser = this.formatMessage(populated, p);
       SocketService.emitToUser(p.toString(), 'message_reacted', { 
         messageId, 
@@ -400,7 +400,6 @@ export class ChatService {
       });
     });
 
-    // Return formatted for the original user
     const formatted = this.formatMessage(populated, userId);
     return formatted;
   }
