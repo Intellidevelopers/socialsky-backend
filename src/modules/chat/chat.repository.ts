@@ -261,8 +261,8 @@ export class ChatRepository {
           }
         }
       ],
-      { new: true, updatePipeline: true }
-    );
+      { returnDocument: 'after', updatePipeline: true }
+    ).populate('sender', USER_SELECT);
   }
 
   async deleteChat(chatId: Types.ObjectId, userId: Types.ObjectId): Promise<boolean> {
@@ -290,7 +290,7 @@ export class ChatRepository {
         $addToSet: { readBy: userId },
         $set: { seenAt: new Date() } 
       },
-      { new: true }
+      { returnDocument: 'after' }
     ).populate('sender', USER_SELECT);
   }
 

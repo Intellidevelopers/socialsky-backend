@@ -338,13 +338,28 @@ export class ChatService {
   async editMessage(messageId: string, userId: Types.ObjectId, text: string) {
     if (!text) throw new Error('Message text is required');
     
-    const message = await chatRepository.editMessage(new Types.ObjectId(messageId), userId, text);
-    if (!message) throw new Error('Message not found or unauthorized');
+    // First update the message
+    await chatRepository.editMessage(new Types.ObjectId(messageId), userId, text);
+    
+    // Then re-fetch the fully populated message
+    const populated = await Message.findById(messageId)
+      .populate('sender', '_id username fullName profilePhoto')
+      .populate({
+        path: 'replyTo',
+        populate: { path: 'sender', select: '_id username fullName profilePhoto' },
+      })
+      .populate({
+        path: 'forwardFrom.user',
+        select: '_id username fullName profilePhoto',
+      })
+      .lean();
+      
+    if (!populated) throw new Error('Message not found or unauthorized');
 
-    const formatted = this.formatMessage(message.toObject(), userId);
+    const formatted = this.formatMessage(populated, userId);
 
     // Notify participants via socket
-    const chat = await Chat.findById(message.chat);
+    const chat = await Chat.findById(populated.chat);
     chat?.participants.forEach((p: Types.ObjectId) => {
       SocketService.emitToUser(p.toString(), 'message_edited', formatted);
     });
@@ -355,23 +370,38 @@ export class ChatService {
   async reactToMessage(messageId: string, userId: Types.ObjectId, emoji: string) {
     if (!emoji) throw new Error('Emoji is required');
     
-    const message = await chatRepository.reactToMessage(new Types.ObjectId(messageId), userId, emoji);
-    if (!message) throw new Error('Message not found');
+    // First update the reactions
+    await chatRepository.reactToMessage(new Types.ObjectId(messageId), userId, emoji);
+    
+    // Then re-fetch the fully populated message (like sendMessage does)
+    const populated = await Message.findById(messageId)
+      .populate('sender', '_id username fullName profilePhoto')
+      .populate({
+        path: 'replyTo',
+        populate: { path: 'sender', select: '_id username fullName profilePhoto' },
+      })
+      .populate({
+        path: 'forwardFrom.user',
+        select: '_id username fullName profilePhoto',
+      })
+      .lean();
+      
+    if (!populated) throw new Error('Message not found');
 
     // Notify participants via socket, formatting reactions for each individual user
-    const chat = await Chat.findById(message.chat);
+    const chat = await Chat.findById(populated.chat);
     chat?.participants.forEach((p: Types.ObjectId) => {
-      const formattedForThisUser = this.formatMessage(message.toObject(), p);
+      const formattedForThisUser = this.formatMessage(populated, p);
       SocketService.emitToUser(p.toString(), 'message_reacted', { 
         messageId, 
-        chatId: message.chat,
+        chatId: populated.chat,
         userId,
         reactions: formattedForThisUser.reactions
       });
     });
 
     // Return formatted for the original user
-    const formatted = this.formatMessage(message.toObject(), userId);
+    const formatted = this.formatMessage(populated, userId);
     return formatted;
   }
 
