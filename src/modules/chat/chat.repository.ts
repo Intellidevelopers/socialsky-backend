@@ -152,7 +152,7 @@ export class ChatRepository {
     const message = await Message.findOneAndUpdate(
       { _id: messageId, sender: userId, isDeleted: false },
       { $set: { text: newText, isEdited: true } },
-      { new: true }
+      { returnDocument: 'after' }
     ).populate('sender', USER_SELECT);
 
     if (message) {
