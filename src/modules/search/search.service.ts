@@ -2,7 +2,7 @@ import { Types } from 'mongoose';
 import { User } from '../auth/auth.schema';
 import Post from '../posts/posts.schema';
 import { Story } from '../story/story.schema';
-import { Hashtag } from '../hashtags/hashtag.schema';
+import { Hashtag, HashtagFollow } from '../hashtags/hashtag.schema';
 import { cacheService } from '../../shared/services/cache.service';
 import { RecentSearch } from './search.schema';
 
@@ -125,8 +125,8 @@ export class SearchService {
   }
 
   private async getUserInterests(userId: Types.ObjectId): Promise<string[]> {
-    const followedTags = await import('../hashtags/hashtag.schema').then(({ HashtagFollow }) => HashtagFollow.find({ userId }).select('tag').limit(100).lean());
-    return [...followedTags.map((item: any) => item.tag)];
+    const followedTags = await HashtagFollow.find({ userId }).select('tag').limit(100).lean();
+    return followedTags.map((item: any) => item.tag);
   }
 }
 

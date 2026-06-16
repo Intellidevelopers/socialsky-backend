@@ -23,7 +23,7 @@ export class HashtagController {
 
   feed = async (req: Request, res: Response, next: NextFunction) => {
     try {
-      const data = await hashtagService.getFeed(req.params.tag, req.query.cursor as string | undefined, Number(req.query.limit) || 20);
+      const data = await hashtagService.getFeed(String(req.params.tag), req.query.cursor as string | undefined, Number(req.query.limit) || 20);
       res.status(200).json({ status: 'success', data });
     } catch (error) {
       next(error);
@@ -32,7 +32,7 @@ export class HashtagController {
 
   follow = async (req: Request, res: Response, next: NextFunction) => {
     try {
-      const result = await hashtagService.follow(new Types.ObjectId((req as any).user.id), req.params.tag);
+      const result = await hashtagService.follow(new Types.ObjectId((req as any).user.id), String(req.params.tag));
       res.status(200).json({ status: 'success', data: result });
     } catch (error) {
       next(error);
@@ -41,7 +41,7 @@ export class HashtagController {
 
   unfollow = async (req: Request, res: Response, next: NextFunction) => {
     try {
-      const result = await hashtagService.unfollow(new Types.ObjectId((req as any).user.id), req.params.tag);
+      const result = await hashtagService.unfollow(new Types.ObjectId((req as any).user.id), String(req.params.tag));
       res.status(200).json({ status: 'success', data: result });
     } catch (error) {
       next(error);
