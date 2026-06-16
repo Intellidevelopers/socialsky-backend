@@ -55,12 +55,12 @@ export class LiveStreamRepository {
     return LiveStream.findOneAndUpdate(
       { _id: id, host, status: 'live' },
       { status: 'ended', endedAt: new Date(), duration, viewerCount: 0 },
-      { new: true }
+      { returnDocument: 'after' }
     ).exec();
   }
 
   async updateCounters(id: string, counters: Partial<Pick<ILiveStream, 'viewerCount' | 'peakViewerCount' | 'totalLikes' | 'totalComments' | 'totalGifts' | 'totalCoins' | 'hostEarnings' | 'platformRevenue'>>) {
-    return LiveStream.findByIdAndUpdate(id, { $set: counters }, { new: true }).exec();
+    return LiveStream.findByIdAndUpdate(id, { $set: counters }, { returnDocument: 'after' }).exec();
   }
 
   async incrementGiftTotals(id: string, totals: { totalGifts: number; totalCoins: number; hostEarnings: number; platformRevenue: number }) {

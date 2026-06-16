@@ -41,7 +41,7 @@ export class MentionService {
               text: input.text,
             },
           },
-          { upsert: true, new: true }
+          { upsert: true, returnDocument: 'after' }
         );
 
         mentionIds.push(mention._id as Types.ObjectId);

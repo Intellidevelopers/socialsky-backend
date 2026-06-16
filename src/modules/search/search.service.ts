@@ -119,7 +119,7 @@ export class SearchService {
     await RecentSearch.findOneAndUpdate(
       { userId, query: query.trim(), targetType: 'query', targetId: null },
       { $set: { query: query.trim(), targetType: 'query', targetId: null } },
-      { upsert: true, new: true }
+      { upsert: true, returnDocument: 'after' }
     );
     await cacheService.delPattern(`search:autocomplete:${userId}:*`);
   }

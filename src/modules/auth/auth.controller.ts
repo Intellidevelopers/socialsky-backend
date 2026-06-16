@@ -175,6 +175,23 @@ export const getPublicProfile = async (req: Request, res: Response, next: NextFu
   }
 };
 
+export const getPublicProfileByUsername = async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const username = req.params.username as string;
+    const requestingUserId = (req as any).user?.id as string;
+    const anonymous = req.query.anonymous === 'true';
+    
+    const result = await AuthService.getPublicProfileByUsername(username, requestingUserId, anonymous);
+
+    res.status(200).json({
+      status: 'success',
+      data: result,
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
 export const checkUsername = async (req: Request, res: Response, next: NextFunction) => {
   try {
     const { username } = req.query;

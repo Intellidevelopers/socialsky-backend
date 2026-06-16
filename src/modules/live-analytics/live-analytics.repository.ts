@@ -6,7 +6,7 @@ export class LiveAnalyticsRepository {
     return LiveAnalytics.findOneAndUpdate(
       { stream },
       { $set: { host, ...data } },
-      { new: true, upsert: true }
+      { returnDocument: 'after', upsert: true }
     ).exec();
   }
 

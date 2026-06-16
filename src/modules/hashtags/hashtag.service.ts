@@ -4,6 +4,7 @@ import { Story } from '../story/story.schema';
 import { cacheService } from '../../shared/services/cache.service';
 import { extractHashtags, toSlug } from '../../shared/utils/social-text.util';
 import { Hashtag, HashtagFollow } from './hashtag.schema';
+import logger from '../../shared/logger';
 
 type SourceType = 'post' | 'reel' | 'story' | 'comment';
 
@@ -16,22 +17,30 @@ const incField = (sourceType: SourceType) => {
 
 export class HashtagService {
   async syncText(text: string, sourceType: SourceType): Promise<string[]> {
+    logger.info(`[HashtagService.syncText] Called with text: "${text}", sourceType: ${sourceType}`);
     const tags = extractHashtags(text);
+    logger.info(`[HashtagService.syncText] Extracted tags:`, tags);
     await this.ensureTags(tags, sourceType);
     return tags;
   }
 
   async ensureTags(tags: string[], sourceType: SourceType): Promise<void> {
+    logger.info(`[HashtagService.ensureTags] Called with tags:`, tags, `sourceType: ${sourceType}`);
     const unique = [...new Set(tags.map((tag) => tag.trim().toLowerCase()).filter(Boolean))];
+    logger.info(`[HashtagService.ensureTags] Unique tags:`, unique);
+    const field = incField(sourceType);
+    logger.info(`[HashtagService.ensureTags] Incrementing field:`, field);
     for (const tag of unique) {
-      await Hashtag.findOneAndUpdate(
+      logger.info(`[HashtagService.ensureTags] Processing tag:`, tag);
+      const result = await Hashtag.findOneAndUpdate(
         { tag },
         {
           $setOnInsert: { tag, slug: toSlug(tag) || tag },
-          $inc: { [incField(sourceType)]: 1 },
+          $inc: { [field]: 1 },
         },
-        { upsert: true, new: true }
+        { upsert: true, returnDocument: 'after' }
       );
+      logger.info(`[HashtagService.ensureTags] Updated hashtag:`, result);
     }
     if (unique.length) {
       await Promise.all([
@@ -107,7 +116,7 @@ export class HashtagService {
     const hashtag = await Hashtag.findOneAndUpdate(
       { tag },
       { $setOnInsert: { tag, slug: toSlug(tag) || tag } },
-      { upsert: true, new: true }
+      { upsert: true, returnDocument: 'after' }
     );
 
     const result = await HashtagFollow.updateOne(
