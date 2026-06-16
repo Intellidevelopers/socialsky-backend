@@ -1,9 +1,11 @@
-import { Types } from 'mongoose';
+import { Types, PipelineStage } from 'mongoose';
 import Post from './posts.schema';
 import { IPost, IComment, IReply } from './posts.interface';
 import { FeedQueryDto } from './posts.types';
 import { HlsProcessingResult } from '../../shared/services/hls.service';
 import { cacheKeys, cacheService } from '../../shared/services/cache.service';
+import { Follow } from '../follow/follow.schema';
+import { User } from '../auth/auth.schema';
 
 // Fields to populate on the post owner and comment/reply authors
 const USER_SELECT = '_id username fullName profilePhoto';
@@ -18,10 +20,19 @@ export class PostRepository {
     const limit = Number(query.limit) || 10;
     const reelsOnly = String(query.reelsOnly) === 'true';
 
+    // Step 1: Get user's following list and interests
+    const [followingDocs, currentUser] = await Promise.all([
+      Follow.find({ follower: requestingUserId }).select('following'),
+      User.findById(requestingUserId).select('interests')
+    ]);
+    const followingIds = followingDocs.map(f => f.following);
+    const userInterests = currentUser?.interests || [];
+
+    // Step 2: Build base filter
     const baseFilter: Record<string, unknown> = {
       isDeleted: false,
       visibility: { $in: ['public', 'friends'] },
-      notInterestedBy: { $ne: requestingUserId },
+      notInterestedBy: { $ne: requestingUserId }
     };
 
     if (reelsOnly) {
@@ -33,24 +44,101 @@ export class PostRepository {
       baseFilter.isReel = { $ne: true };
     }
 
-    if (query.cursor) {
-      baseFilter._id = { $lt: new Types.ObjectId(query.cursor) };
-    }
+    // Step 3: Create aggregation pipeline that includes both viewed and unviewed posts
+    const pipeline: PipelineStage[] = [
+      { $match: baseFilter },
+      {
+        $addFields: {
+          // 1. Follow score: Boost posts from people the user follows
+          followScore: {
+            $cond: {
+              if: { $in: ['$user', followingIds as any] },
+              then: 50,
+              else: 10
+            }
+          },
+          // 2. Engagement score: Likes, views, comments, bookmarks
+          engagementScore: {
+            $add: [
+              { $multiply: [{ $size: { $ifNull: ['$likes', []] } }, 2] },
+              { $multiply: ['$views', 0.5] },
+              { $multiply: [{ $size: { $ifNull: ['$comments', []] } }, 3] },
+              { $multiply: [{ $size: { $ifNull: ['$bookmarks', []] } }, 4] }
+            ]
+          },
+          // 3. Recency score: Newer posts get higher score
+          recencyScore: {
+            $divide: [
+              1,
+              {
+                $add: [
+                  { $divide: [{ $subtract: [new Date(), '$createdAt'] }, 3600000] }, // Hours since creation
+                  1
+                ]
+              }
+            ]
+          },
+          // 4. Interest score: Match post hashtags with user interests
+          interestScore: {
+            $multiply: [
+              { $size: { $setIntersection: ['$hashtags', userInterests] } },
+              15
+            ]
+          },
+          // 5. Viewed penalty: Penalize already viewed posts, but still include them
+          viewedPenalty: {
+            $cond: {
+              if: { $in: [requestingUserId, { $ifNull: ['$viewedBy', []] }] },
+              then: -20,
+              else: 0
+            }
+          },
+          // 6. Random factor: Add some randomness for variety
+          randomFactor: { $rand: {} }
+        }
+      },
+      {
+        $addFields: {
+          totalScore: {
+            $add: [
+              '$followScore',
+              '$engagementScore',
+              { $multiply: ['$recencyScore', 100] },
+              '$interestScore',
+              '$viewedPenalty',
+              { $multiply: ['$randomFactor', 10] }
+            ]
+          }
+        }
+      },
+      { $sort: { totalScore: -1, _id: -1 } },
+      { $limit: limit + 1 },
+      { $lookup: { from: 'users', localField: 'user', foreignField: '_id', as: 'user' } },
+      { $unwind: '$user' },
+      { $project: { followScore: 0, engagementScore: 0, recencyScore: 0, interestScore: 0, viewedPenalty: 0, randomFactor: 0, totalScore: 0 } }
+    ];
 
-    const posts = await Post.find(baseFilter)
-      .populate('user', USER_SELECT)
-      .sort({ _id: -1 })
-      .limit(limit + 1) // Get one extra to check if there's a next page
-      .lean();
+    const posts = await Post.aggregate(pipeline);
 
-    const hasNextPage = posts.length > limit;
-    const paginatedPosts = hasNextPage ? posts.slice(0, -1) : posts;
+    // Project user fields correctly
+    const formattedPosts = posts.map(post => ({
+      ...post,
+      user: {
+        _id: post.user._id,
+        username: post.user.username,
+        fullName: post.user.fullName,
+        profilePhoto: post.user.profilePhoto
+      }
+    }));
+
+    const hasNextPage = formattedPosts.length > limit;
+    const paginatedPosts = hasNextPage ? formattedPosts.slice(0, -1) : formattedPosts;
     const nextCursor = hasNextPage ? paginatedPosts[paginatedPosts.length - 1]._id.toString() : null;
 
     const preloadVideos: any[] = [];
     if (reelsOnly && paginatedPosts.length > 0) {
       // For reels, preload next 2 videos
-      const preloadFilter = { ...baseFilter, _id: { $lt: new Types.ObjectId(paginatedPosts[paginatedPosts.length - 1]._id) } };
+      const preloadFilter: any = { ...baseFilter, _id: { $lt: new Types.ObjectId(paginatedPosts[paginatedPosts.length - 1]._id) } };
       const preloadPosts = await Post.find(preloadFilter)
         .populate('user', USER_SELECT)
         .sort({ _id: -1 })
@@ -69,66 +157,137 @@ export class PostRepository {
   }
 
   async getGlobalFeed(
+    requestingUserId: Types.ObjectId,
     type: 'trending' | 'recommended' | 'new',
     query: FeedQueryDto
   ) {
     const limit = Number(query.limit) || 20;
 
+    // Step 1: Get user's following list and interests
+    const [followingDocs, currentUser] = await Promise.all([
+      Follow.find({ follower: requestingUserId }).select('following'),
+      User.findById(requestingUserId).select('interests')
+    ]);
+    const followingIds = followingDocs.map(f => f.following);
+    const userInterests = currentUser?.interests || [];
+
+    // Step 2: Build base filter (include all posts, not just unviewed)
     const baseFilter: Record<string, unknown> = {
       isDeleted: false,
       visibility: 'public',
       isReel: true,
       mediaType: 'video',
       mediaProcessingStatus: 'ready',
+      notInterestedBy: { $ne: requestingUserId }
     };
 
-    const sort: Record<string, 1 | -1> =
-      type === 'trending'
-        ? { views: -1, _id: -1 }
-        : type === 'recommended'
-          ? { _id: -1, views: -1 }
-          : { _id: -1 };
-
-    if (query.cursor) {
-      if (type === 'trending') {
-        const lastPost = await Post.findOne({ _id: new Types.ObjectId(query.cursor) });
-        if (lastPost) {
-          baseFilter.$or = [
-            { views: { $lt: lastPost.views } },
-            { views: lastPost.views, _id: { $lt: new Types.ObjectId(query.cursor) } },
-          ];
-        }
-      } else {
-        baseFilter._id = { $lt: new Types.ObjectId(query.cursor) };
-      }
+    // Step 3: Use aggregation pipeline to calculate scores and sort
+    let sortStage: any;
+    if (type === 'new') {
+      sortStage = { _id: -1 };
+    } else if (type === 'trending') {
+      sortStage = { views: -1, _id: -1 };
+    } else {
+      // 'recommended' - use our smart scoring
+      sortStage = { totalScore: -1, _id: -1 };
     }
 
-    const posts = await Post.find(baseFilter)
-      .populate('user', USER_SELECT)
-      .sort(sort)
-      .limit(limit + 1)
-      .lean();
+    const pipeline: PipelineStage[] = [
+      { $match: baseFilter },
+      {
+        $addFields: {
+          // 1. Follow score: Boost posts from people the user follows
+          followScore: {
+            $cond: {
+              if: { $in: ['$user', followingIds as any] },
+              then: 50,
+              else: 10
+            }
+          },
+          // 2. Engagement score: Likes, views, comments, bookmarks
+          engagementScore: {
+            $add: [
+              { $multiply: [{ $size: { $ifNull: ['$likes', []] } }, 2] },
+              { $multiply: ['$views', 0.5] },
+              { $multiply: [{ $size: { $ifNull: ['$comments', []] } }, 3] },
+              { $multiply: [{ $size: { $ifNull: ['$bookmarks', []] } }, 4] }
+            ]
+          },
+          // 3. Recency score: Newer posts get higher score
+          recencyScore: {
+            $divide: [
+              1,
+              {
+                $add: [
+                  { $divide: [{ $subtract: [new Date(), '$createdAt'] }, 3600000] }, // Hours since creation
+                  1
+                ]
+              }
+            ]
+          },
+          // 4. Interest score: Match post hashtags with user interests
+          interestScore: {
+            $multiply: [
+              { $size: { $setIntersection: ['$hashtags', userInterests] } },
+              15
+            ]
+          },
+          // 5. Viewed penalty: Penalize already viewed posts a bit, but still include them
+          viewedPenalty: {
+            $cond: {
+              if: { $in: [requestingUserId, { $ifNull: ['$viewedBy', []] }] },
+              then: -20,
+              else: 0
+            }
+          },
+          // 6. Random factor: Add some randomness for variety
+          randomFactor: { $rand: {} }
+        }
+      },
+      {
+        $addFields: {
+          totalScore: {
+            $add: [
+              '$followScore',
+              '$engagementScore',
+              { $multiply: ['$recencyScore', 100] },
+              '$interestScore',
+              '$viewedPenalty',
+              { $multiply: ['$randomFactor', 10] }
+            ]
+          }
+        }
+      },
+      { $sort: sortStage },
+      { $limit: limit + 1 },
+      { $lookup: { from: 'users', localField: 'user', foreignField: '_id', as: 'user' } },
+      { $unwind: '$user' },
+      { $project: { followScore: 0, engagementScore: 0, recencyScore: 0, interestScore: 0, viewedPenalty: 0, randomFactor: 0, totalScore: 0 } }
+    ];
 
-    const hasNextPage = posts.length > limit;
-    const paginatedPosts = hasNextPage ? posts.slice(0, -1) : posts;
+    const posts = await Post.aggregate(pipeline);
+
+    // Project user fields correctly
+    const formattedPosts = posts.map(post => ({
+      ...post,
+      user: {
+        _id: post.user._id,
+        username: post.user.username,
+        fullName: post.user.fullName,
+        profilePhoto: post.user.profilePhoto
+      }
+    }));
+
+    const hasNextPage = formattedPosts.length > limit;
+    const paginatedPosts = hasNextPage ? formattedPosts.slice(0, -1) : formattedPosts;
     const nextCursor = hasNextPage ? paginatedPosts[paginatedPosts.length - 1]._id.toString() : null;
 
     const preloadVideos: any[] = [];
     if (paginatedPosts.length > 0) {
-      const preloadFilter = { ...baseFilter };
-      delete preloadFilter._id;
-      if (type === 'trending') {
-        const lastPost = paginatedPosts[paginatedPosts.length - 1];
-        preloadFilter.$or = [
-          { views: { $lt: lastPost.views } },
-          { views: lastPost.views, _id: { $lt: new Types.ObjectId(lastPost._id) } },
-        ];
-      } else {
-        preloadFilter._id = { $lt: new Types.ObjectId(paginatedPosts[paginatedPosts.length - 1]._id) };
-      }
+      const preloadFilter: any = { ...baseFilter };
       const preloadPosts = await Post.find(preloadFilter)
         .populate('user', USER_SELECT)
-        .sort(sort)
+        .sort(sortStage)
         .limit(2)
         .lean();
       preloadVideos.push(...preloadPosts);

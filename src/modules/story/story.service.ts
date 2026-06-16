@@ -21,8 +21,11 @@ export class StoryService {
     if (dto.type === 'text' && !dto.text) {
       throw new Error('Text is required for text stories');
     }
-    if ((dto.type === 'image' || dto.type === 'video') && !file) {
-      throw new Error(`Media file is required for ${dto.type} stories`);
+    if (dto.type === 'video') {
+      throw new Error('Video stories are not supported at this time');
+    }
+    if (dto.type === 'image' && !file) {
+      throw new Error(`Image file is required for image stories`);
     }
 
     let mediaUrl = '';
@@ -32,11 +35,16 @@ export class StoryService {
     
     if (file) {
       const isVideo = file.mimetype.startsWith('video');
-      mediaType = isVideo ? 'video' : 'image';
       
-      const uploadOptions = {
+      if (isVideo) {
+        throw new Error('Video files are not allowed for stories');
+      }
+      
+      mediaType = 'image';
+      
+      const uploadOptions: any = {
         folder: 'stories',
-        resource_type: (isVideo ? 'video' : 'image') as 'video' | 'image',
+        resource_type: 'image',
       };
 
       const result: any = await new Promise((resolve, reject) => {
@@ -47,15 +55,6 @@ export class StoryService {
       });
 
       mediaUrl = result.secure_url;
-      
-      if (isVideo) {
-        thumbnailUrl = result.secure_url.replace(/\.[^/.]+$/, ".jpg");
-        duration = (result.duration || 0) * 1000; // Cloudinary returns duration in seconds
-        
-        if (duration > 60000) { // 60 seconds limit
-          throw new Error('Video duration exceeds 60 seconds');
-        }
-      }
     }
 
     // Process hashtags and mentions

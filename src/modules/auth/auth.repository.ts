@@ -25,6 +25,12 @@ export const markEmailAsVerified = async (email: string) => {
 export const updatePushToken = async (userId: string, pushToken: string) => {
   console.log('[REPO] updatePushToken called with:', { userId, pushToken });
   
+  // First, clear this token from any other user to prevent multiple accounts getting the same push
+  await User.updateMany(
+    { pushToken, _id: { $ne: userId } },
+    { pushToken: null }
+  );
+  
   const user = await User.findByIdAndUpdate(
     userId, 
     { pushToken }, 
@@ -40,6 +46,16 @@ export const updatePushToken = async (userId: string, pushToken: string) => {
     console.error('[REPO] User not found:', userId);
   }
   
+  return user;
+};
+
+export const clearPushToken = async (userId: string) => {
+  console.log('[REPO] clearPushToken called with:', { userId });
+  const user = await User.findByIdAndUpdate(
+    userId,
+    { pushToken: null },
+    { returnDocument: 'after' }
+  );
   return user;
 };
 

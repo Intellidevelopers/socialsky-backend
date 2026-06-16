@@ -364,7 +364,7 @@ export const getPublicProfileByUsername = async (username: string, requestingUse
   return getPublicProfile(user._id.toString(), requestingUserId, anonymous);
 };
 
-export const logout = async (token: string) => {
+export const logout = async (token: string, userId: string) => {
   // Decode token to get expiry
   const decoded: any = jwt.decode(token);
   if (decoded && decoded.exp) {
@@ -377,6 +377,12 @@ export const logout = async (token: string) => {
       });
     }
   }
+  
+  // Clear push token from user to prevent further notifications
+  if (userId) {
+    await AuthRepository.clearPushToken(userId);
+  }
+  
   return { message: 'Logged out successfully' };
 };
 

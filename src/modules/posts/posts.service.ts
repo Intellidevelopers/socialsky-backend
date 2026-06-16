@@ -60,7 +60,7 @@ const deleteFromCloudinary = async (publicId: string, resourceType: string) => {
 const uploadMediaWithFallback = async (
   file: Express.Multer.File,
   key: string,
-  cloudinaryOptions: Record<string, unknown>
+  cloudinaryOptions: any
 ): Promise<StorageUploadResult & { provider: 'r2' | 'cloudinary'; duration?: number; thumbnailUrl?: string }> => {
   try {
     const uploaded = await storageService.uploadBuffer(
@@ -209,7 +209,7 @@ export class PostService {
     const cached = await cacheService.getJson<any>(cacheKey);
     if (cached) return cached;
 
-    const resultRaw = await postRepository.getGlobalFeed(type, query);
+    const resultRaw = await postRepository.getGlobalFeed(requestingUserId, type, query);
 
     const formattedPosts = (resultRaw.posts as unknown as IPost[]).map((p) => this.formatPost(p, requestingUserId));
 

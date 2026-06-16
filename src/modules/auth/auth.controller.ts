@@ -211,7 +211,8 @@ export const checkUsername = async (req: Request, res: Response, next: NextFunct
 export const logout = async (req: Request, res: Response, next: NextFunction) => {
   try {
     const token = (req as any).token;
-    const result = await AuthService.logout(token);
+    const userId = (req as any).user.id;
+    const result = await AuthService.logout(token, userId);
     res.status(200).json({
       status: 'success',
       data: result,
