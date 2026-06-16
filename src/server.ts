@@ -26,6 +26,7 @@ const startServer = async () => {
       try {
         await startWorkers();
         await queueService.scheduleGlobalFeedRefresh();
+        await queueService.scheduleTrendingHashtagsRefresh();
         logger.info('Background worker repeat jobs scheduled');
       } catch (error) {
         logger.error('Failed to start background workers:', error);

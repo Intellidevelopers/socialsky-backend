@@ -34,6 +34,8 @@ const ReplySchema = new Schema<IReply>(
       type: Boolean,
       default: false,
     },
+    hashtags: { type: [String], default: [] },
+    mentions: { type: [Schema.Types.ObjectId], ref: 'User', default: [] },
   },
   { timestamps: true }
 );
@@ -63,6 +65,8 @@ const CommentSchema = new Schema<IComment>(
       type: Boolean,
       default: false,
     },
+    hashtags: { type: [String], default: [] },
+    mentions: { type: [Schema.Types.ObjectId], ref: 'User', default: [] },
   },
   { timestamps: true }
 );
@@ -84,6 +88,8 @@ const PostSchema = new Schema<IPost>(
       maxlength: 2000,
       default: '',
     },
+    hashtags: { type: [String], default: [] },
+    mentions: { type: [Schema.Types.ObjectId], ref: 'User', default: [] },
 
     // Media
     mediaType: {

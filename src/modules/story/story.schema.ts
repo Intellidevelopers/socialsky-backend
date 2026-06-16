@@ -16,6 +16,8 @@ const storySchema = new Schema<IStory>(
     isDeleted: { type: Boolean, default: false },
     isArchived: { type: Boolean, default: false },
     expiresAt: { type: Date, required: true },
+    hashtags: { type: [String], default: [] },
+    mentions: { type: [Schema.Types.ObjectId], ref: 'User', default: [] },
   },
   {
     timestamps: true,

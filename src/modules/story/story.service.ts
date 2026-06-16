@@ -8,6 +8,9 @@ import logger from '../../shared/logger';
 import { User } from '../auth/auth.schema';
 import { sendPushNotification } from '../../shared/services/push-notification.service';
 import { followService } from '../follow/follow.service';
+import { mentionService } from '../mentions/mention.service';
+import { hashtagService } from '../hashtags/hashtag.service';
+import { resolveMentionedUsers } from '../../shared/utils/social-text.util';
 
 export class StoryService {
   async createStory(
@@ -55,6 +58,11 @@ export class StoryService {
       }
     }
 
+    // Process hashtags and mentions
+    const hashtags = await hashtagService.syncText(dto.text || '', 'story');
+    const mentionedUsers = await resolveMentionedUsers(dto.text || '', userId);
+    const mentionIds = mentionedUsers.map(m => m._id);
+
     const expiresAt = new Date();
     expiresAt.setHours(expiresAt.getHours() + 24);
 
@@ -70,9 +78,21 @@ export class StoryService {
       duration,
       expiresAt,
       seenBy: [userId],
+      hashtags,
+      mentions: mentionIds,
     };
 
     const story = await storyRepository.createStory(storyData);
+
+    // Now update mentions with correct sourceId
+    if (mentionedUsers.length > 0) {
+      await mentionService.createMentions({
+        text: dto.text || '',
+        actorId: userId,
+        sourceType: 'story',
+        sourceId: story._id,
+      });
+    }
 
     // Notify followers who have enabled notifications for this user
     this.notifyFollowers(userId).catch(err => logger.error('Error notifying followers about story:', err));

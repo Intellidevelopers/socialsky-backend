@@ -11,6 +11,7 @@ import { hlsService } from '../services/hls.service';
 import { postRepository } from '../../modules/posts/posts.repository';
 import { SocketService } from '../services/socket.service';
 import { livestreamService } from '../../modules/livestream/livestream.service';
+import { hashtagService } from '../../modules/hashtags/hashtag.service';
 
 const emitVideoProcessing = (userId: string | undefined, payload: Record<string, unknown>) => {
   if (!userId) return;
@@ -154,7 +155,17 @@ export const startWorkers = async () => {
   );
   attachWorkerLogging(liveCleanupWorker, env.QUEUES.LIVE_CLEANUP);
 
-  workers = [videoWorker, analyticsWorker, feedWorker, liveAnalyticsWorker, liveCleanupWorker];
+  const trendingHashtagsWorker = new Worker(
+    env.QUEUES.TRENDING_HASHTAGS,
+    async (job) => {
+      if (job.name !== 'recompute-trending-hashtags') return;
+      await hashtagService.recomputeTrending();
+    },
+    { connection, limiter: { max: 1, duration: 10000 } }
+  );
+  attachWorkerLogging(trendingHashtagsWorker, env.QUEUES.TRENDING_HASHTAGS);
+
+  workers = [videoWorker, analyticsWorker, feedWorker, liveAnalyticsWorker, liveCleanupWorker, trendingHashtagsWorker];
   await Promise.all(workers.map((worker) => worker.waitUntilReady()));
   logger.info(`Background workers started: ${workers.map((worker) => worker.name).join(', ')}`);
   return workers;

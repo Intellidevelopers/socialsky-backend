@@ -16,6 +16,8 @@ export interface IStory extends Document {
   isDeleted: boolean;
   isArchived: boolean;
   expiresAt: Date;
+  hashtags: string[];
+  mentions: Types.ObjectId[];
   createdAt: Date;
   updatedAt: Date;
 }

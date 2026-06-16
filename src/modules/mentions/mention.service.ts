@@ -1,0 +1,79 @@
+import { Types } from 'mongoose';
+import { User } from '../auth/auth.schema';
+import { notificationService } from '../notifications/notifications.service';
+import { resolveMentionedUsers } from '../../shared/utils/social-text.util';
+import logger from '../../shared/logger';
+import { Mention } from './mention.schema';
+import { CreateMentionsInput } from './mention.types';
+
+const mentionNotificationType = (sourceType: string) => {
+  if (sourceType === 'reel') return 'mention_reel';
+  if (sourceType === 'story') return 'mention_story';
+  if (sourceType === 'comment' || sourceType === 'reply') return 'mention_comment';
+  return 'mention_post';
+};
+
+export class MentionService {
+  async createMentions(input: CreateMentionsInput): Promise<Types.ObjectId[]> {
+    const users = await resolveMentionedUsers(input.text, input.actorId);
+    if (users.length === 0) return [];
+
+    const mentionIds: Types.ObjectId[] = [];
+    for (const user of users) {
+      try {
+        const mention = await Mention.findOneAndUpdate(
+          {
+            mentionedUserId: user._id,
+            sourceType: input.sourceType,
+            sourceId: input.sourceId,
+            commentId: input.commentId || null,
+            replyId: input.replyId || null,
+          },
+          {
+            $setOnInsert: {
+              userId: input.actorId,
+              mentionedUserId: user._id,
+              sourceType: input.sourceType,
+              sourceId: input.sourceId,
+              postId: input.postId || (input.sourceType === 'post' || input.sourceType === 'reel' ? input.sourceId : null),
+              commentId: input.commentId || null,
+              replyId: input.replyId || null,
+              text: input.text,
+            },
+          },
+          { upsert: true, new: true }
+        );
+
+        mentionIds.push(mention._id as Types.ObjectId);
+        notificationService.createNotification({
+          recipient: user._id,
+          sender: input.actorId,
+          type: mentionNotificationType(input.sourceType) as any,
+          post: input.postId || (input.sourceType === 'post' || input.sourceType === 'reel' ? input.sourceId : undefined),
+          comment: input.commentId || undefined,
+          reply: input.replyId || undefined,
+          text: input.text,
+        }).catch((error) => logger.error('Mention notification failed:', error));
+      } catch (error: any) {
+        if (error?.code !== 11000) logger.error('Mention creation failed:', error);
+      }
+    }
+
+    return mentionIds;
+  }
+
+  async autocomplete(query: string, actorId: Types.ObjectId, limit = 10) {
+    const sanitized = query.replace(/^@/, '').trim();
+    if (sanitized.length < 1) return [];
+
+    return User.find({
+      _id: { $ne: actorId },
+      username: { $regex: `^${sanitized.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`, $options: 'i' },
+    })
+      .select('_id username fullName profilePhoto')
+      .limit(Math.min(limit, 20))
+      .lean();
+  }
+}
+
+export const mentionService = new MentionService();

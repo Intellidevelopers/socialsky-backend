@@ -10,6 +10,9 @@ import reportRoutes from '../modules/reports/reports.routes';
 import livestreamRoutes from '../modules/livestream/livestream.routes';
 import giftRoutes from '../modules/gifts/gifts.routes';
 import walletRoutes from '../modules/wallet/wallet.routes';
+import mentionRoutes from '../modules/mentions/mention.routes';
+import hashtagRoutes from '../modules/hashtags/hashtag.routes';
+import searchRoutes from '../modules/search/search.routes';
 
 const router = Router();
 
@@ -25,5 +28,8 @@ router.use('/reports', reportRoutes);
 router.use('/live', livestreamRoutes);
 router.use('/gifts', giftRoutes);
 router.use('/wallet', walletRoutes);
+router.use('/mentions', mentionRoutes);
+router.use('/hashtags', hashtagRoutes);
+router.use('/search', searchRoutes);
 
 export default router;

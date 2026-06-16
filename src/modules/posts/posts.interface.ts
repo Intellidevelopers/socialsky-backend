@@ -42,6 +42,8 @@ export interface IReply extends Document {
   mentionedUser: Types.ObjectId | null;
   replyId: Types.ObjectId | null;
   isDeleted: boolean;
+  hashtags: string[];
+  mentions: Types.ObjectId[];
   createdAt: Date;
   updatedAt: Date;
 }
@@ -54,6 +56,8 @@ export interface IComment extends Document {
   likes: Types.ObjectId[];
   replies: IReply[];
   isDeleted: boolean;
+  hashtags: string[];
+  mentions: Types.ObjectId[];
   createdAt: Date;
   updatedAt: Date;
 }
@@ -65,6 +69,8 @@ export interface IPost extends Document {
 
   // Content
   text: string;
+  hashtags: string[];
+  mentions: Types.ObjectId[];
 
   // Media
   mediaType: MediaType;

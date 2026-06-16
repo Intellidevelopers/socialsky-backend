@@ -71,6 +71,7 @@ export const env = {
     FEED_REFRESH: process.env.FEED_REFRESH_QUEUE || 'feed-refresh',
     LIVE_ANALYTICS: process.env.LIVE_ANALYTICS_QUEUE || 'live-analytics',
     LIVE_CLEANUP: process.env.LIVE_CLEANUP_QUEUE || 'live-cleanup',
+    TRENDING_HASHTAGS: process.env.TRENDING_HASHTAGS_QUEUE || 'trending-hashtags',
   },
 
   AI: {

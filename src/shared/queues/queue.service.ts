@@ -36,6 +36,7 @@ export class QueueService {
   feedRefresh = new Queue(env.QUEUES.FEED_REFRESH, { connection });
   liveAnalytics = new Queue<LiveStreamJob>(env.QUEUES.LIVE_ANALYTICS, { connection });
   liveCleanup = new Queue<LiveStreamJob>(env.QUEUES.LIVE_CLEANUP, { connection });
+  trendingHashtags = new Queue(env.QUEUES.TRENDING_HASHTAGS, { connection });
 
   async enqueueVideoProcessing(job: VideoProcessingJob): Promise<void> {
     await this.videoProcessing.add('transcode-hls', job, this.defaultJobOptions(job.postId));
@@ -56,6 +57,18 @@ export class QueueService {
     
     // Add the repeatable job
     await this.feedRefresh.add('refresh-global-feeds', {}, { repeat, removeOnComplete: true });
+  }
+
+  async scheduleTrendingHashtagsRefresh(): Promise<void> {
+    const repeat = { pattern: '0 */15 * * * *' }; // Every 15 minutes
+    
+    // Clean up existing jobs
+    const existingJobs = await this.trendingHashtags.getRepeatableJobs();
+    for (const job of existingJobs) {
+      await this.trendingHashtags.removeRepeatableByKey(job.key);
+    }
+    
+    await this.trendingHashtags.add('recompute-trending-hashtags', {}, { repeat, removeOnComplete: true });
   }
 
   async enqueueLiveAnalytics(streamId: string): Promise<void> {

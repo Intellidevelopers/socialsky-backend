@@ -4,6 +4,9 @@ import * as authRepository from '../auth/auth.repository';
 import { followRepository } from '../follow/follow.repository';
 import { notificationService } from '../notifications/notifications.service';
 import { reportService } from '../reports/reports.service';
+import { mentionService } from '../mentions/mention.service';
+import { hashtagService } from '../hashtags/hashtag.service';
+import { resolveMentionedUsers } from '../../shared/utils/social-text.util';
 import {
   CreatePostDto,
   UpdatePostDto,
@@ -448,9 +451,17 @@ export class PostService {
     // we still populate the top-level media fields from the first item.
     const firstMedia = mediaItems[0] || null;
 
+    // Process hashtags and mentions
+    const hashtags = await hashtagService.syncText(text || '', isReel ? 'reel' : 'post');
+    const mentionedUsers = await resolveMentionedUsers(text || '', userId);
+    // Extract mention IDs
+    const mentionIds = mentionedUsers.map(m => m._id);
+
     const post = await postRepository.create({
       user: userId,
       text: text || '',
+      hashtags,
+      mentions: mentionIds,
       mediaType,
       mediaUrl: firstMedia?.url || null,
       playbackUrl: firstMedia?.playbackUrl || null,
@@ -467,6 +478,18 @@ export class PostService {
       allowComments,
       background,
     });
+
+    // Now update mentions with correct sourceId
+    if (mentionedUsers.length > 0) {
+      // Re-create mentions with correct sourceId (we could do this more efficiently but this is safe)
+      await mentionService.createMentions({
+        text: text || '',
+        actorId: userId,
+        sourceType: isReel ? 'reel' : 'post',
+        sourceId: post._id,
+        postId: post._id,
+      });
+    }
 
     const populated = await postRepository.findById(post._id as Types.ObjectId);
     if (!populated) throw new Error('Failed to create post');
@@ -663,13 +686,30 @@ export class PostService {
     if (!post) throw new Error('Post not found');
     if (!post.allowComments) throw new Error('Comments are disabled for this post');
 
+    // Process hashtags and mentions first
+    const hashtags = await hashtagService.syncText(text, 'comment');
+    const mentionedUsers = await resolveMentionedUsers(text, userId);
+    const mentionIds = mentionedUsers.map(m => m._id);
+
     const updatedPost = await postRepository.addComment(
       new Types.ObjectId(postId),
-      { user: userId, text, likes: [], replies: [], isDeleted: false } as Partial<IComment>
+      { user: userId, text, likes: [], replies: [], isDeleted: false, hashtags, mentions: mentionIds } as Partial<IComment>
     );
     if (!updatedPost) throw new Error('Post not found');
 
     const newComment = updatedPost.comments[0];
+
+    // Create mentions with correct sourceId (comment._id)
+    if (mentionedUsers.length > 0) {
+      await mentionService.createMentions({
+        text,
+        actorId: userId,
+        sourceType: 'comment',
+        sourceId: newComment._id,
+        postId: new Types.ObjectId(postId),
+        commentId: newComment._id,
+      });
+    }
 
     // Trigger notification if the commenter is not the post owner
     const postOwnerId = (updatedPost.user as any)._id || updatedPost.user;
@@ -711,6 +751,11 @@ export class PostService {
       }
     }
 
+    // Process hashtags and mentions first
+    const hashtags = await hashtagService.syncText(updatedText, 'comment');
+    const mentionedUsersFromText = await resolveMentionedUsers(updatedText, userId);
+    const mentionIds = mentionedUsersFromText.map(m => m._id);
+
     const replyData: Partial<IReply> = {
       user:          userId,
       text:          updatedText,
@@ -720,6 +765,8 @@ export class PostService {
         ? new Types.ObjectId(mentionedUserId)
         : null,
       replyId: replyId ? new Types.ObjectId(replyId) : null,
+      hashtags,
+      mentions: mentionIds,
     };
 
     const post = await postRepository.findById(new Types.ObjectId(postId));
@@ -750,6 +797,19 @@ export class PostService {
     if (!newReply) {
       logger.error(`Failed to find new reply for comment ${commentId}`);
       return this.formatReply({} as IReply, userId); // Fallback to avoid breaking
+    }
+
+    // Update mentions with correct sourceId (reply._id)
+    if (mentionedUsersFromText.length > 0) {
+      await mentionService.createMentions({
+        text: updatedText,
+        actorId: userId,
+        sourceType: 'reply',
+        sourceId: newReply._id,
+        postId: new Types.ObjectId(postId),
+        commentId: new Types.ObjectId(commentId),
+        replyId: newReply._id,
+      });
     }
 
     // ── Trigger Notifications ──
