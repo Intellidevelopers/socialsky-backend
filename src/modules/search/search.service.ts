@@ -8,12 +8,20 @@ import { RecentSearch } from './search.schema';
 
 const escapeRegex = (value: string) => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
+const withHashtagCountAliases = (hashtag: any) => ({
+  ...hashtag,
+  postCount: hashtag.postsCount || 0,
+  totalPostsCount: (hashtag.postsCount || 0) + (hashtag.reelsCount || 0),
+});
+
 export class SearchService {
-  async search(userId: Types.ObjectId, query: string, limit = 10) {
+  async search(userId: Types.ObjectId, query: string, limit = 10, shouldRecord = true) {
     const q = query.trim();
     if (!q) return { users: [], posts: [], reels: [], stories: [], hashtags: [] };
 
-    await this.record(userId, q);
+    if (shouldRecord) {
+      await this.record(userId, q);
+    }
     const regex = new RegExp(escapeRegex(q), 'i');
     const pageSize = Math.min(limit, 25);
 
@@ -66,7 +74,7 @@ export class SearchService {
       posts: rankContent(posts),
       reels: rankContent(reels),
       stories,
-      hashtags,
+      hashtags: hashtags.map(withHashtagCountAliases),
     };
   }
 
@@ -83,7 +91,7 @@ export class SearchService {
       RecentSearch.find({ userId, ...(q ? { query: regex } : {}) }).sort({ updatedAt: -1 }).limit(limit).lean(),
     ]);
 
-    const result = { users, hashtags, recent };
+    const result = { users, hashtags: hashtags.map(withHashtagCountAliases), recent };
     await cacheService.setJson(cacheKey, result, 60);
     return result;
   }
@@ -101,7 +109,7 @@ export class SearchService {
         .limit(limit)
         .lean(),
     ]);
-    const result = { hashtags, reels };
+    const result = { hashtags: hashtags.map(withHashtagCountAliases), reels };
     await cacheService.setJson(cacheKey, result, 300);
     return result;
   }

@@ -15,6 +15,12 @@ const incField = (sourceType: SourceType) => {
   return 'postsCount';
 };
 
+const withCountAliases = (hashtag: any) => ({
+  ...hashtag,
+  postCount: hashtag.postsCount || 0,
+  totalPostsCount: (hashtag.postsCount || 0) + (hashtag.reelsCount || 0),
+});
+
 export class HashtagService {
   async syncText(text: string, sourceType: SourceType): Promise<string[]> {
     logger.info(`[HashtagService.syncText] Called with text: "${text}", sourceType: ${sourceType}`);
@@ -61,8 +67,9 @@ export class HashtagService {
       .limit(Math.min(limit, 50))
       .lean();
 
-    await cacheService.setJson(cacheKey, result, 120);
-    return result;
+    const normalized = result.map(withCountAliases);
+    await cacheService.setJson(cacheKey, normalized, 120);
+    return normalized;
   }
 
   async trending(limit = 20) {
@@ -75,8 +82,9 @@ export class HashtagService {
       .limit(Math.min(limit, 50))
       .lean();
 
-    await cacheService.setJson(cacheKey, result, 300);
-    return result;
+    const normalized = result.map(withCountAliases);
+    await cacheService.setJson(cacheKey, normalized, 300);
+    return normalized;
   }
 
   async getFeed(tagOrSlug: string, cursor?: string, limit = 20) {
@@ -93,18 +101,23 @@ export class HashtagService {
     };
     if (cursor) filter._id = { $lt: new Types.ObjectId(cursor) };
 
-    const posts = await Post.find(filter)
+    const [hashtag, posts] = await Promise.all([
+      Hashtag.findOne({ $or: [{ tag }, { slug: tag }] }).lean(),
+      Post.find(filter)
       .populate('user', '_id username fullName profilePhoto')
       .sort({ _id: -1 })
       .limit(pageSize + 1)
-      .lean();
+        .lean(),
+    ]);
 
     const hasNextPage = posts.length > pageSize;
     const items = hasNextPage ? posts.slice(0, -1) : posts;
     const result = {
       tag,
+      hashtag: hashtag ? withCountAliases(hashtag) : null,
       posts: items,
       nextCursor: hasNextPage ? String(items[items.length - 1]._id) : null,
+      hasMore: hasNextPage,
       hasNextPage,
     };
     await cacheService.setJson(cacheKey, result, 120);

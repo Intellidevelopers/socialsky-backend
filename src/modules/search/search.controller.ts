@@ -5,7 +5,12 @@ import { searchService } from './search.service';
 export class SearchController {
   search = async (req: Request, res: Response, next: NextFunction) => {
     try {
-      const data = await searchService.search(new Types.ObjectId((req as any).user.id), String(req.query.q || ''), Number(req.query.limit) || 10);
+      const data = await searchService.search(
+        new Types.ObjectId((req as any).user.id),
+        String(req.query.q || ''),
+        Number(req.query.limit) || 10,
+        req.query.record !== 'false'
+      );
       res.status(200).json({ status: 'success', data });
     } catch (error) {
       next(error);
