@@ -9,6 +9,45 @@ import { User } from '../auth/auth.schema';
 
 // Fields to populate on the post owner and comment/reply authors
 const USER_SELECT = '_id username fullName profilePhoto';
+const FEED_CURSOR_PREFIX = 'feed';
+
+const parseFeedCursor = (cursor?: string) => {
+  if (!cursor) {
+    return {
+      seed: Math.floor(Math.random() * 1000000),
+      offset: 0,
+    };
+  }
+
+  const [prefix, rawSeed, rawOffset] = cursor.split(':');
+  if (prefix !== FEED_CURSOR_PREFIX) {
+    return {
+      seed: Math.floor(Math.random() * 1000000),
+      offset: 0,
+    };
+  }
+
+  const seed = Number(rawSeed);
+  const offset = Number(rawOffset);
+  return {
+    seed: Number.isFinite(seed) ? seed : Math.floor(Math.random() * 1000000),
+    offset: Number.isFinite(offset) && offset > 0 ? Math.floor(offset) : 0,
+  };
+};
+
+const buildFeedCursor = (seed: number, offset: number) => `${FEED_CURSOR_PREFIX}:${seed}:${offset}`;
+
+const seededRandomScore = (seed: number) => ({
+  $divide: [
+    {
+      $mod: [
+        { $add: [{ $toLong: '$createdAt' }, seed] },
+        997,
+      ],
+    },
+    997,
+  ],
+});
 
 export class PostRepository {
   // ── Feed ───────────────────────────────────────────────────────────────────
@@ -19,7 +58,7 @@ export class PostRepository {
   ) {
     const limit = Number(query.limit) || 10;
     const reelsOnly = String(query.reelsOnly) === 'true';
-    const cursor = query.cursor;
+    const { seed, offset } = parseFeedCursor(query.cursor);
 
     // Step 1: Get user's following list and interests
     const [followingDocs, currentUser] = await Promise.all([
@@ -43,10 +82,6 @@ export class PostRepository {
     } else {
       // Return normal posts (not reels)
       baseFilter.isReel = { $ne: true };
-    }
-
-    if (cursor) {
-      baseFilter._id = { $lt: new Types.ObjectId(cursor) };
     }
 
     // Step 3: Create aggregation pipeline that includes both viewed and unviewed posts
@@ -99,7 +134,7 @@ export class PostRepository {
             }
           },
           // 6. Random factor: Add some randomness for variety
-          randomFactor: { $rand: {} }
+          randomFactor: seededRandomScore(seed)
         }
       },
       {
@@ -117,6 +152,7 @@ export class PostRepository {
         }
       },
       { $sort: { totalScore: -1, _id: -1 } },
+      { $skip: offset },
       { $limit: limit + 1 },
       { $lookup: { from: 'users', localField: 'user', foreignField: '_id', as: 'user' } },
       { $unwind: '$user' },
@@ -138,17 +174,25 @@ export class PostRepository {
 
     const hasNextPage = formattedPosts.length > limit;
     const paginatedPosts = hasNextPage ? formattedPosts.slice(0, -1) : formattedPosts;
-    const nextCursor = hasNextPage ? paginatedPosts[paginatedPosts.length - 1]._id.toString() : null;
+    const nextCursor = hasNextPage ? buildFeedCursor(seed, offset + paginatedPosts.length) : null;
 
     const preloadVideos: any[] = [];
     if (reelsOnly && paginatedPosts.length > 0) {
       // For reels, preload next 2 videos
-      const preloadFilter: any = { ...baseFilter, _id: { $lt: new Types.ObjectId(paginatedPosts[paginatedPosts.length - 1]._id) } };
-      const preloadPosts = await Post.find(preloadFilter)
-        .populate('user', USER_SELECT)
-        .sort({ _id: -1 })
-        .limit(2)
-        .lean();
+      const preloadPipeline: PipelineStage[] = [
+        { $match: baseFilter },
+        {
+          $addFields: {
+            randomFactor: seededRandomScore(seed)
+          }
+        },
+        { $sort: { randomFactor: -1, _id: -1 } },
+        { $skip: offset + paginatedPosts.length },
+        { $limit: 2 },
+        { $lookup: { from: 'users', localField: 'user', foreignField: '_id', as: 'user' } },
+        { $unwind: '$user' }
+      ];
+      const preloadPosts = await Post.aggregate(preloadPipeline);
       preloadVideos.push(...preloadPosts);
     }
 
@@ -167,7 +211,7 @@ export class PostRepository {
     query: FeedQueryDto
   ) {
     const limit = Number(query.limit) || 20;
-    const cursor = query.cursor;
+    const { seed, offset } = parseFeedCursor(query.cursor);
     const isDummyUser = requestingUserId.toString() === '000000000000000000000000';
 
     // Step 1: Get user's following list and interests if not dummy
@@ -193,10 +237,6 @@ export class PostRepository {
     if (!isDummyUser) {
       baseFilter.notInterestedBy = { $ne: requestingUserId };
     }
-    if (cursor) {
-      baseFilter._id = { $lt: new Types.ObjectId(cursor) };
-    }
-
     // Step 3: Use aggregation pipeline to calculate scores and sort
     let sortStage: any;
     if (type === 'new') {
@@ -257,7 +297,7 @@ export class PostRepository {
             }
           },
           // 6. Random factor: Add some randomness for variety
-          randomFactor: { $rand: {} }
+          randomFactor: seededRandomScore(seed)
         }
       },
       {
@@ -275,6 +315,7 @@ export class PostRepository {
         }
       },
       { $sort: sortStage },
+      { $skip: offset },
       { $limit: limit + 1 },
       { $lookup: { from: 'users', localField: 'user', foreignField: '_id', as: 'user' } },
       { $unwind: '$user' },
@@ -296,18 +337,9 @@ export class PostRepository {
 
     const hasNextPage = formattedPosts.length > limit;
     const paginatedPosts = hasNextPage ? formattedPosts.slice(0, -1) : formattedPosts;
-    const nextCursor = hasNextPage ? paginatedPosts[paginatedPosts.length - 1]._id.toString() : null;
+    const nextCursor = hasNextPage ? buildFeedCursor(seed, offset + paginatedPosts.length) : null;
 
     const preloadVideos: any[] = [];
-    if (paginatedPosts.length > 0) {
-      const preloadFilter: any = { ...baseFilter };
-      const preloadPosts = await Post.find(preloadFilter)
-        .populate('user', USER_SELECT)
-        .sort(sortStage)
-        .limit(2)
-        .lean();
-      preloadVideos.push(...preloadPosts);
-    }
 
     return {
       posts: paginatedPosts,

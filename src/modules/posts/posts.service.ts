@@ -165,6 +165,24 @@ export class PostService {
     };
   }
 
+  private buildFeedPagination(query: FeedQueryDto, resultRaw: any, limit: number) {
+    const cursor = query.cursor || null;
+    const offset = cursor?.startsWith('feed:')
+      ? Number(cursor.split(':')[2]) || 0
+      : ((Number(query.page) || 1) - 1) * limit;
+
+    return {
+      page: Math.floor(offset / limit) + 1,
+      cursor,
+      nextCursor: resultRaw.nextCursor,
+      limit,
+      total: -1,
+      totalPages: -1,
+      hasNextPage: resultRaw.hasNextPage,
+      hasPrevPage: offset > 0,
+    };
+  }
+
   // ── Feed ───────────────────────────────────────────────────────────────────
 
   async getFeed(
@@ -188,6 +206,7 @@ export class PostService {
       posts: formattedPosts,
       nextCursor: resultRaw.nextCursor,
       hasNextPage: resultRaw.hasNextPage,
+      pagination: this.buildFeedPagination(query, resultRaw, limit),
       currentVideo: resultRaw.currentVideo ? this.formatPost(resultRaw.currentVideo as IPost, requestingUserId) : null,
       preloadVideos: (resultRaw.preloadVideos as unknown as IPost[]).map((p) =>
         this.formatPost(p, requestingUserId)
@@ -217,6 +236,7 @@ export class PostService {
       posts: formattedPosts,
       nextCursor: resultRaw.nextCursor,
       hasNextPage: resultRaw.hasNextPage,
+      pagination: this.buildFeedPagination(query, resultRaw, limit),
       currentVideo: resultRaw.currentVideo ? this.formatPost(resultRaw.currentVideo as IPost, requestingUserId) : null,
       preloadVideos: (resultRaw.preloadVideos as unknown as IPost[]).map((p) =>
         this.formatPost(p, requestingUserId)
@@ -243,6 +263,7 @@ export class PostService {
       posts: formattedPosts,
       nextCursor: resultRaw.nextCursor,
       hasNextPage: resultRaw.hasNextPage,
+      pagination: this.buildFeedPagination(query, resultRaw, limit),
     };
   }
 
