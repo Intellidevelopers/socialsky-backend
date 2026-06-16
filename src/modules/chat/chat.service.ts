@@ -259,7 +259,7 @@ export class ChatService {
       replyTo: replyToId ? new Types.ObjectId(replyToId) : undefined,
       forwardFrom: forwardFrom,
       reactions: [],
-      readBy: [userId],
+      readBy: [],
       isDeleted: false,
     };
 
