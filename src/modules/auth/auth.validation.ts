@@ -73,3 +73,7 @@ export const updateProfileSchema = [
 export const publicProfileSchema = [
   param('userId').isMongoId().withMessage('Invalid user ID'),
 ];
+
+export const publicProfileByUsernameSchema = [
+  param('username').isString().notEmpty().withMessage('Username is required'),
+];

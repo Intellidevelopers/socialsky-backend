@@ -64,14 +64,18 @@ export class MentionService {
 
   async autocomplete(query: string, actorId: Types.ObjectId, limit = 10) {
     const sanitized = query.replace(/^@/, '').trim();
-    if (sanitized.length < 1) return [];
+    const pageSize = Math.min(limit, 20);
+    const filter: any = { _id: { $ne: actorId } };
 
-    return User.find({
-      _id: { $ne: actorId },
-      username: { $regex: `^${sanitized.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`, $options: 'i' },
-    })
+    if (sanitized.length > 0) {
+      const regex = { $regex: `^${sanitized.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`, $options: 'i' };
+      filter.$or = [{ username: regex }, { fullName: regex }];
+    }
+
+    return User.find(filter)
       .select('_id username fullName profilePhoto')
-      .limit(Math.min(limit, 20))
+      .sort(sanitized ? { username: 1 } : { createdAt: -1 })
+      .limit(pageSize)
       .lean();
   }
 }

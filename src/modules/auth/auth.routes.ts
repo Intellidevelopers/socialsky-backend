@@ -14,6 +14,7 @@ import {
   verifyPasswordResetOTPSchema,
   updateProfileSchema,
   publicProfileSchema,
+  publicProfileByUsernameSchema,
 } from './auth.validation';
 
 const router = Router();
@@ -28,7 +29,7 @@ router.post('/verify-password-otp', validate(verifyPasswordResetOTPSchema), Auth
 router.post('/reset-password', validate(resetPasswordSchema), AuthController.resetPassword);
 router.get('/check-username', AuthController.checkUsername);
 router.get('/public-profile/:userId', authenticate, validate(publicProfileSchema), AuthController.getPublicProfile);
-router.get('/public-profile/username/:username', authenticate, validate(publicProfileSchema), AuthController.getPublicProfileByUsername);
+router.get('/public-profile/username/:username', authenticate, validate(publicProfileByUsernameSchema), AuthController.getPublicProfileByUsername);
 
 // Protected routes
 router.get('/me', authenticate, AuthController.getProfile);
