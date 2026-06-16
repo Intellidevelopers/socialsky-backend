@@ -19,6 +19,7 @@ export class PostRepository {
   ) {
     const limit = Number(query.limit) || 10;
     const reelsOnly = String(query.reelsOnly) === 'true';
+    const cursor = query.cursor;
 
     // Step 1: Get user's following list and interests
     const [followingDocs, currentUser] = await Promise.all([
@@ -42,6 +43,10 @@ export class PostRepository {
     } else {
       // Return normal posts (not reels)
       baseFilter.isReel = { $ne: true };
+    }
+
+    if (cursor) {
+      baseFilter._id = { $lt: new Types.ObjectId(cursor) };
     }
 
     // Step 3: Create aggregation pipeline that includes both viewed and unviewed posts
@@ -162,6 +167,7 @@ export class PostRepository {
     query: FeedQueryDto
   ) {
     const limit = Number(query.limit) || 20;
+    const cursor = query.cursor;
     const isDummyUser = requestingUserId.toString() === '000000000000000000000000';
 
     // Step 1: Get user's following list and interests if not dummy
@@ -186,6 +192,9 @@ export class PostRepository {
     };
     if (!isDummyUser) {
       baseFilter.notInterestedBy = { $ne: requestingUserId };
+    }
+    if (cursor) {
+      baseFilter._id = { $lt: new Types.ObjectId(cursor) };
     }
 
     // Step 3: Use aggregation pipeline to calculate scores and sort
