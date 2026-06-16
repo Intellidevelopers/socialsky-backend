@@ -81,7 +81,7 @@ export class PostRepository {
           // 4. Interest score: Match post hashtags with user interests
           interestScore: {
             $multiply: [
-              { $size: { $setIntersection: ['$hashtags', userInterests] } },
+              { $size: { $setIntersection: [{ $ifNull: ['$hashtags', []] }, userInterests] } },
               15
             ]
           },
@@ -235,7 +235,7 @@ export class PostRepository {
           // 4. Interest score: Match post hashtags with user interests if not dummy
           interestScore: isDummyUser ? 0 : {
             $multiply: [
-              { $size: { $setIntersection: ['$hashtags', userInterests] } },
+              { $size: { $setIntersection: [{ $ifNull: ['$hashtags', []] }, userInterests] } },
               15
             ]
           },
