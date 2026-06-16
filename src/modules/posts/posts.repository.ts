@@ -162,24 +162,31 @@ export class PostRepository {
     query: FeedQueryDto
   ) {
     const limit = Number(query.limit) || 20;
+    const isDummyUser = requestingUserId.toString() === '000000000000000000000000';
 
-    // Step 1: Get user's following list and interests
-    const [followingDocs, currentUser] = await Promise.all([
-      Follow.find({ follower: requestingUserId }).select('following'),
-      User.findById(requestingUserId).select('interests')
-    ]);
-    const followingIds = followingDocs.map(f => f.following);
-    const userInterests = currentUser?.interests || [];
+    // Step 1: Get user's following list and interests if not dummy
+    let followingIds: Types.ObjectId[] = [];
+    let userInterests: string[] = [];
+    if (!isDummyUser) {
+      const [followingDocs, currentUser] = await Promise.all([
+        Follow.find({ follower: requestingUserId }).select('following'),
+        User.findById(requestingUserId).select('interests')
+      ]);
+      followingIds = followingDocs.map(f => f.following);
+      userInterests = currentUser?.interests || [];
+    }
 
-    // Step 2: Build base filter (include all posts, not just unviewed)
+    // Step 2: Build base filter
     const baseFilter: Record<string, unknown> = {
       isDeleted: false,
       visibility: 'public',
       isReel: true,
       mediaType: 'video',
-      mediaProcessingStatus: 'ready',
-      notInterestedBy: { $ne: requestingUserId }
+      mediaProcessingStatus: 'ready'
     };
+    if (!isDummyUser) {
+      baseFilter.notInterestedBy = { $ne: requestingUserId };
+    }
 
     // Step 3: Use aggregation pipeline to calculate scores and sort
     let sortStage: any;
@@ -196,8 +203,8 @@ export class PostRepository {
       { $match: baseFilter },
       {
         $addFields: {
-          // 1. Follow score: Boost posts from people the user follows
-          followScore: {
+          // 1. Follow score: Boost posts from people the user follows if not dummy
+          followScore: isDummyUser ? 10 : {
             $cond: {
               if: { $in: ['$user', followingIds as any] },
               then: 50,
@@ -225,15 +232,15 @@ export class PostRepository {
               }
             ]
           },
-          // 4. Interest score: Match post hashtags with user interests
-          interestScore: {
+          // 4. Interest score: Match post hashtags with user interests if not dummy
+          interestScore: isDummyUser ? 0 : {
             $multiply: [
               { $size: { $setIntersection: ['$hashtags', userInterests] } },
               15
             ]
           },
-          // 5. Viewed penalty: Penalize already viewed posts a bit, but still include them
-          viewedPenalty: {
+          // 5. Viewed penalty: Penalize already viewed posts if not dummy
+          viewedPenalty: isDummyUser ? 0 : {
             $cond: {
               if: { $in: [requestingUserId, { $ifNull: ['$viewedBy', []] }] },
               then: -20,

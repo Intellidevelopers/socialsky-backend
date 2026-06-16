@@ -127,9 +127,11 @@ export const startWorkers = async () => {
     env.QUEUES.FEED_REFRESH,
     async (job) => {
       if (job.name !== 'refresh-global-feeds') return;
-      await postRepository.getGlobalFeed('trending', { page: 1, limit: 50, reelsOnly: true });
-      await postRepository.getGlobalFeed('recommended', { page: 1, limit: 50, reelsOnly: true });
-      await postRepository.getGlobalFeed('new', { page: 1, limit: 50, reelsOnly: true });
+      // Create dummy user ID for feed worker (no real user associated)
+      const dummyUserId = new Types.ObjectId('000000000000000000000000');
+      await postRepository.getGlobalFeed(dummyUserId, 'trending', { page: 1, limit: 50, reelsOnly: true });
+      await postRepository.getGlobalFeed(dummyUserId, 'recommended', { page: 1, limit: 50, reelsOnly: true });
+      await postRepository.getGlobalFeed(dummyUserId, 'new', { page: 1, limit: 50, reelsOnly: true });
     },
     { connection, limiter: { max: 1, duration: 10000 } }
   );
