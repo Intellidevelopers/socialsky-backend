@@ -99,6 +99,23 @@ export class PostService {
     const bookmarks = post.bookmarks || [];
     const comments = post.comments || [];
 
+    // Calculate thumbnail using same logic as the virtual
+    let thumbnail: string | null = null;
+    if (post.mediaThumbnail) {
+      thumbnail = post.mediaThumbnail;
+    } else if (post.thumbnails && post.thumbnails.medium) {
+      thumbnail = post.thumbnails.medium;
+    } else if (post.media && post.media.length > 0) {
+      const firstMedia = post.media[0];
+      if (firstMedia.thumbnail) {
+        thumbnail = firstMedia.thumbnail;
+      } else if (firstMedia.url) {
+        thumbnail = firstMedia.url;
+      }
+    } else if (post.mediaUrl) {
+      thumbnail = post.mediaUrl;
+    }
+
     return {
       _id:           post._id,
       user:          post.user as unknown as IPopulatedUser,
@@ -123,6 +140,7 @@ export class PostService {
       viewsCount:    post.views || 0,
       isLiked:       likes.map(String).includes(userId),
       isBookmarked:  bookmarks.map(String).includes(userId),
+      thumbnail,
       createdAt:     post.createdAt,
       updatedAt:     post.updatedAt,
     };
