@@ -78,6 +78,16 @@ export class NotificationService {
             body = `${senderName} bookmarked your post`;
             break;
           case 'mention':
+          case 'mention_post':
+            body = `${senderName} mentioned you in a post`;
+            break;
+          case 'mention_reel':
+            body = `${senderName} mentioned you in a reel`;
+            break;
+          case 'mention_story':
+            body = `${senderName} mentioned you in a story`;
+            break;
+          case 'mention_comment':
             body = `${senderName} mentioned you in a comment`;
             break;
           case 'new_post':
