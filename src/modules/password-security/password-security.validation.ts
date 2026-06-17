@@ -17,7 +17,7 @@ export const sendTwoFactorEmailCodeSchema = [
 
 export const enableTwoFactorEmailSchema = [
   body('email').optional().isEmail().withMessage('Please provide a valid email'),
-  body('code').isLength({ min: 4, max: 4 }).withMessage('Code must be 4 digits'),
+  body('code').isLength({ min: 6, max: 6 }).withMessage('Code must be 6 digits'),
 ];
 
 export const updateSecurityEmailsSchema = [

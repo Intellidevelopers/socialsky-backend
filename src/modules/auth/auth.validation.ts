@@ -14,7 +14,7 @@ export const loginSchema = [
 
 export const verifyOTPSchema = [
   body('email').isEmail().withMessage('Please provide a valid email'),
-  body('otp').isLength({ min: 4, max: 4 }).withMessage('OTP must be 4 digits'),
+  body('otp').isLength({ min: 6, max: 6 }).withMessage('OTP must be 6 digits'),
 ];
 
 export const resendOTPSchema = [
@@ -31,7 +31,7 @@ export const forgotPasswordSchema = [
 
 export const resetPasswordSchema = [
   body('email').isEmail().withMessage('Please provide a valid email'),
-  body('otp').isLength({ min: 4, max: 4 }).withMessage('OTP must be 4 digits'),
+  body('otp').isLength({ min: 6, max: 6 }).withMessage('OTP must be 6 digits'),
   body('password')
     .isLength({ min: 8 })
     .withMessage('Password must be at least 8 characters long'),
@@ -39,7 +39,7 @@ export const resetPasswordSchema = [
 
 export const verifyPasswordResetOTPSchema = [
   body('email').isEmail().withMessage('Please provide a valid email'),
-  body('otp').isLength({ min: 4, max: 4 }).withMessage('OTP must be 4 digits'),
+  body('otp').isLength({ min: 6, max: 6 }).withMessage('OTP must be 6 digits'),
 ];
 
 export const updateProfileSchema = [
