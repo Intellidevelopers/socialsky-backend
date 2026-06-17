@@ -247,11 +247,37 @@ const PostSchema = new Schema<IPost>(
 
 // ── Virtuals ──────────────────────────────────────────────────────────────────
 PostSchema.virtual('likesCount').get(function () {
-  return this.likes.length;
+  return (this.likes || []).length;
 });
 
 PostSchema.virtual('commentsCount').get(function () {
-  return this.comments.filter((c) => !c.isDeleted).length;
+  return (this.comments || []).filter((c) => !c.isDeleted).length;
+});
+
+PostSchema.virtual('thumbnail').get(function () {
+  // Try mediaThumbnail first
+  if (this.mediaThumbnail) {
+    return this.mediaThumbnail;
+  }
+  // Try thumbnails.medium
+  if (this.thumbnails && this.thumbnails.medium) {
+    return this.thumbnails.medium;
+  }
+  // Try first media item
+  if (this.media && this.media.length > 0) {
+    const firstMedia = this.media[0];
+    if (firstMedia.thumbnail) {
+      return firstMedia.thumbnail;
+    }
+    if (firstMedia.url) {
+      return firstMedia.url;
+    }
+  }
+  // Try mediaUrl
+  if (this.mediaUrl) {
+    return this.mediaUrl;
+  }
+  return null;
 });
 
 // ── Compound indexes for feed queries ─────────────────────────────────────────

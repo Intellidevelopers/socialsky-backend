@@ -137,4 +137,35 @@ export class EmailService {
       logger.error('Error sending login alert email:', error);
     }
   }
+
+  /**
+   * Send Two-Factor Authentication Code Email
+   */
+  static async sendTwoFactorEmailCode(email: string, otp: string): Promise<void> {
+    try {
+      const mailOptions = {
+        from: env.SMTP.FROM,
+        to: email,
+        subject: 'SocialSky - Two-Factor Authentication Code',
+        html: `
+          <div style="font-family: Arial, sans-serif; max-width: 600px; margin: auto; padding: 20px; border: 1px solid #ddd; border-radius: 10px;">
+            <h2 style="color: #333;">Two-Factor Authentication Code</h2>
+            <p>Use the following code to set up email-based 2FA:</p>
+            <div style="font-size: 32px; font-weight: bold; color: #007bff; letter-spacing: 5px; text-align: center; padding: 20px; background: #f9f9f9; border-radius: 5px; margin: 20px 0;">
+              ${otp}
+            </div>
+            <p>This code will expire in 10 minutes.</p>
+            <hr style="border: 0; border-top: 1px solid #eee; margin: 20px 0;">
+            <p style="font-size: 12px; color: #777;">&copy; 2026 SocialSky Inc.</p>
+          </div>
+        `,
+      };
+
+      await this.transporter.sendMail(mailOptions);
+      logger.info(`Two-factor email code sent to ${email}`);
+    } catch (error) {
+      logger.error('Error sending two-factor email code:', error);
+      throw new Error('Could not send two-factor authentication email');
+    }
+  }
 }

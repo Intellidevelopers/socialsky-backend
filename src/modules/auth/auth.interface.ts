@@ -1,5 +1,56 @@
 import { Document, Types } from 'mongoose';
 
+export interface IPrivacySettings {
+  privateAccount: boolean;
+  readReceipts: boolean;
+  profileDiscovery: boolean;
+}
+
+export interface IPasswordSecurity {
+  twoFactorEnabled: boolean;
+  twoFactorMethod?: 'email' | 'app';
+  twoFactorSecret?: string;
+  securityEmails: {
+    loginAlerts: boolean;
+    passwordChanges: boolean;
+    twoFactorChanges: boolean;
+    suspiciousActivity: boolean;
+  };
+}
+
+export interface IDevice {
+  _id: Types.ObjectId;
+  name: string;
+  type: 'mobile' | 'desktop' | 'tablet' | 'ios' | 'android' | 'web' | 'windows' | 'macos' | 'linux';
+  location?: string;
+  lastActive: Date;
+  isCurrent: boolean;
+  deviceId?: string;
+  ipAddress?: string;
+  userAgent?: string;
+}
+
+export interface IWatchHistoryItem {
+  _id: Types.ObjectId;
+  postId: Types.ObjectId;
+  watchedAt: Date;
+  progress?: number;
+}
+
+export interface IContentPreferences {
+  restrictedMode: boolean;
+  autoCaptions: boolean;
+  muteOnOpen: boolean;
+  filterKeywords: string[];
+  searchPreferences: {
+    safeSearch: boolean;
+    hideSensitiveContent: boolean;
+    saveSearchHistory: boolean;
+    showTrendingSearches: boolean;
+    showPeopleSuggestions: boolean;
+  };
+}
+
 export interface IUser extends Document {
   fullName?: string;
   username?: string;
@@ -18,7 +69,15 @@ export interface IUser extends Document {
   link1?: string;
   link2?: string;
   interests?: string[];
-  storyNotificationsFrom?: Types.ObjectId[]; // Users current user wants notifications from
+  storyNotificationsFrom?: Types.ObjectId[];
+  blockedUsers?: Types.ObjectId[];
+  
+  privacy: IPrivacySettings;
+  passwordSecurity: IPasswordSecurity;
+  devices: IDevice[];
+  watchHistory: IWatchHistoryItem[];
+  contentPreferences: IContentPreferences;
+  
   createdAt: Date;
   updatedAt: Date;
 }

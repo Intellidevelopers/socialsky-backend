@@ -14,7 +14,7 @@ export class OTPService {
   /**
    * Store OTP in Redis
    */
-  static async storeOTP(email: string, otp: string, type: 'auth' | 'password' = 'auth'): Promise<void> {
+  static async storeOTP(email: string, otp: string, type: 'auth' | 'password' | '2fa-email' = 'auth'): Promise<void> {
     try {
       await redisClient.set(`otp:${type}:${email}`, otp, {
         EX: this.OTP_EXPIRY,
@@ -31,7 +31,7 @@ export class OTPService {
   static async verifyOTP(
     email: string,
     otp: string,
-    type: 'auth' | 'password' = 'auth',
+    type: 'auth' | 'password' | '2fa-email' = 'auth',
     deleteAfter: boolean = true
   ): Promise<boolean> {
     try {

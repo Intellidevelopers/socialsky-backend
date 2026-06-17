@@ -114,6 +114,7 @@ export interface IPost extends Document {
   // Virtuals
   likesCount: number;
   commentsCount: number;
+  thumbnail: string | null;
 }
 
 // ── Populated variants (used in responses) ─────────────────────────────────────
@@ -172,6 +173,7 @@ export interface IPopulatedPost {
   viewsCount: number;
   isLiked: boolean;
   isBookmarked: boolean;
+  thumbnail: string | null;
   createdAt: Date;
   updatedAt: Date;
 }

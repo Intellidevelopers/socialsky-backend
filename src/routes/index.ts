@@ -13,6 +13,11 @@ import walletRoutes from '../modules/wallet/wallet.routes';
 import mentionRoutes from '../modules/mentions/mention.routes';
 import hashtagRoutes from '../modules/hashtags/hashtag.routes';
 import searchRoutes from '../modules/search/search.routes';
+import privacySafetyRoutes from '../modules/privacy-safety/privacy-safety.routes';
+import deviceManagementRoutes from '../modules/device-management/device-management.routes';
+import watchHistoryRoutes from '../modules/watch-history/watch-history.routes';
+import contentPreferencesRoutes from '../modules/content-preferences/content-preferences.routes';
+import passwordSecurityRoutes from '../modules/password-security/password-security.routes';
 
 const router = Router();
 
@@ -31,5 +36,12 @@ router.use('/wallet', walletRoutes);
 router.use('/mentions', mentionRoutes);
 router.use('/hashtags', hashtagRoutes);
 router.use('/search', searchRoutes);
+
+// New routes
+router.use('/settings', privacySafetyRoutes);
+router.use('/settings', deviceManagementRoutes);
+router.use('/settings', watchHistoryRoutes);
+router.use('/settings', contentPreferencesRoutes);
+router.use('/security', passwordSecurityRoutes);
 
 export default router;

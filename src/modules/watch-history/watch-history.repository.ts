@@ -1,0 +1,106 @@
+import { User } from '../auth/auth.schema';
+import Post from '../posts/posts.schema';
+import { IWatchHistoryItem } from '../auth/auth.interface';
+import { Types } from 'mongoose';
+import { WatchHistoryResponseItem } from './watch-history.types';
+
+export const getWatchHistory = async (
+  userId: string, 
+  limit: number = 50, 
+  offset: number = 0
+): Promise<WatchHistoryResponseItem[]> => {
+  const user = await User.findById(userId, {
+    watchHistory: { $slice: [offset, limit] }
+  });
+  
+  if (!user || !(user.watchHistory || []).length) return [];
+  
+  // Extract post IDs to fetch
+  const postIds = (user.watchHistory || []).map(item => item.postId);
+  
+  // Fetch posts
+  const posts = await Post.find({ _id: { $in: postIds } })
+    .select('_id mediaThumbnail mediaUrl media thumbnails views mediaType user')
+    .populate('user', '_id fullName username profilePhoto');
+  
+  // Create map for quick lookup
+  const postMap = new Map(
+    posts.map(post => [post._id.toString(), post])
+  );
+  
+  // Merge watch history with post data
+  const historyWithPosts = (user.watchHistory || []).map(item => ({
+    _id: item._id,
+    postId: item.postId,
+    watchedAt: item.watchedAt,
+    progress: item.progress,
+    post: postMap.get(item.postId.toString()) || undefined
+  }));
+  
+  return historyWithPosts;
+};
+
+export const addToWatchHistory = async (
+  userId: string, 
+  postId: string, 
+  progress: number = 0
+): Promise<IWatchHistoryItem> => {
+  const existingUser = await User.findOne({
+    _id: userId,
+    'watchHistory.postId': new Types.ObjectId(postId)
+  });
+
+  if (existingUser) {
+    // Update existing entry
+    const user = await User.findOneAndUpdate(
+      { _id: userId, 'watchHistory.postId': new Types.ObjectId(postId) },
+      { 
+        $set: { 
+          'watchHistory.$.watchedAt': new Date(), 
+          'watchHistory.$.progress': progress 
+        }
+      },
+      { returnDocument: 'after' }
+    );
+    if (!user) throw new Error('User not found');
+    const item = (user.watchHistory || []).find(
+      h => h.postId.toString() === postId
+    );
+    if (!item) throw new Error('Watch history item not found');
+    return item;
+  } else {
+    // Add new entry
+    const newItem = {
+      _id: new Types.ObjectId(),
+      postId: new Types.ObjectId(postId),
+      watchedAt: new Date(),
+      progress: progress
+    };
+    const user = await User.findByIdAndUpdate(
+      userId,
+      { $push: { watchHistory: { $each: [newItem], $position: 0 } } },
+      { returnDocument: 'after' }
+    );
+    if (!user) throw new Error('User not found');
+    return (user.watchHistory || [])[0];
+  }
+};
+
+export const removeFromWatchHistory = async (
+  userId: string, 
+  historyItemId: string
+): Promise<boolean> => {
+  const result = await User.updateOne(
+    { _id: userId },
+    { $pull: { watchHistory: { _id: new Types.ObjectId(historyItemId) } } }
+  );
+  return result.modifiedCount > 0;
+};
+
+export const clearWatchHistory = async (userId: string): Promise<boolean> => {
+  const result = await User.updateOne(
+    { _id: userId },
+    { $set: { watchHistory: [] } }
+  );
+  return result.modifiedCount > 0;
+};

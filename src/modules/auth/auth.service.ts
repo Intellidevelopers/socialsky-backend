@@ -1,6 +1,7 @@
 import bcrypt from 'bcrypt';
 import jwt from 'jsonwebtoken';
 import * as AuthRepository from './auth.repository';
+import * as PasswordSecurityRepository from '../password-security/password-security.repository';
 import { RegisterDTO, LoginDTO, ForgotPasswordDTO, ResetPasswordDTO, UpdateProfileDTO } from './auth.types';
 import { OTPService } from '../../shared/services/otp.service';
 import { EmailService } from '../../shared/services/email.service';
@@ -123,6 +124,15 @@ export const login = async (credentials: LoginDTO) => {
   // Send email alert (fire and forget)
   EmailService.sendLoginAlertEmail(user.email, 'Mobile App')
     .catch(err => console.error('[LOGIN] Email alert error:', err));
+
+  // Log security event (fire and forget)
+  if (user.passwordSecurity?.securityEmails?.loginAlerts) {
+    PasswordSecurityRepository.createSecurityEmail(user._id.toString(), {
+      title: 'New Login Detected',
+      description: 'A new device logged into your account',
+      type: 'alert',
+    }).catch(err => console.error('[LOGIN] Security email log error:', err));
+  }
 
   return {
     user: {

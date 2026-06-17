@@ -1,8 +1,61 @@
 import mongoose, { Schema } from 'mongoose';
 import bcrypt from 'bcrypt';
-import { IUser } from './auth.interface';
+import { IUser, IPrivacySettings, IPasswordSecurity, IDevice, IWatchHistoryItem, IContentPreferences } from './auth.interface';
 
 const SALT_ROUNDS = 10;
+
+const privacySettingsSchema = new Schema<IPrivacySettings>({
+  privateAccount: { type: Boolean, default: false },
+  readReceipts: { type: Boolean, default: true },
+  profileDiscovery: { type: Boolean, default: true },
+}, { _id: false });
+
+const passwordSecuritySchema = new Schema<IPasswordSecurity>({
+  twoFactorEnabled: { type: Boolean, default: false },
+  twoFactorMethod: { type: String, enum: ['email', 'app'], default: null },
+  twoFactorSecret: { type: String, default: null },
+  securityEmails: {
+    loginAlerts: { type: Boolean, default: true },
+    passwordChanges: { type: Boolean, default: true },
+    twoFactorChanges: { type: Boolean, default: true },
+    suspiciousActivity: { type: Boolean, default: true },
+  },
+}, { _id: false });
+
+const deviceSchema = new Schema<IDevice>({
+  name: { type: String, required: true },
+  type: { 
+    type: String, 
+    enum: ['mobile', 'desktop', 'tablet', 'ios', 'android', 'web', 'windows', 'macos', 'linux'], 
+    required: true 
+  },
+  location: { type: String, default: null },
+  lastActive: { type: Date, default: Date.now },
+  isCurrent: { type: Boolean, default: false },
+  deviceId: { type: String, default: null },
+  ipAddress: { type: String, default: null },
+  userAgent: { type: String, default: null },
+});
+
+const watchHistoryItemSchema = new Schema<IWatchHistoryItem>({
+  postId: { type: Schema.Types.ObjectId, ref: 'Post', required: true },
+  watchedAt: { type: Date, default: Date.now },
+  progress: { type: Number, default: 0 },
+});
+
+const contentPreferencesSchema = new Schema<IContentPreferences>({
+  restrictedMode: { type: Boolean, default: false },
+  autoCaptions: { type: Boolean, default: true },
+  muteOnOpen: { type: Boolean, default: false },
+  filterKeywords: { type: [String], default: [] },
+  searchPreferences: {
+    safeSearch: { type: Boolean, default: true },
+    hideSensitiveContent: { type: Boolean, default: false },
+    saveSearchHistory: { type: Boolean, default: true },
+    showTrendingSearches: { type: Boolean, default: true },
+    showPeopleSuggestions: { type: Boolean, default: true },
+  },
+}, { _id: false });
 
 const userSchema = new Schema<IUser>(
   {
@@ -24,6 +77,13 @@ const userSchema = new Schema<IUser>(
     link2: { type: String, default: null },
     interests: { type: [String], default: [] },
     storyNotificationsFrom: [{ type: Schema.Types.ObjectId, ref: 'User' }],
+    blockedUsers: [{ type: Schema.Types.ObjectId, ref: 'User' }],
+    
+    privacy: { type: privacySettingsSchema, default: () => ({}) },
+    passwordSecurity: { type: passwordSecuritySchema, default: () => ({}) },
+    devices: { type: [deviceSchema], default: [] },
+    watchHistory: { type: [watchHistoryItemSchema], default: [] },
+    contentPreferences: { type: contentPreferencesSchema, default: () => ({}) },
   },
   { timestamps: true }
 );
