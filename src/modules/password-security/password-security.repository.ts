@@ -15,9 +15,24 @@ export const updateTwoFactorSettings = async (
   userId: string, 
   settings: Partial<IUser['passwordSecurity']>
 ): Promise<IUser | null> => {
+  const $set: any = {};
+  const $unset: any = {};
+
+  for (const [key, value] of Object.entries(settings)) {
+    if (value === undefined) {
+      $unset[`passwordSecurity.${key}`] = '';
+    } else {
+      $set[`passwordSecurity.${key}`] = value;
+    }
+  }
+
+  const update: any = {};
+  if (Object.keys($set).length) update.$set = $set;
+  if (Object.keys($unset).length) update.$unset = $unset;
+
   return User.findByIdAndUpdate(
     userId, 
-    { $set: { passwordSecurity: settings } }, 
+    update, 
     { returnDocument: 'after' }
   );
 };
