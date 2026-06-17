@@ -61,7 +61,7 @@ export const setupTwoFactorApp = async (userId: string) => {
   if (!user) throw new Error('User not found');
 
   const secret = speakeasy.generateSecret({
-    name: `SocialSky (${user.email})`,
+    name: `SocialSky`,
   });
 
   const qrCodeUrl = await QRCode.toDataURL(secret.otpauth_url!);
@@ -72,6 +72,7 @@ export const setupTwoFactorApp = async (userId: string) => {
 
   return {
     secret: secret.base32,
+    otpauthUrl: secret.otpauth_url,
     qrCode: qrCodeUrl,
   };
 };
