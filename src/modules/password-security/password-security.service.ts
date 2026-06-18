@@ -5,6 +5,7 @@ import jwt from 'jsonwebtoken';
 import * as PasswordSecurityRepository from './password-security.repository';
 import * as AuthRepository from '../auth/auth.repository';
 import * as DeviceManagementRepository from '../device-management/device-management.repository';
+import { IDevice } from '../auth/auth.interface';
 import { 
   ChangePasswordDTO, 
   EnableTwoFactorAppDTO, 
@@ -315,7 +316,7 @@ const completeLogin = async (user: any, req?: any) => {
   const userAgent = req?.headers['user-agent'] || 'Unknown';
   const ipAddress = req?.ip || req?.socket?.remoteAddress || 'Unknown';
   
-  let deviceType: any = 'mobile';
+  let deviceType: IDevice['type'] = 'mobile';
   if (userAgent.toLowerCase().includes('iphone')) {
     deviceType = 'ios';
   } else if (userAgent.toLowerCase().includes('android')) {
@@ -344,8 +345,7 @@ const completeLogin = async (user: any, req?: any) => {
       ipAddress,
       lastActive: new Date(),
       isCurrent: true,
-      deviceId: undefined,
-      toObject: undefined
+      deviceId: undefined
     });
   } catch (err) {
     console.error('[LOGIN] Failed to add device:', err);

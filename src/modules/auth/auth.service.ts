@@ -171,8 +171,7 @@ export const login = async (credentials: LoginDTO, req?: Request) => {
       ipAddress,
       lastActive: new Date(),
       isCurrent: true,
-      deviceId: undefined,
-      toObject: undefined
+      deviceId: undefined
     });
   } catch (err) {
     console.error('[LOGIN] Failed to add device:', err);
