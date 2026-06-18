@@ -39,6 +39,7 @@ const formatWatchHistoryPost = (post: any) => {
     thumbnail,
     previewUrl: post.previewUrl,
     text: post.text || '',
+    background: post.background,
   };
 };
 
@@ -58,7 +59,7 @@ export const getWatchHistory = async (
   
   // Fetch posts
   const posts = await Post.find({ _id: { $in: postIds } })
-    .select('_id mediaThumbnail mediaUrl media thumbnails views mediaType user previewUrl text')
+    .select('_id mediaThumbnail mediaUrl media thumbnails views mediaType user previewUrl text background')
     .populate('user', '_id fullName username profilePhoto');
   
   // Create map for quick lookup with formatted post
