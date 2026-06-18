@@ -27,6 +27,19 @@ const keys = {
   egress: (streamId: string) => `live:egress:${streamId}`,
 };
 
+// In-memory fallback data structures
+interface InMemoryStreamData {
+  stream: any;
+  viewers: Set<string>;
+  participants: Map<string, string>;
+  likes: number;
+  gifts: Map<string, number>; // userId -> coins
+  commentCooldowns: Map<string, number>; // userId -> timestamp
+  egressId?: string;
+}
+const inMemoryStreams = new Map<string, InMemoryStreamData>();
+const inMemoryActiveStreams = new Set<string>();
+
 const toObjectId = (id: string | Types.ObjectId) => new Types.ObjectId(id.toString());
 
 export class LivestreamService {
@@ -56,14 +69,35 @@ export class LivestreamService {
     });
 
     const streamId = (stream._id as Types.ObjectId).toString();
+    let egressId: string | undefined;
+    
+    if (stream.isRecorded) {
+      const egress = await liveKitService.startRecording(roomName);
+      egressId = egress?.egressId;
+    }
+    
+    // Initialize in-memory data
+    inMemoryStreams.set(streamId, {
+      stream: this.serializeStream(stream),
+      viewers: new Set(),
+      participants: new Map(),
+      likes: stream.totalLikes || 0,
+      gifts: new Map(),
+      commentCooldowns: new Map(),
+      egressId,
+    });
+    inMemoryActiveStreams.add(streamId);
+    
+    // Try Redis
     if (redisClient.isOpen) {
-      await redisClient.sAdd(keys.active, streamId);
-      await redisClient.set(keys.stream(streamId), JSON.stringify(this.serializeStream(stream)), { EX: 60 * 60 * 24 });
-      if (stream.isRecorded) {
-        const egress = await liveKitService.startRecording(roomName);
-        if (egress?.egressId) {
-          await redisClient.set(keys.egress(streamId), egress.egressId, { EX: 60 * 60 * 24 });
+      try {
+        await redisClient.sAdd(keys.active, streamId);
+        await redisClient.set(keys.stream(streamId), JSON.stringify(this.serializeStream(stream)), { EX: 60 * 60 * 24 });
+        if (egressId) {
+          await redisClient.set(keys.egress(streamId), egressId, { EX: 60 * 60 * 24 });
         }
+      } catch (error) {
+        logger.warn('Redis unavailable, livestream data stored in-memory only:', error);
       }
     }
 
@@ -98,15 +132,32 @@ export class LivestreamService {
     });
 
     let viewerCount = stream.viewerCount;
-    if (redisClient.isOpen) {
-      await redisClient.sAdd(keys.viewers(streamId), userId);
-      await redisClient.hSet(keys.participants(streamId), userId, new Date().toISOString());
-      viewerCount = await redisClient.sCard(keys.viewers(streamId));
-      await liveStreamRepository.updateCounters(streamId, {
-        viewerCount,
-        peakViewerCount: Math.max(stream.peakViewerCount || 0, viewerCount),
-      });
+    
+    // Update in-memory first
+    const inMemoryData = inMemoryStreams.get(streamId);
+    if (inMemoryData) {
+      inMemoryData.viewers.add(userId);
+      inMemoryData.participants.set(userId, new Date().toISOString());
+      viewerCount = inMemoryData.viewers.size;
     }
+    
+    // Try Redis
+    if (redisClient.isOpen) {
+      try {
+        await redisClient.sAdd(keys.viewers(streamId), userId);
+        await redisClient.hSet(keys.participants(streamId), userId, new Date().toISOString());
+        const redisViewerCount = await redisClient.sCard(keys.viewers(streamId));
+        viewerCount = redisViewerCount;
+      } catch (error) {
+        logger.warn('Redis unavailable, using in-memory viewer count:', error);
+      }
+    }
+    
+    // Update database
+    await liveStreamRepository.updateCounters(streamId, {
+      viewerCount,
+      peakViewerCount: Math.max(stream.peakViewerCount || 0, viewerCount),
+    });
 
     SocketService.getIO().to(`live:${streamId}`).emit('live:viewer-count', { streamId, viewerCount });
     return { stream: this.serializeStream(stream), token, liveKitUrl: process.env.LIVEKIT_URL, viewerCount };
@@ -117,11 +168,27 @@ export class LivestreamService {
     if (!stream) return { viewerCount: 0 };
 
     let viewerCount = stream.viewerCount;
-    if (redisClient.isOpen) {
-      await redisClient.sRem(keys.viewers(streamId), userId);
-      viewerCount = await redisClient.sCard(keys.viewers(streamId));
-      await liveStreamRepository.updateCounters(streamId, { viewerCount });
+    
+    // Update in-memory first
+    const inMemoryData = inMemoryStreams.get(streamId);
+    if (inMemoryData) {
+      inMemoryData.viewers.delete(userId);
+      viewerCount = inMemoryData.viewers.size;
     }
+    
+    // Try Redis
+    if (redisClient.isOpen) {
+      try {
+        await redisClient.sRem(keys.viewers(streamId), userId);
+        const redisViewerCount = await redisClient.sCard(keys.viewers(streamId));
+        viewerCount = redisViewerCount;
+      } catch (error) {
+        logger.warn('Redis unavailable, using in-memory viewer count:', error);
+      }
+    }
+    
+    // Update database
+    await liveStreamRepository.updateCounters(streamId, { viewerCount });
 
     SocketService.getIO().to(`live:${streamId}`).emit('live:viewer-count', { streamId, viewerCount });
     return { viewerCount };
@@ -135,11 +202,20 @@ export class LivestreamService {
 
     await this.persistAnalytics(streamId);
 
-    if (redisClient.isOpen) {
-      const egressId = await redisClient.get(keys.egress(streamId));
-      if (egressId) {
-        await liveKitService.stopRecording(egressId);
+    let egressId: string | null = null;
+    const inMemoryData = inMemoryStreams.get(streamId);
+    if (inMemoryData?.egressId) {
+      egressId = inMemoryData.egressId;
+    } else if (redisClient.isOpen) {
+      try {
+        egressId = await redisClient.get(keys.egress(streamId));
+      } catch (error) {
+        logger.warn('Redis unavailable, skipping egress check:', error);
       }
+    }
+    
+    if (egressId) {
+      await liveKitService.stopRecording(egressId);
     }
 
     await liveKitService.deleteRoom(stream.roomName);
@@ -148,8 +224,17 @@ export class LivestreamService {
     const duration = Math.max(0, Math.round((endedAt.getTime() - new Date(startedAt).getTime()) / 1000));
     const ended = await liveStreamRepository.endStream(toObjectId(streamId), toObjectId(hostId), duration);
 
+    // Clean up in-memory
+    inMemoryActiveStreams.delete(streamId);
+    inMemoryStreams.delete(streamId);
+    
+    // Try Redis
     if (redisClient.isOpen) {
-      await redisClient.sRem(keys.active, streamId);
+      try {
+        await redisClient.sRem(keys.active, streamId);
+      } catch (error) {
+        logger.warn('Redis unavailable, skipping cleanup:', error);
+      }
     }
 
     await queueService.enqueueLiveAnalytics(streamId);
@@ -183,9 +268,24 @@ export class LivestreamService {
 
   async likeLive(streamId: string, userId: string, count = 1) {
     const stream = await this.getLiveStreamOrThrow(streamId);
-    const likes = redisClient.isOpen
-      ? await redisClient.incrBy(keys.likes(streamId), Math.max(1, Math.min(Number(count) || 1, 100)))
-      : (stream.totalLikes || 0) + 1;
+    const likeIncrement = Math.max(1, Math.min(Number(count) || 1, 100));
+    let likes = (stream.totalLikes || 0) + likeIncrement;
+    
+    // Update in-memory first
+    const inMemoryData = inMemoryStreams.get(streamId);
+    if (inMemoryData) {
+      inMemoryData.likes += likeIncrement;
+      likes = inMemoryData.likes;
+    }
+    
+    // Try Redis
+    if (redisClient.isOpen) {
+      try {
+        likes = await redisClient.incrBy(keys.likes(streamId), likeIncrement);
+      } catch (error) {
+        logger.warn('Redis unavailable, using in-memory likes:', error);
+      }
+    }
 
     SocketService.getIO().to(`live:${streamId}`).emit('live:like', { streamId, userId, likes });
     return { likes };
@@ -239,8 +339,20 @@ export class LivestreamService {
       platformRevenue,
     });
 
+    // Update in-memory
+    const inMemoryData = inMemoryStreams.get(streamId);
+    if (inMemoryData) {
+      const currentCoins = inMemoryData.gifts.get(senderId) || 0;
+      inMemoryData.gifts.set(senderId, currentCoins + totalCoins);
+    }
+    
+    // Try Redis
     if (redisClient.isOpen) {
-      await redisClient.zIncrBy(keys.gifts(streamId), totalCoins, senderId);
+      try {
+        await redisClient.zIncrBy(keys.gifts(streamId), totalCoins, senderId);
+      } catch (error) {
+        logger.warn('Redis unavailable, using in-memory gifts:', error);
+      }
     }
 
     const payload = { streamId, senderId, gift, quantity: safeQuantity, totalCoins };
@@ -250,21 +362,37 @@ export class LivestreamService {
   }
 
   async getLeaderboard(streamId: string, limit = 20) {
-    if (!redisClient.isOpen) return [];
-
-    const raw = await redisClient.sendCommand([
-      'ZREVRANGE',
-      keys.gifts(streamId),
-      '0',
-      String(Math.max(0, limit - 1)),
-      'WITHSCORES',
-    ]);
-    const values = Array.isArray(raw) ? raw : [];
-    const leaderboard = [];
-    for (let i = 0; i < values.length; i += 2) {
-      leaderboard.push({ userId: String(values[i]), coins: Number(values[i + 1]) || 0 });
+    // Try in-memory first
+    const inMemoryData = inMemoryStreams.get(streamId);
+    if (inMemoryData) {
+      const leaderboard = Array.from(inMemoryData.gifts.entries())
+        .sort(([, a], [, b]) => b - a)
+        .slice(0, limit)
+        .map(([userId, coins]) => ({ userId, coins }));
+      return leaderboard;
     }
-    return leaderboard;
+    
+    // Fall back to Redis
+    if (!redisClient.isOpen) return [];
+    
+    try {
+      const raw = await redisClient.sendCommand([
+        'ZREVRANGE',
+        keys.gifts(streamId),
+        '0',
+        String(Math.max(0, limit - 1)),
+        'WITHSCORES',
+      ]);
+      const values = Array.isArray(raw) ? raw : [];
+      const leaderboard = [];
+      for (let i = 0; i < values.length; i += 2) {
+        leaderboard.push({ userId: String(values[i]), coins: Number(values[i + 1]) || 0 });
+      }
+      return leaderboard;
+    } catch (error) {
+      logger.warn('Redis unavailable, returning empty leaderboard:', error);
+      return [];
+    }
   }
 
   async moderate(streamId: string, moderatorId: string, payload: any) {
@@ -301,13 +429,29 @@ export class LivestreamService {
     const stream = await liveStreamRepository.findById(toObjectId(streamId));
     if (!stream) return null;
 
-    const [viewerCount, uniqueViewers, totalLikes] = redisClient.isOpen
-      ? await Promise.all([
+    let viewerCount = stream.viewerCount || 0;
+    let uniqueViewers = stream.viewerCount || 0;
+    let totalLikes = stream.totalLikes || 0;
+    
+    // Try in-memory first
+    const inMemoryData = inMemoryStreams.get(streamId);
+    if (inMemoryData) {
+      viewerCount = inMemoryData.viewers.size;
+      uniqueViewers = inMemoryData.participants.size;
+      totalLikes = inMemoryData.likes;
+    }
+    // Try Redis if no in-memory data
+    else if (redisClient.isOpen) {
+      try {
+        [viewerCount, uniqueViewers, totalLikes] = await Promise.all([
           redisClient.sCard(keys.viewers(streamId)),
           redisClient.hLen(keys.participants(streamId)),
           redisClient.get(keys.likes(streamId)).then((value) => Number(value) || 0),
-        ])
-      : [stream.viewerCount || 0, stream.viewerCount || 0, stream.totalLikes || 0];
+        ]);
+      } catch (error) {
+        logger.warn('Redis unavailable, using database values for analytics:', error);
+      }
+    }
 
     const analytics = await liveAnalyticsRepository.upsert(toObjectId(streamId), stream.host, {
       viewerCount,
@@ -332,15 +476,24 @@ export class LivestreamService {
   }
 
   async cleanupRedis(streamId: string) {
+    // Clean up in-memory
+    inMemoryStreams.delete(streamId);
+    inMemoryActiveStreams.delete(streamId);
+    
+    // Try Redis
     if (!redisClient.isOpen) return;
-    await redisClient.del([
-      keys.stream(streamId),
-      keys.viewers(streamId),
-      keys.participants(streamId),
-      keys.likes(streamId),
-      keys.gifts(streamId),
-      keys.egress(streamId),
-    ]);
+    try {
+      await redisClient.del([
+        keys.stream(streamId),
+        keys.viewers(streamId),
+        keys.participants(streamId),
+        keys.likes(streamId),
+        keys.gifts(streamId),
+        keys.egress(streamId),
+      ]);
+    } catch (error) {
+      logger.warn('Redis unavailable, skipping cleanup:', error);
+    }
   }
 
   private async getLiveStreamOrThrow(streamId: string) {
@@ -369,11 +522,28 @@ export class LivestreamService {
       throw new Error('Message contains blocked words');
     }
 
-    if (redisClient.isOpen) {
-      const cooldownKey = keys.commentCooldown(streamId, userId);
-      const exists = await redisClient.exists(cooldownKey);
-      if (exists) throw new Error('Please wait before sending another comment');
-      await redisClient.set(cooldownKey, '1', { EX: 2 });
+    const now = Date.now();
+    const cooldownMs = 2000;
+    
+    // Check in-memory cooldown
+    const inMemoryData = inMemoryStreams.get(streamId);
+    if (inMemoryData) {
+      const cooldownEnd = inMemoryData.commentCooldowns.get(userId) || 0;
+      if (cooldownEnd > now) {
+        throw new Error('Please wait before sending another comment');
+      }
+      inMemoryData.commentCooldowns.set(userId, now + cooldownMs);
+    } 
+    // Check Redis cooldown
+    else if (redisClient.isOpen) {
+      try {
+        const cooldownKey = keys.commentCooldown(streamId, userId);
+        const exists = await redisClient.exists(cooldownKey);
+        if (exists) throw new Error('Please wait before sending another comment');
+        await redisClient.set(cooldownKey, '1', { EX: 2 });
+      } catch (error) {
+        logger.warn('Redis unavailable, skipping comment cooldown:', error);
+      }
     }
   }
 

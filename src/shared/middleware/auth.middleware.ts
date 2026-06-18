@@ -1,7 +1,7 @@
 import { Request, Response, NextFunction } from 'express';
 import jwt from 'jsonwebtoken';
 import { env } from '../../config/env';
-import { redisClient } from '../../config/redis';
+import { TokenBlacklistService } from '../services/token-blacklist.service';
 
 export const authenticate = async (req: Request, res: Response, next: NextFunction) => {
   const authHeader = req.headers.authorization;
@@ -16,8 +16,7 @@ export const authenticate = async (req: Request, res: Response, next: NextFuncti
   const token = authHeader.split(' ')[1];
 
   try {
-    // Check if token is blacklisted
-    const isBlacklisted = await redisClient.get(`blacklist:${token}`);
+    const isBlacklisted = await TokenBlacklistService.has(token);
     if (isBlacklisted) {
       return res.status(401).json({
         status: 'error',

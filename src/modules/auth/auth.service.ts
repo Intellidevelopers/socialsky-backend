@@ -13,7 +13,7 @@ import { followService } from '../follow/follow.service';
 import { storyRepository } from '../story/story.repository';
 import { profileViewService } from '../profile-view/profile-view.service';
 import { Types } from 'mongoose';
-import { redisClient } from '../../config/redis';
+import { TokenBlacklistService } from '../../shared/services/token-blacklist.service';
 
 const generateToken = (id: string) => {
   return jwt.sign({ id }, env.JWT.SECRET as string, {
@@ -381,10 +381,7 @@ export const logout = async (token: string, userId: string) => {
     const now = Math.floor(Date.now() / 1000);
     const ttl = decoded.exp - now;
     if (ttl > 0) {
-      // Blacklist token in Redis until it expires
-      await redisClient.set(`blacklist:${token}`, 'true', {
-        EX: ttl,
-      });
+      await TokenBlacklistService.add(token, ttl);
     }
   }
   

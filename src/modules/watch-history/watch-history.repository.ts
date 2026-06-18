@@ -4,6 +4,37 @@ import { IWatchHistoryItem } from '../auth/auth.interface';
 import { Types } from 'mongoose';
 import { WatchHistoryResponseItem } from './watch-history.types';
 
+const formatWatchHistoryPost = (post: any) => {
+  // Calculate thumbnail using same logic as Post schema virtual
+  let thumbnail: string | null = null;
+  if (post.mediaThumbnail) {
+    thumbnail = post.mediaThumbnail;
+  } else if (post.thumbnails && post.thumbnails.medium) {
+    thumbnail = post.thumbnails.medium;
+  } else if (post.media && post.media.length > 0) {
+    const firstMedia = post.media[0];
+    if (firstMedia.thumbnail) {
+      thumbnail = firstMedia.thumbnail;
+    } else if (firstMedia.url) {
+      thumbnail = firstMedia.url;
+    }
+  } else if (post.mediaUrl) {
+    thumbnail = post.mediaUrl;
+  }
+
+  return {
+    _id: post._id,
+    user: post.user,
+    mediaType: post.mediaType,
+    mediaUrl: post.mediaUrl,
+    mediaThumbnail: post.mediaThumbnail,
+    thumbnails: post.thumbnails || {},
+    media: post.media || [],
+    views: post.views || 0,
+    thumbnail,
+  };
+};
+
 export const getWatchHistory = async (
   userId: string, 
   limit: number = 50, 
@@ -23,9 +54,9 @@ export const getWatchHistory = async (
     .select('_id mediaThumbnail mediaUrl media thumbnails views mediaType user')
     .populate('user', '_id fullName username profilePhoto');
   
-  // Create map for quick lookup
+  // Create map for quick lookup with formatted post
   const postMap = new Map(
-    posts.map(post => [post._id.toString(), post])
+    posts.map(post => [post._id.toString(), formatWatchHistoryPost(post)])
   );
   
   // Merge watch history with post data

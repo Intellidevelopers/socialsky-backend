@@ -12,8 +12,13 @@ export interface WatchHistoryResponseItem {
   progress?: number;
   post?: {
     _id: Types.ObjectId;
+    user: any;
     mediaThumbnail?: string | null;
+    thumbnails?: any;
+    media?: any[];
+    mediaUrl?: string | null;
     views: number;
     mediaType: string;
+    thumbnail?: string | null;
   };
 }

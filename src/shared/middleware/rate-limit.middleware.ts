@@ -1,5 +1,6 @@
 import { Request, Response, NextFunction } from 'express';
 import { redisClient } from '../../config/redis';
+import logger from '../logger';
 
 export const rateLimit = (namespace: string, limit: number, windowSeconds: number) => {
   const memory = new Map<string, { count: number; expiresAt: number }>();
@@ -9,12 +10,17 @@ export const rateLimit = (namespace: string, limit: number, windowSeconds: numbe
     const key = `rl:${namespace}:${userId}`;
 
     if (redisClient.isOpen) {
-      const count = await redisClient.incr(key);
-      if (count === 1) await redisClient.expire(key, windowSeconds);
-      if (count > limit) {
-        return res.status(429).json({ status: 'error', message: 'Too many requests' });
+      try {
+        const count = await redisClient.incr(key);
+        if (count === 1) await redisClient.expire(key, windowSeconds);
+        if (count > limit) {
+          return res.status(429).json({ status: 'error', message: 'Too many requests' });
+        }
+        return next();
+      } catch (error) {
+        logger.warn('Redis unavailable, using in-memory rate limiting:', error);
+        // Fall back to in-memory
       }
-      return next();
     }
 
     const now = Date.now();

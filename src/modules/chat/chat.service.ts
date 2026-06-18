@@ -10,26 +10,57 @@ import cloudinary from '../../config/cloudinary';
 import { Chat, Message } from './chat.schema';
 import { SocketService } from '../../shared/services/socket.service';
 
+// In-memory online users fallback
+const onlineUsersInMemory = new Map<string, string>();
+
 export class ChatService {
-  // ── Online Status (Redis) ──────────────────────────────────────────────────
+  // ── Online Status (Redis + In-Memory) ─────────────────────────────────────
 
   async setUserOnline(userId: string, socketId: string) {
+    // Update in-memory
+    onlineUsersInMemory.set(userId, socketId);
+    
+    // Try Redis
     if (redisClient.isOpen) {
-      await redisClient.hSet('online_users', userId, socketId);
+      try {
+        await redisClient.hSet('online_users', userId, socketId);
+      } catch (error) {
+        logger.warn('Redis unavailable, online users stored in-memory only:', error);
+      }
     }
     SocketService.emitToAll('user_online', { userId });
   }
 
   async setUserOffline(userId: string) {
+    // Update in-memory
+    onlineUsersInMemory.delete(userId);
+    
+    // Try Redis
     if (redisClient.isOpen) {
-      await redisClient.hDel('online_users', userId);
+      try {
+        await redisClient.hDel('online_users', userId);
+      } catch (error) {
+        logger.warn('Redis unavailable, online users in-memory only:', error);
+      }
     }
     SocketService.emitToAll('user_offline', { userId });
   }
 
   async getOnlineUsers(userId: Types.ObjectId): Promise<any[]> {
-    if (!redisClient.isOpen) return [];
-    const userIds = await redisClient.hKeys('online_users');
+    let userIds: string[] = [];
+    
+    // Try Redis first
+    if (redisClient.isOpen) {
+      try {
+        userIds = await redisClient.hKeys('online_users');
+      } catch (error) {
+        logger.warn('Redis unavailable, using in-memory online users:', error);
+        userIds = Array.from(onlineUsersInMemory.keys());
+      }
+    } else {
+      userIds = Array.from(onlineUsersInMemory.keys());
+    }
+    
     if (userIds.length === 0) return [];
     
     const users = await authRepository.findUsersByIds(userIds);
