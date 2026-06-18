@@ -1,4 +1,4 @@
-import { body } from 'express-validator';
+import { body, param } from 'express-validator';
 
 export const changePasswordSchema = [
   body('currentPassword').notEmpty().withMessage('Current password is required'),
@@ -25,4 +25,22 @@ export const updateSecurityEmailsSchema = [
   body('passwordChanges').optional().isBoolean().withMessage('passwordChanges must be a boolean'),
   body('twoFactorChanges').optional().isBoolean().withMessage('twoFactorChanges must be a boolean'),
   body('suspiciousActivity').optional().isBoolean().withMessage('suspiciousActivity must be a boolean'),
+];
+
+export const markSecurityEmailReadSchema = [
+  param('emailId').isMongoId().withMessage('Invalid email ID'),
+];
+
+export const verifyTwoFactorAppSchema = [
+  body('tempToken').notEmpty().withMessage('Temporary token is required'),
+  body('code').isLength({ min: 6, max: 6 }).withMessage('Code must be 6 digits'),
+];
+
+export const verifyTwoFactorEmailSchema = [
+  body('tempToken').notEmpty().withMessage('Temporary token is required'),
+  body('code').isLength({ min: 6, max: 6 }).withMessage('Code must be 6 digits'),
+];
+
+export const resendTwoFactorEmailCodeSchema = [
+  body('tempToken').notEmpty().withMessage('Temporary token is required'),
 ];

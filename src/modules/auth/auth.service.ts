@@ -2,6 +2,7 @@ import bcrypt from 'bcrypt';
 import jwt from 'jsonwebtoken';
 import * as AuthRepository from './auth.repository';
 import * as PasswordSecurityRepository from '../password-security/password-security.repository';
+import * as DeviceManagementRepository from '../device-management/device-management.repository';
 import { RegisterDTO, LoginDTO, ForgotPasswordDTO, ResetPasswordDTO, UpdateProfileDTO } from './auth.types';
 import { OTPService } from '../../shared/services/otp.service';
 import { EmailService } from '../../shared/services/email.service';
@@ -14,6 +15,8 @@ import { storyRepository } from '../story/story.repository';
 import { profileViewService } from '../profile-view/profile-view.service';
 import { Types } from 'mongoose';
 import { TokenBlacklistService } from '../../shared/services/token-blacklist.service';
+import { Request } from 'express';
+import { IDevice } from './auth.interface';
 
 const generateToken = (id: string) => {
   return jwt.sign({ id }, env.JWT.SECRET as string, {
@@ -94,7 +97,7 @@ export const resendOTP = async (email: string) => {
   return { message: 'OTP resent successfully' };
 };
 
-export const login = async (credentials: LoginDTO) => {
+export const login = async (credentials: LoginDTO, req?: Request) => {
   const user = await AuthRepository.findUserByEmail(credentials.email);
   if (!user) {
     throw new Error('Invalid credentials');
@@ -109,7 +112,71 @@ export const login = async (credentials: LoginDTO) => {
     throw new Error('Please verify your email first');
   }
 
+  // If 2FA is enabled, return temp token for verification
+  if (user.passwordSecurity?.twoFactorEnabled) {
+    // Send email 2FA code if method is email
+    if (user.passwordSecurity.twoFactorMethod === 'email') {
+      const otp = OTPService.generateOTP();
+      await OTPService.storeOTP(user.email, otp, 'login-2fa');
+      await EmailService.sendTwoFactorEmailCode(user.email, otp);
+    }
+
+    // Generate temp token for 2FA verification
+    const tempToken = jwt.sign(
+      { userId: user._id.toString(), type: '2fa-temp' },
+      env.JWT.SECRET as string,
+      { expiresIn: '10m' }
+    );
+
+    return {
+      requiresTwoFactor: true,
+      twoFactorMethod: user.passwordSecurity.twoFactorMethod,
+      email: user.email,
+      tempToken,
+    };
+  }
+
   const token = generateToken(user._id.toString());
+
+  // Detect device info from request
+  const userAgent = req?.headers['user-agent'] || 'Unknown';
+  const ipAddress = req?.ip || req?.socket?.remoteAddress || 'Unknown';
+  
+  let deviceType: IDevice['type'] = 'mobile';
+  if (userAgent.toLowerCase().includes('iphone')) {
+    deviceType = 'ios';
+  } else if (userAgent.toLowerCase().includes('android')) {
+    deviceType = 'android';
+  } else if (userAgent.toLowerCase().includes('ipad') || userAgent.toLowerCase().includes('tablet')) {
+    deviceType = 'tablet';
+  } else if (userAgent.toLowerCase().includes('windows')) {
+    deviceType = 'windows';
+  } else if (userAgent.toLowerCase().includes('mac')) {
+    deviceType = 'macos';
+  } else if (userAgent.toLowerCase().includes('linux')) {
+    deviceType = 'linux';
+  } else if (userAgent.toLowerCase().includes('chrome') || userAgent.toLowerCase().includes('firefox') || userAgent.toLowerCase().includes('safari')) {
+    deviceType = 'web';
+  } else {
+    deviceType = 'desktop';
+  }
+
+  // Add device to user's devices
+  try {
+    await DeviceManagementRepository.addDevice(user._id.toString(), {
+      name: 'Mobile Device',
+      type: deviceType,
+      location: 'Unknown Location',
+      userAgent,
+      ipAddress,
+      lastActive: new Date(),
+      isCurrent: true,
+      deviceId: undefined,
+      toObject: undefined
+    });
+  } catch (err) {
+    console.error('[LOGIN] Failed to add device:', err);
+  }
 
   // Send Login Notifications (fire and forget)
   if (user.pushToken) {

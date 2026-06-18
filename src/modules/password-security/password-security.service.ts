@@ -1,8 +1,10 @@
 import bcrypt from 'bcrypt';
 import speakeasy from 'speakeasy';
 import QRCode from 'qrcode';
+import jwt from 'jsonwebtoken';
 import * as PasswordSecurityRepository from './password-security.repository';
 import * as AuthRepository from '../auth/auth.repository';
+import * as DeviceManagementRepository from '../device-management/device-management.repository';
 import { 
   ChangePasswordDTO, 
   EnableTwoFactorAppDTO, 
@@ -11,6 +13,7 @@ import {
 } from './password-security.types';
 import { OTPService } from '../../shared/services/otp.service';
 import { EmailService } from '../../shared/services/email.service';
+import { sendPushNotification } from '../../shared/services/push-notification.service';
 import { env } from '../../config/env';
 
 // Helper function to create security email
@@ -203,4 +206,171 @@ export const getSecurityEmailsHistory = async (userId: string) => {
 export const markSecurityEmailAsRead = async (userId: string, emailId: string) => {
   const email = await PasswordSecurityRepository.markSecurityEmailAsRead(emailId, userId);
   return { email };
+};
+
+// Verify 2FA code for login (app method)
+export const verifyTwoFactorApp = async (tempToken: string, code: string, req?: any) => {
+  // Verify temp token
+  const decoded: any = jwt.verify(tempToken, env.JWT.SECRET as string);
+  if (decoded.type !== '2fa-temp') {
+    throw new Error('Invalid token');
+  }
+
+  const user = await AuthRepository.findUserById(decoded.userId);
+  if (!user) {
+    throw new Error('User not found');
+  }
+
+  // Verify TOTP code
+  const verified = speakeasy.totp.verify({
+    secret: user.passwordSecurity?.twoFactorSecret as string,
+    encoding: 'base32',
+    token: code,
+  });
+
+  if (!verified) {
+    throw new Error('Invalid verification code');
+  }
+
+  // Generate final token
+  const token = jwt.sign({ id: user._id }, env.JWT.SECRET as string, {
+    expiresIn: env.JWT.EXPIRES_IN as any,
+  });
+
+  // Add device and send notifications
+  await completeLogin(user, req);
+
+  return {
+    user: {
+      id: user._id,
+      fullName: user.fullName,
+      email: user.email,
+      username: user.username,
+    },
+    token,
+  };
+};
+
+// Verify 2FA code for login (email method)
+export const verifyTwoFactorEmail = async (tempToken: string, code: string, req?: any) => {
+  // Verify temp token
+  const decoded: any = jwt.verify(tempToken, env.JWT.SECRET as string);
+  if (decoded.type !== '2fa-temp') {
+    throw new Error('Invalid token');
+  }
+
+  const user = await AuthRepository.findUserById(decoded.userId);
+  if (!user) {
+    throw new Error('User not found');
+  }
+
+  // Verify OTP
+  const verified = await OTPService.verifyOTP(user.email, code, 'login-2fa', true);
+  if (!verified) {
+    throw new Error('Invalid verification code');
+  }
+
+  // Generate final token
+  const token = jwt.sign({ id: user._id }, env.JWT.SECRET as string, {
+    expiresIn: env.JWT.EXPIRES_IN as any,
+  });
+
+  // Add device and send notifications
+  await completeLogin(user, req);
+
+  return {
+    user: {
+      id: user._id,
+      fullName: user.fullName,
+      email: user.email,
+      username: user.username,
+    },
+    token,
+  };
+};
+
+// Resend 2FA email code
+export const resendTwoFactorEmailCode = async (tempToken: string) => {
+  // Verify temp token
+  const decoded: any = jwt.verify(tempToken, env.JWT.SECRET as string);
+  if (decoded.type !== '2fa-temp') {
+    throw new Error('Invalid token');
+  }
+
+  const user = await AuthRepository.findUserById(decoded.userId);
+  if (!user) {
+    throw new Error('User not found');
+  }
+
+  const otp = OTPService.generateOTP();
+  await OTPService.storeOTP(user.email, otp, 'login-2fa');
+  await EmailService.sendTwoFactorEmailCode(user.email, otp);
+
+  return { message: 'Verification code sent to email' };
+};
+
+// Helper function to complete login after 2FA
+const completeLogin = async (user: any, req?: any) => {
+  // Detect device info from request
+  const userAgent = req?.headers['user-agent'] || 'Unknown';
+  const ipAddress = req?.ip || req?.socket?.remoteAddress || 'Unknown';
+  
+  let deviceType: any = 'mobile';
+  if (userAgent.toLowerCase().includes('iphone')) {
+    deviceType = 'ios';
+  } else if (userAgent.toLowerCase().includes('android')) {
+    deviceType = 'android';
+  } else if (userAgent.toLowerCase().includes('ipad') || userAgent.toLowerCase().includes('tablet')) {
+    deviceType = 'tablet';
+  } else if (userAgent.toLowerCase().includes('windows')) {
+    deviceType = 'windows';
+  } else if (userAgent.toLowerCase().includes('mac')) {
+    deviceType = 'macos';
+  } else if (userAgent.toLowerCase().includes('linux')) {
+    deviceType = 'linux';
+  } else if (userAgent.toLowerCase().includes('chrome') || userAgent.toLowerCase().includes('firefox') || userAgent.toLowerCase().includes('safari')) {
+    deviceType = 'web';
+  } else {
+    deviceType = 'desktop';
+  }
+
+  // Add device to user's devices
+  try {
+    await DeviceManagementRepository.addDevice(user._id.toString(), {
+      name: 'Mobile Device',
+      type: deviceType,
+      location: 'Unknown Location',
+      userAgent,
+      ipAddress,
+      lastActive: new Date(),
+      isCurrent: true,
+      deviceId: undefined,
+      toObject: undefined
+    });
+  } catch (err) {
+    console.error('[LOGIN] Failed to add device:', err);
+  }
+
+  // Send Login Notifications (fire and forget)
+  if (user.pushToken) {
+    sendPushNotification(
+      user.pushToken,
+      'New Login Detected',
+      'A new login was detected on your account. If this was not you, please secure your account.',
+      { type: 'login' }
+    ).catch(err => console.error('[LOGIN] Push notification error:', err));
+  }
+
+  // Send email alert (fire and forget)
+  EmailService.sendLoginAlertEmail(user.email, 'Mobile App')
+    .catch(err => console.error('[LOGIN] Email alert error:', err));
+
+  // Log security event (fire and forget)
+  if (user.passwordSecurity?.securityEmails?.loginAlerts) {
+    PasswordSecurityRepository.createSecurityEmail(user._id.toString(), {
+      title: 'New Login Detected',
+      description: 'A new device logged into your account',
+      type: 'alert',
+    }).catch(err => console.error('[LOGIN] Security email log error:', err));
+  }
 };

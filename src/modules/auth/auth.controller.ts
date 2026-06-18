@@ -42,7 +42,7 @@ export const resendOTP = async (req: Request, res: Response, next: NextFunction)
 
 export const login = async (req: Request, res: Response, next: NextFunction) => {
   try {
-    const result = await AuthService.login(req.body);
+    const result = await AuthService.login(req.body, req);
     res.status(200).json({
       status: 'success',
       data: result,

@@ -102,3 +102,36 @@ export const markSecurityEmailAsRead = async (req: Request, res: Response, next:
     next(error);
   }
 };
+
+// Verify 2FA app code
+export const verifyTwoFactorApp = async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const { tempToken, code } = req.body;
+    const result = await PasswordSecurityService.verifyTwoFactorApp(tempToken, code, req);
+    res.status(200).json({ status: 'success', data: result });
+  } catch (error) {
+    next(error);
+  }
+};
+
+// Verify 2FA email code
+export const verifyTwoFactorEmail = async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const { tempToken, code } = req.body;
+    const result = await PasswordSecurityService.verifyTwoFactorEmail(tempToken, code, req);
+    res.status(200).json({ status: 'success', data: result });
+  } catch (error) {
+    next(error);
+  }
+};
+
+// Resend 2FA email code
+export const resendTwoFactorEmailCode = async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const { tempToken } = req.body;
+    const result = await PasswordSecurityService.resendTwoFactorEmailCode(tempToken);
+    res.status(200).json({ status: 'success', data: result });
+  } catch (error) {
+    next(error);
+  }
+};

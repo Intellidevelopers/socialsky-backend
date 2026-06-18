@@ -19,6 +19,7 @@ export interface IPasswordSecurity {
 }
 
 export interface IDevice {
+  toObject: any;
   _id: Types.ObjectId;
   name: string;
   type: 'mobile' | 'desktop' | 'tablet' | 'ios' | 'android' | 'web' | 'windows' | 'macos' | 'linux';

@@ -3,6 +3,13 @@ import { AddDeviceDTO } from './device-management.types';
 
 export const getDevices = async (userId: string) => {
   const devices = await DeviceManagementRepository.getDevices(userId);
+  // Ensure latest device is marked as current if none are
+  if (devices.length > 0) {
+    const hasCurrent = devices.some(d => d.isCurrent);
+    if (!hasCurrent) {
+      devices[0].isCurrent = true;
+    }
+  }
   return { devices };
 };
 

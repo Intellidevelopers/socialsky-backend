@@ -20,7 +20,7 @@ export class OTPService {
   /**
    * Store OTP - use Redis if available, else in-memory
    */
-  static async storeOTP(email: string, otp: string, type: 'auth' | 'password' | '2fa-email' = 'auth'): Promise<void> {
+  static async storeOTP(email: string, otp: string, type: 'auth' | 'password' | '2fa-email' | 'login-2fa' = 'auth'): Promise<void> {
     const key = `otp:${type}:${email}`;
     const expiresAt = Date.now() + OTP_EXPIRY * 1000;
 
@@ -43,7 +43,7 @@ export class OTPService {
   static async verifyOTP(
     email: string,
     otp: string,
-    type: 'auth' | 'password' | '2fa-email' = 'auth',
+    type: 'auth' | 'password' | '2fa-email' | 'login-2fa' = 'auth',
     deleteAfter: boolean = true
   ): Promise<boolean> {
     const key = `otp:${type}:${email}`;

@@ -2,9 +2,17 @@ import { User } from '../auth/auth.schema';
 import { IDevice } from '../auth/auth.interface';
 import { Types } from 'mongoose';
 
-export const getDevices = async (userId: string): Promise<IDevice[]> => {
+export const getDevices = async (userId: string, currentDeviceId?: string): Promise<IDevice[]> => {
   const user = await User.findById(userId);
-  return user?.devices || [];
+  if (!user) return [];
+
+  // Set isCurrent based on deviceId or default to latest active
+  return user.devices.map(device => {
+    if (currentDeviceId && device.deviceId === currentDeviceId) {
+      return { ...device.toObject(), isCurrent: true };
+    }
+    return device;
+  });
 };
 
 export const logoutDevice = async (userId: string, deviceId: string): Promise<boolean> => {
@@ -32,15 +40,24 @@ export const logoutAllDevices = async (userId: string, excludeDeviceId?: string)
 };
 
 export const addDevice = async (userId: string, device: Omit<IDevice, '_id'>): Promise<IDevice> => {
-  const user = await User.findByIdAndUpdate(
-    userId,
-    { $push: { devices: { ...device, _id: new Types.ObjectId() } } },
-    { returnDocument: 'after' }
-  );
+  const user = await User.findById(userId);
   if (!user) {
     throw new Error('User not found');
   }
-  return user.devices[user.devices.length - 1];
+
+  // Set all devices to not current first
+  user.devices.forEach(d => d.isCurrent = false);
+  
+  // Add new device as current
+  const newDevice = {
+    ...device,
+    _id: new Types.ObjectId(),
+    isCurrent: true,
+  };
+  user.devices.push(newDevice);
+  
+  await user.save();
+  return newDevice;
 };
 
 export const updateDeviceActivity = async (userId: string, deviceId: string): Promise<IDevice | null> => {
