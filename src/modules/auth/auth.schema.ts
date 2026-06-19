@@ -84,6 +84,7 @@ const userSchema = new Schema<IUser>(
     devices: { type: [deviceSchema], default: [] },
     watchHistory: { type: [watchHistoryItemSchema], default: [] },
     contentPreferences: { type: contentPreferencesSchema, default: () => ({}) },
+    tokenVersion: { type: Number, default: 1 },
   },
   { timestamps: true }
 );

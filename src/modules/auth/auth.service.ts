@@ -18,8 +18,8 @@ import { TokenBlacklistService } from '../../shared/services/token-blacklist.ser
 import { Request } from 'express';
 import { IDevice } from './auth.interface';
 
-const generateToken = (id: string) => {
-  return jwt.sign({ id }, env.JWT.SECRET as string, {
+const generateToken = (id: string, tokenVersion: number) => {
+  return jwt.sign({ id, tokenVersion }, env.JWT.SECRET as string, {
     expiresIn: env.JWT.EXPIRES_IN as any,
   });
 };
@@ -71,7 +71,7 @@ export const verifyOTP = async (email: string, otp: string) => {
     throw new Error('User not found');
   }
 
-  const token = generateToken(user._id.toString());
+  const token = generateToken(user._id.toString(), user.tokenVersion);
 
   return { 
     message: 'Email verified successfully',
@@ -136,7 +136,7 @@ export const login = async (credentials: LoginDTO, req?: Request) => {
     };
   }
 
-  const token = generateToken(user._id.toString());
+  const token = generateToken(user._id.toString(), user.tokenVersion);
 
   // Detect device info from request
   const userAgent = req?.headers['user-agent'] || 'Unknown';

@@ -18,7 +18,10 @@ export const getDevices = async (userId: string, currentDeviceId?: string): Prom
 export const logoutDevice = async (userId: string, deviceId: string): Promise<boolean> => {
   const result = await User.updateOne(
     { _id: userId },
-    { $pull: { devices: { _id: new Types.ObjectId(deviceId) } } }
+    { 
+      $pull: { devices: { _id: new Types.ObjectId(deviceId) } },
+      $inc: { tokenVersion: 1 } 
+    }
   );
   return result.modifiedCount > 0;
 };
@@ -34,7 +37,10 @@ export const logoutAllDevices = async (userId: string, excludeDeviceId?: string)
   
   const result = await User.updateOne(
     { _id: userId },
-    { $pull: { devices: filter } }
+    { 
+      $pull: { devices: filter },
+      $inc: { tokenVersion: 1 } 
+    }
   );
   return result.modifiedCount > 0;
 };

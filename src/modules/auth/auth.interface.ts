@@ -79,6 +79,8 @@ export interface IUser extends Document {
   watchHistory: IWatchHistoryItem[];
   contentPreferences: IContentPreferences;
   
+  tokenVersion: number;
+  
   createdAt: Date;
   updatedAt: Date;
 }

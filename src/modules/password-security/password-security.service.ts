@@ -234,7 +234,7 @@ export const verifyTwoFactorApp = async (tempToken: string, code: string, req?: 
   }
 
   // Generate final token
-  const token = jwt.sign({ id: user._id }, env.JWT.SECRET as string, {
+  const token = jwt.sign({ id: user._id, tokenVersion: user.tokenVersion }, env.JWT.SECRET as string, {
     expiresIn: env.JWT.EXPIRES_IN as any,
   });
 
@@ -272,7 +272,7 @@ export const verifyTwoFactorEmail = async (tempToken: string, code: string, req?
   }
 
   // Generate final token
-  const token = jwt.sign({ id: user._id }, env.JWT.SECRET as string, {
+  const token = jwt.sign({ id: user._id, tokenVersion: user.tokenVersion }, env.JWT.SECRET as string, {
     expiresIn: env.JWT.EXPIRES_IN as any,
   });
 
