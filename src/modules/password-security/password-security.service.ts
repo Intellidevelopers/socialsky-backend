@@ -344,9 +344,9 @@ const completeLogin = async (user: any, req?: any) => {
       userAgent,
       ipAddress,
       lastActive: new Date(),
-      isCurrent: true,
-      deviceId: undefined
-    });
+      deviceId: undefined,
+      isCurrent: false
+    }, true);
   } catch (err) {
     console.error('[LOGIN] Failed to add device:', err);
   }

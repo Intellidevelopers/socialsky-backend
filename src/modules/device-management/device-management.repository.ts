@@ -6,12 +6,38 @@ export const getDevices = async (userId: string, currentDeviceId?: string): Prom
   const user = await User.findById(userId);
   if (!user) return [];
 
-  // Set isCurrent based on deviceId or default to latest active
-  return user.devices.map(device => {
-    if (currentDeviceId && device.deviceId === currentDeviceId) {
-      return { ...device.toObject(), isCurrent: true };
-    }
-    return device;
+  // Convert devices to plain objects
+  const devices = user.devices.map(d => d.toObject ? d.toObject() : d);
+  
+  // Find or set current device
+  let currentDevice: IDevice | undefined;
+  
+  // Filter devices to find current one
+  if (currentDeviceId) {
+    currentDevice = devices.find(d => d._id.toString() === currentDeviceId || d.deviceId === currentDeviceId);
+  }
+  
+  // If no current device found, pick first one with isCurrent: true
+  if (!currentDevice) {
+    currentDevice = devices.find(d => d.isCurrent);
+  }
+  
+  // If still no, pick first device
+  if (!currentDevice && devices.length > 0) {
+    currentDevice = devices[0];
+  }
+  
+  // Normalize isCurrent flags: set only the current device's isCurrent to true
+  const normalizedDevices = devices.map(d => ({
+    ...d,
+    isCurrent: currentDevice?._id.toString() === d._id.toString()
+  }));
+  
+  // Sort: current device first, then others by lastActive descending
+  return normalizedDevices.sort((a, b) => {
+    if (a.isCurrent) return -1;
+    if (b.isCurrent) return 1;
+    return new Date(b.lastActive).getTime() - new Date(a.lastActive).getTime();
   });
 };
 
@@ -45,20 +71,17 @@ export const logoutAllDevices = async (userId: string, excludeDeviceId?: string)
   return result.modifiedCount > 0;
 };
 
-export const addDevice = async (userId: string, device: Omit<IDevice, '_id'>): Promise<IDevice> => {
+export const addDevice = async (userId: string, device: Omit<IDevice, '_id'>, markAsCurrent: boolean = false): Promise<IDevice> => {
   const user = await User.findById(userId);
   if (!user) {
     throw new Error('User not found');
   }
 
-  // Set all devices to not current first
-  user.devices.forEach(d => d.isCurrent = false);
-  
-  // Add new device as current
+  // Add new device without changing existing isCurrent statuses
   const newDevice = {
     ...device,
     _id: new Types.ObjectId(),
-    isCurrent: true,
+    isCurrent: markAsCurrent || user.devices.length === 0, // Mark as current if specified or it's first device
   };
   user.devices.push(newDevice);
   

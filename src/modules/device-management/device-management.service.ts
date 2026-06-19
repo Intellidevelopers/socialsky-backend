@@ -3,13 +3,6 @@ import { AddDeviceDTO } from './device-management.types';
 
 export const getDevices = async (userId: string) => {
   const devices = await DeviceManagementRepository.getDevices(userId);
-  // Ensure latest device is marked as current if none are
-  if (devices.length > 0) {
-    const hasCurrent = devices.some(d => d.isCurrent);
-    if (!hasCurrent) {
-      devices[0].isCurrent = true;
-    }
-  }
   return { devices };
 };
 
@@ -19,15 +12,20 @@ export const logoutDevice = async (userId: string, deviceId: string) => {
 };
 
 export const logoutAllDevices = async (userId: string, excludeCurrent: boolean = true) => {
-  const success = await DeviceManagementRepository.logoutAllDevices(userId, excludeCurrent ? undefined : undefined);
+  // Get all devices first to find the current one to exclude
+  const devices = await DeviceManagementRepository.getDevices(userId);
+  const currentDevice = devices.find(d => d.isCurrent);
+  
+  const excludeDeviceId = excludeCurrent && currentDevice ? currentDevice._id.toString() : undefined;
+  
+  const success = await DeviceManagementRepository.logoutAllDevices(userId, excludeDeviceId);
   return { success };
 };
 
 export const addDevice = async (userId: string, deviceData: AddDeviceDTO) => {
   const device = await DeviceManagementRepository.addDevice(userId, { 
     ...deviceData, 
-    isCurrent: true, 
     lastActive: new Date() 
-  });
+  }, true);
   return { device };
 };
