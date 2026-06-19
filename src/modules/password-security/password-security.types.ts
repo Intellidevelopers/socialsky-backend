@@ -14,6 +14,12 @@ export interface EnableTwoFactorEmailDTO {
 
 export interface VerifyTwoFactorDTO {
   code: string;
+  device?: {
+    name?: string;
+    type?: 'mobile' | 'desktop' | 'tablet' | 'ios' | 'android' | 'web' | 'windows' | 'macos' | 'linux';
+    location?: string;
+    deviceId?: string;
+  };
 }
 
 export interface UpdateSecurityEmailsDTO {

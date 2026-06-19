@@ -25,7 +25,8 @@ export const logoutAllDevices = async (userId: string, excludeCurrent: boolean =
 export const addDevice = async (userId: string, deviceData: AddDeviceDTO) => {
   const device = await DeviceManagementRepository.addDevice(userId, { 
     ...deviceData, 
-    lastActive: new Date() 
+    lastActive: new Date(),
+    isCurrent: false // This will be overridden by the repository
   }, true);
   return { device };
 };

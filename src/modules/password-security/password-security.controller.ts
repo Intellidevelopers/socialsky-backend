@@ -106,8 +106,8 @@ export const markSecurityEmailAsRead = async (req: Request, res: Response, next:
 // Verify 2FA app code
 export const verifyTwoFactorApp = async (req: Request, res: Response, next: NextFunction) => {
   try {
-    const { tempToken, code } = req.body;
-    const result = await PasswordSecurityService.verifyTwoFactorApp(tempToken, code, req);
+    const { tempToken, code, device } = req.body;
+    const result = await PasswordSecurityService.verifyTwoFactorApp(tempToken, code, req, device);
     res.status(200).json({ status: 'success', data: result });
   } catch (error) {
     next(error);
@@ -117,8 +117,8 @@ export const verifyTwoFactorApp = async (req: Request, res: Response, next: Next
 // Verify 2FA email code
 export const verifyTwoFactorEmail = async (req: Request, res: Response, next: NextFunction) => {
   try {
-    const { tempToken, code } = req.body;
-    const result = await PasswordSecurityService.verifyTwoFactorEmail(tempToken, code, req);
+    const { tempToken, code, device } = req.body;
+    const result = await PasswordSecurityService.verifyTwoFactorEmail(tempToken, code, req, device);
     res.status(200).json({ status: 'success', data: result });
   } catch (error) {
     next(error);

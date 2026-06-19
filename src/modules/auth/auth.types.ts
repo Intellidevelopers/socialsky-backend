@@ -1,7 +1,14 @@
 import { IUser } from './auth.interface';
 
 export type RegisterDTO = Pick<IUser, 'email' | 'password'> & { fullName?: string; username?: string };
-export type LoginDTO = Pick<IUser, 'email' | 'password'>;
+export type LoginDTO = Pick<IUser, 'email' | 'password'> & {
+  device?: {
+    name?: string;
+    type?: 'mobile' | 'desktop' | 'tablet' | 'ios' | 'android' | 'web' | 'windows' | 'macos' | 'linux';
+    location?: string;
+    deviceId?: string;
+  };
+};
 
 export interface ForgotPasswordDTO {
   email: string;

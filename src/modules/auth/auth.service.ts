@@ -161,16 +161,19 @@ export const login = async (credentials: LoginDTO, req?: Request) => {
     deviceType = 'desktop';
   }
 
+  // Use provided device info or defaults
+  const deviceInfo = credentials.device || {};
+  
   // Add device to user's devices
   try {
     await DeviceManagementRepository.addDevice(user._id.toString(), {
-      name: 'Mobile Device',
-      type: deviceType,
-      location: 'Unknown Location',
+      name: deviceInfo.name || 'Mobile Device',
+      type: deviceInfo.type || deviceType,
+      location: deviceInfo.location || 'Unknown Location',
       userAgent,
       ipAddress,
       lastActive: new Date(),
-      deviceId: undefined,
+      deviceId: deviceInfo.deviceId,
       isCurrent: false
     }, true);
   } catch (err) {

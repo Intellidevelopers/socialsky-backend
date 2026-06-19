@@ -1,6 +1,6 @@
 import mongoose, { Schema } from 'mongoose';
 import bcrypt from 'bcrypt';
-import { IUser, IPrivacySettings, IPasswordSecurity, IDevice, IWatchHistoryItem, IContentPreferences } from './auth.interface';
+import { IUser, IPrivacySettings, IPasswordSecurity, IDevice, IWatchHistoryItem, IContentPreferences, INotificationsSettings } from './auth.interface';
 
 const SALT_ROUNDS = 10;
 
@@ -57,6 +57,15 @@ const contentPreferencesSchema = new Schema<IContentPreferences>({
   },
 }, { _id: false });
 
+const notificationsSettingsSchema = new Schema<INotificationsSettings>({
+  pauseAll: { type: Boolean, default: false },
+  likes: { type: Boolean, default: true },
+  comments: { type: Boolean, default: true },
+  mentions: { type: Boolean, default: true },
+  newFollowers: { type: Boolean, default: true },
+  directMessages: { type: Boolean, default: true },
+}, { _id: false });
+
 const userSchema = new Schema<IUser>(
   {
     fullName: { type: String, default: null },
@@ -84,6 +93,7 @@ const userSchema = new Schema<IUser>(
     devices: { type: [deviceSchema], default: [] },
     watchHistory: { type: [watchHistoryItemSchema], default: [] },
     contentPreferences: { type: contentPreferencesSchema, default: () => ({}) },
+    notifications: { type: notificationsSettingsSchema, default: () => ({}) },
     tokenVersion: { type: Number, default: 1 },
   },
   { timestamps: true }

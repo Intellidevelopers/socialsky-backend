@@ -38,6 +38,15 @@ export interface IWatchHistoryItem {
   progress?: number;
 }
 
+export interface INotificationsSettings {
+  pauseAll: boolean;
+  likes: boolean;
+  comments: boolean;
+  mentions: boolean;
+  newFollowers: boolean;
+  directMessages: boolean;
+}
+
 export interface IContentPreferences {
   restrictedMode: boolean;
   autoCaptions: boolean;
@@ -78,6 +87,7 @@ export interface IUser extends Document {
   devices: IDevice[];
   watchHistory: IWatchHistoryItem[];
   contentPreferences: IContentPreferences;
+  notifications: INotificationsSettings;
   
   tokenVersion: number;
   

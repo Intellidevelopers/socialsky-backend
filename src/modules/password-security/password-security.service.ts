@@ -210,7 +210,7 @@ export const markSecurityEmailAsRead = async (userId: string, emailId: string) =
 };
 
 // Verify 2FA code for login (app method)
-export const verifyTwoFactorApp = async (tempToken: string, code: string, req?: any) => {
+export const verifyTwoFactorApp = async (tempToken: string, code: string, req?: any, deviceInfo?: any) => {
   // Verify temp token
   const decoded: any = jwt.verify(tempToken, env.JWT.SECRET as string);
   if (decoded.type !== '2fa-temp') {
@@ -239,7 +239,7 @@ export const verifyTwoFactorApp = async (tempToken: string, code: string, req?: 
   });
 
   // Add device and send notifications
-  await completeLogin(user, req);
+  await completeLogin(user, req, deviceInfo);
 
   return {
     user: {
@@ -253,7 +253,7 @@ export const verifyTwoFactorApp = async (tempToken: string, code: string, req?: 
 };
 
 // Verify 2FA code for login (email method)
-export const verifyTwoFactorEmail = async (tempToken: string, code: string, req?: any) => {
+export const verifyTwoFactorEmail = async (tempToken: string, code: string, req?: any, deviceInfo?: any) => {
   // Verify temp token
   const decoded: any = jwt.verify(tempToken, env.JWT.SECRET as string);
   if (decoded.type !== '2fa-temp') {
@@ -277,7 +277,7 @@ export const verifyTwoFactorEmail = async (tempToken: string, code: string, req?
   });
 
   // Add device and send notifications
-  await completeLogin(user, req);
+  await completeLogin(user, req, deviceInfo);
 
   return {
     user: {
@@ -311,7 +311,7 @@ export const resendTwoFactorEmailCode = async (tempToken: string) => {
 };
 
 // Helper function to complete login after 2FA
-const completeLogin = async (user: any, req?: any) => {
+const completeLogin = async (user: any, req?: any, deviceInfo?: any) => {
   // Detect device info from request
   const userAgent = req?.headers['user-agent'] || 'Unknown';
   const ipAddress = req?.ip || req?.socket?.remoteAddress || 'Unknown';
@@ -335,16 +335,18 @@ const completeLogin = async (user: any, req?: any) => {
     deviceType = 'desktop';
   }
 
+  const deviceData = deviceInfo || {};
+
   // Add device to user's devices
   try {
     await DeviceManagementRepository.addDevice(user._id.toString(), {
-      name: 'Mobile Device',
-      type: deviceType,
-      location: 'Unknown Location',
+      name: deviceData.name || 'Mobile Device',
+      type: deviceData.type || deviceType,
+      location: deviceData.location || 'Unknown Location',
       userAgent,
       ipAddress,
       lastActive: new Date(),
-      deviceId: undefined,
+      deviceId: deviceData.deviceId,
       isCurrent: false
     }, true);
   } catch (err) {
