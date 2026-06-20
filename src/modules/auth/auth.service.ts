@@ -165,8 +165,9 @@ export const login = async (credentials: LoginDTO, req?: Request) => {
   const deviceInfo = credentials.device || {};
   
   // Add device to user's devices
+  let newDevice;
   try {
-    await DeviceManagementRepository.addDevice(user._id.toString(), {
+    newDevice = await DeviceManagementRepository.addDevice(user._id.toString(), {
       name: deviceInfo.name || 'Mobile Device',
       type: deviceInfo.type || deviceType,
       location: deviceInfo.location || 'Unknown Location',
@@ -174,7 +175,9 @@ export const login = async (credentials: LoginDTO, req?: Request) => {
       ipAddress,
       lastActive: new Date(),
       deviceId: deviceInfo.deviceId,
-      isCurrent: false
+      isCurrent: false,
+      isActivated: false,
+      isFirstDevice: false,
     }, true);
   } catch (err) {
     console.error('[LOGIN] Failed to add device:', err);
@@ -211,6 +214,12 @@ export const login = async (credentials: LoginDTO, req?: Request) => {
       username: user.username,
     },
     token,
+    device: newDevice ? {
+      id: newDevice._id,
+      deviceId: newDevice.deviceId,
+      isActivated: newDevice.isActivated,
+      isFirstDevice: newDevice.isFirstDevice,
+    } : null,
   };
 };
 

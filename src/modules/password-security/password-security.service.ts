@@ -239,7 +239,7 @@ export const verifyTwoFactorApp = async (tempToken: string, code: string, req?: 
   });
 
   // Add device and send notifications
-  await completeLogin(user, req, deviceInfo);
+  const newDevice = await completeLogin(user, req, deviceInfo);
 
   return {
     user: {
@@ -249,6 +249,12 @@ export const verifyTwoFactorApp = async (tempToken: string, code: string, req?: 
       username: user.username,
     },
     token,
+    device: newDevice ? {
+      id: newDevice._id,
+      deviceId: newDevice.deviceId,
+      isActivated: newDevice.isActivated,
+      isFirstDevice: newDevice.isFirstDevice,
+    } : null,
   };
 };
 
@@ -277,7 +283,7 @@ export const verifyTwoFactorEmail = async (tempToken: string, code: string, req?
   });
 
   // Add device and send notifications
-  await completeLogin(user, req, deviceInfo);
+  const newDevice = await completeLogin(user, req, deviceInfo);
 
   return {
     user: {
@@ -287,6 +293,12 @@ export const verifyTwoFactorEmail = async (tempToken: string, code: string, req?
       username: user.username,
     },
     token,
+    device: newDevice ? {
+      id: newDevice._id,
+      deviceId: newDevice.deviceId,
+      isActivated: newDevice.isActivated,
+      isFirstDevice: newDevice.isFirstDevice,
+    } : null,
   };
 };
 
@@ -338,8 +350,9 @@ const completeLogin = async (user: any, req?: any, deviceInfo?: any) => {
   const deviceData = deviceInfo || {};
 
   // Add device to user's devices
+  let newDevice;
   try {
-    await DeviceManagementRepository.addDevice(user._id.toString(), {
+    newDevice = await DeviceManagementRepository.addDevice(user._id.toString(), {
       name: deviceData.name || 'Mobile Device',
       type: deviceData.type || deviceType,
       location: deviceData.location || 'Unknown Location',
@@ -347,7 +360,9 @@ const completeLogin = async (user: any, req?: any, deviceInfo?: any) => {
       ipAddress,
       lastActive: new Date(),
       deviceId: deviceData.deviceId,
-      isCurrent: false
+      isCurrent: false,
+      isActivated: false,
+      isFirstDevice: false,
     }, true);
   } catch (err) {
     console.error('[LOGIN] Failed to add device:', err);
@@ -375,4 +390,6 @@ const completeLogin = async (user: any, req?: any, deviceInfo?: any) => {
       type: 'alert',
     }).catch(err => console.error('[LOGIN] Security email log error:', err));
   }
+
+  return newDevice;
 };

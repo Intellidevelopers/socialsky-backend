@@ -23,10 +23,21 @@ export const logoutAllDevices = async (userId: string, excludeCurrent: boolean =
 };
 
 export const addDevice = async (userId: string, deviceData: AddDeviceDTO) => {
-  const device = await DeviceManagementRepository.addDevice(userId, { 
-    ...deviceData, 
+  const device = await DeviceManagementRepository.addDevice(userId, {
+    ...deviceData,
     lastActive: new Date(),
     isCurrent: false // This will be overridden by the repository
+    ,
+    isActivated: false,
+    isFirstDevice: false
   }, true);
+  return { device };
+};
+
+export const activateDevice = async (userId: string, deviceId: string) => {
+  const device = await DeviceManagementRepository.activateDevice(userId, deviceId);
+  if (!device) {
+    throw new Error('Device not found');
+  }
   return { device };
 };

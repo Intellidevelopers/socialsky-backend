@@ -29,6 +29,8 @@ export interface IDevice {
   deviceId?: string;
   ipAddress?: string;
   userAgent?: string;
+  isActivated: boolean;
+  isFirstDevice: boolean;
 }
 
 export interface IWatchHistoryItem {

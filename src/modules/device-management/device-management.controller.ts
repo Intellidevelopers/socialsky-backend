@@ -41,3 +41,14 @@ export const logoutAllDevices = async (req: Request, res: Response, next: NextFu
     next(error);
   }
 };
+
+export const activateDevice = async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const userId = (req as any).user.id;
+    const deviceId = req.params.deviceId as string;
+    const result = await DeviceManagementService.activateDevice(userId, deviceId);
+    res.status(200).json({ status: 'success', data: result });
+  } catch (error) {
+    next(error);
+  }
+};

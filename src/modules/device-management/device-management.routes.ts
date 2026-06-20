@@ -12,5 +12,6 @@ router.post('/devices', validate(addDeviceSchema), DeviceManagementController.ad
 router.get('/devices', DeviceManagementController.getDevices);
 router.delete('/devices/:deviceId', DeviceManagementController.logoutDevice);
 router.post('/devices/logout-all', DeviceManagementController.logoutAllDevices);
+router.post('/devices/:deviceId/activate', DeviceManagementController.activateDevice);
 
 export default router;

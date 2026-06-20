@@ -42,10 +42,20 @@ export const getDevices = async (userId: string, currentDeviceId?: string): Prom
 };
 
 export const logoutDevice = async (userId: string, deviceId: string): Promise<boolean> => {
+  const user = await User.findById(userId);
+  if (!user) return false;
+  
+  const deviceToRemove = user.devices.find(d => d._id.toString() === deviceId || d.deviceId === deviceId);
+  
+  // Never remove first device
+  if (deviceToRemove?.isFirstDevice) {
+    return false;
+  }
+
   const result = await User.updateOne(
     { _id: userId },
     { 
-      $pull: { devices: { _id: new Types.ObjectId(deviceId) } },
+      $pull: { devices: { _id: new Types.ObjectId(deviceId), isFirstDevice: { $ne: true } } },
       $inc: { tokenVersion: 1 } 
     }
   );
@@ -56,7 +66,7 @@ export const logoutAllDevices = async (userId: string, excludeDeviceId?: string)
   const user = await User.findById(userId);
   if (!user) return false;
   
-  const filter: any = {};
+  const filter: any = { isFirstDevice: { $ne: true } };
   if (excludeDeviceId) {
     filter._id = { $ne: new Types.ObjectId(excludeDeviceId) };
   }
@@ -77,11 +87,27 @@ export const addDevice = async (userId: string, device: Omit<IDevice, '_id'>, ma
     throw new Error('User not found');
   }
 
-  // Add new device without changing existing isCurrent statuses
+  // Check if device already exists by deviceId
+  let existingDevice = device.deviceId ? user.devices.find(d => d.deviceId === device.deviceId) : null;
+  
+  if (existingDevice) {
+    // Update existing device
+    existingDevice.lastActive = new Date();
+    existingDevice.isCurrent = true;
+    existingDevice.userAgent = device.userAgent;
+    existingDevice.ipAddress = device.ipAddress;
+    await user.save();
+    return existingDevice;
+  }
+
+  // Add new device
+  const isFirstDevice = user.devices.length === 0;
   const newDevice = {
     ...device,
     _id: new Types.ObjectId(),
-    isCurrent: markAsCurrent || user.devices.length === 0, // Mark as current if specified or it's first device
+    isCurrent: markAsCurrent || isFirstDevice,
+    isFirstDevice,
+    isActivated: isFirstDevice, // First device is auto-activated
   };
   user.devices.push(newDevice);
   
@@ -97,4 +123,16 @@ export const updateDeviceActivity = async (userId: string, deviceId: string): Pr
   );
   if (!user) return null;
   return user.devices.find(d => d._id.toString() === deviceId) || null;
+};
+
+export const activateDevice = async (userId: string, deviceId: string): Promise<IDevice | null> => {
+  const user = await User.findById(userId);
+  if (!user) return null;
+  
+  const device = user.devices.find(d => d._id.toString() === deviceId || d.deviceId === deviceId);
+  if (!device) return null;
+  
+  device.isActivated = true;
+  await user.save();
+  return device;
 };

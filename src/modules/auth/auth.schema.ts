@@ -35,6 +35,8 @@ const deviceSchema = new Schema<IDevice>({
   deviceId: { type: String, default: null },
   ipAddress: { type: String, default: null },
   userAgent: { type: String, default: null },
+  isActivated: { type: Boolean, default: false },
+  isFirstDevice: { type: Boolean, default: false },
 });
 
 const watchHistoryItemSchema = new Schema<IWatchHistoryItem>({
