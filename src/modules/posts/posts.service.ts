@@ -212,6 +212,11 @@ export class PostService {
     const reelsOnly = String(query.reelsOnly) === 'true';
     const cacheKey = cacheKeys.feed(requestingUserId.toString(), cursor, limit, reelsOnly);
     
+    // If refreshing (no cursor), clear all existing feed caches for the user
+    if (!cursor) {
+      await cacheService.delPattern(`feed:v2:*:${requestingUserId.toString()}:*`);
+    }
+    
     // Only use cache if there's a cursor (pagination, not initial refresh)
     const cached = cursor ? await cacheService.getJson<any>(cacheKey) : null;
     if (cached) return cached;
@@ -233,7 +238,10 @@ export class PostService {
       )
     };
 
-    await cacheService.setJson(cacheKey, result, env.FEED_CACHE_TTL_SECONDS);
+    // Only cache if there's a cursor (for pagination, not initial feed/refresh)
+    if (cursor) {
+      await cacheService.setJson(cacheKey, result, env.FEED_CACHE_TTL_SECONDS);
+    }
     return result;
   }
 
@@ -245,6 +253,11 @@ export class PostService {
     const limit = Number(query.limit) || 20;
     const cursor = query.cursor || null;
     const cacheKey = cacheKeys.globalFeed(type, requestingUserId.toString(), cursor, limit);
+    
+    // If refreshing (no cursor), clear all existing global feed caches for the user
+    if (!cursor) {
+      await cacheService.delPattern(`feed:v2:global:*:${requestingUserId.toString()}:*`);
+    }
     
     // Only use cache if there's a cursor (pagination, not initial refresh)
     const cached = cursor ? await cacheService.getJson<any>(cacheKey) : null;
@@ -265,7 +278,10 @@ export class PostService {
       )
     };
 
-    await cacheService.setJson(cacheKey, result, env.FEED_CACHE_TTL_SECONDS);
+    // Only cache if there's a cursor (for pagination, not initial feed/refresh)
+    if (cursor) {
+      await cacheService.setJson(cacheKey, result, env.FEED_CACHE_TTL_SECONDS);
+    }
     return result;
   }
 
