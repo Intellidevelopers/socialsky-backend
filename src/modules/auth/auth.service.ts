@@ -112,32 +112,6 @@ export const login = async (credentials: LoginDTO, req?: Request) => {
     throw new Error('Please verify your email first');
   }
 
-  // If 2FA is enabled, return temp token for verification
-  if (user.passwordSecurity?.twoFactorEnabled) {
-    // Send email 2FA code if method is email
-    if (user.passwordSecurity.twoFactorMethod === 'email') {
-      const otp = OTPService.generateOTP();
-      await OTPService.storeOTP(user.email, otp, 'login-2fa');
-      await EmailService.sendTwoFactorEmailCode(user.email, otp);
-    }
-
-    // Generate temp token for 2FA verification
-    const tempToken = jwt.sign(
-      { userId: user._id.toString(), type: '2fa-temp' },
-      env.JWT.SECRET as string,
-      { expiresIn: '10m' }
-    );
-
-    return {
-      requiresTwoFactor: true,
-      twoFactorMethod: user.passwordSecurity.twoFactorMethod,
-      email: user.email,
-      tempToken,
-    };
-  }
-
-  const token = generateToken(user._id.toString(), user.tokenVersion);
-
   // Detect device info from request
   const userAgent = req?.headers['user-agent'] || 'Unknown';
   const ipAddress = req?.ip || req?.socket?.remoteAddress || 'Unknown';
@@ -163,14 +137,44 @@ export const login = async (credentials: LoginDTO, req?: Request) => {
 
   // Use provided device info or defaults
   const deviceInfo = credentials.device || {};
+
+  // Check if device or IP is known
+  const deviceId = deviceInfo.deviceId;
+  const isKnownDevice = deviceId && user.devices.some(d => d.deviceId === deviceId);
+  const isKnownIp = user.devices.some(d => d.ipAddress === ipAddress);
+
+  // If 2FA is enabled AND (unknown device OR unknown IP), trigger 2FA
+  if (user.passwordSecurity?.twoFactorEnabled && (!isKnownDevice || !isKnownIp)) {
+    // Send email 2FA code if method is email
+    if (user.passwordSecurity.twoFactorMethod === 'email') {
+      const otp = OTPService.generateOTP();
+      await OTPService.storeOTP(user.email, otp, 'login-2fa');
+      await EmailService.sendTwoFactorEmailCode(user.email, otp);
+    }
+
+    // Generate temp token for 2FA verification
+    const tempToken = jwt.sign(
+      { userId: user._id.toString(), type: '2fa-temp' },
+      env.JWT.SECRET as string,
+      { expiresIn: '10m' }
+    );
+
+    return {
+      requiresTwoFactor: true,
+      twoFactorMethod: user.passwordSecurity.twoFactorMethod,
+      email: user.email,
+      tempToken,
+    };
+  }
+
+  const token = generateToken(user._id.toString(), user.tokenVersion);
   
-  // Add device to user's devices
+  // Add/update device in user's devices
   let newDevice;
   try {
     newDevice = await DeviceManagementRepository.addDevice(user._id.toString(), {
       name: deviceInfo.name || 'Mobile Device',
       type: deviceInfo.type || deviceType,
-      location: deviceInfo.location || 'Unknown Location',
       userAgent,
       ipAddress,
       lastActive: new Date(),

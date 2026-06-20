@@ -355,7 +355,6 @@ const completeLogin = async (user: any, req?: any, deviceInfo?: any) => {
     newDevice = await DeviceManagementRepository.addDevice(user._id.toString(), {
       name: deviceData.name || 'Mobile Device',
       type: deviceData.type || deviceType,
-      location: deviceData.location || 'Unknown Location',
       userAgent,
       ipAddress,
       lastActive: new Date(),

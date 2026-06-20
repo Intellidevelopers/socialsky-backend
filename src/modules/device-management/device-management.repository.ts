@@ -55,8 +55,7 @@ export const logoutDevice = async (userId: string, deviceId: string): Promise<bo
   const result = await User.updateOne(
     { _id: userId },
     { 
-      $pull: { devices: { _id: new Types.ObjectId(deviceId), isFirstDevice: { $ne: true } } },
-      $inc: { tokenVersion: 1 } 
+      $pull: { devices: { _id: new Types.ObjectId(deviceId), isFirstDevice: { $ne: true } } }
     }
   );
   return result.modifiedCount > 0;
@@ -74,8 +73,7 @@ export const logoutAllDevices = async (userId: string, excludeDeviceId?: string)
   const result = await User.updateOne(
     { _id: userId },
     { 
-      $pull: { devices: filter },
-      $inc: { tokenVersion: 1 } 
+      $pull: { devices: filter }
     }
   );
   return result.modifiedCount > 0;
