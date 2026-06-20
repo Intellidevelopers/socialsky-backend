@@ -101,7 +101,10 @@ export interface IPost extends Document {
   bookmarks: Types.ObjectId[];
   notInterestedBy: Types.ObjectId[];
   views: number;
-  viewedBy: Types.ObjectId[];
+  viewedBy: Array<{
+    userId: Types.ObjectId;
+    viewedAt: Date;
+  }>;
   comments: IComment[];
 
   // Soft delete

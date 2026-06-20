@@ -101,15 +101,32 @@ export class SearchService {
     const cached = await cacheService.getJson(cacheKey);
     if (cached) return cached;
 
-    const [hashtags, reels] = await Promise.all([
+    const [hashtags, reels, posts, creators] = await Promise.all([
       Hashtag.find({ isTrending: true }).sort({ engagementScore: -1 }).limit(limit).lean(),
       Post.find({ isDeleted: false, visibility: 'public', isReel: true })
         .populate('user', '_id username fullName profilePhoto')
         .sort({ views: -1, _id: -1 })
         .limit(limit)
         .lean(),
+      // Trending Posts: public non-reels sorted by engagement
+      Post.find({ isDeleted: false, visibility: 'public', isReel: { $ne: true } })
+        .populate('user', '_id username fullName profilePhoto')
+        .sort({ views: -1, likes: -1, _id: -1 })
+        .limit(limit)
+        .lean(),
+      // Trending Creators: verified or high followers sorted by follower count
+      User.find({ isVerified: true })
+        .select('_id username fullName profilePhoto followersCount')
+        .sort({ followersCount: -1, _id: -1 })
+        .limit(limit)
+        .lean(),
     ]);
-    const result = { hashtags: hashtags.map(withHashtagCountAliases), reels };
+    const result = {
+      hashtags: hashtags.map(withHashtagCountAliases),
+      reels,
+      posts,
+      creators,
+    };
     await cacheService.setJson(cacheKey, result, 300);
     return result;
   }

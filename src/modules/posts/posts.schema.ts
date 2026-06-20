@@ -225,8 +225,16 @@ const PostSchema = new Schema<IPost>(
     },
     viewedBy: [
       {
-        type: Schema.Types.ObjectId,
-        ref: 'User',
+        userId: {
+          type: Schema.Types.ObjectId,
+          ref: 'User',
+          required: true,
+        },
+        viewedAt: {
+          type: Date,
+          default: Date.now,
+          expires: '7d', // TTL: expire after 7 days
+        },
       },
     ],
     comments: [CommentSchema],

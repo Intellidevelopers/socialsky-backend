@@ -211,7 +211,9 @@ export class PostService {
     const cursor = query.cursor || null;
     const reelsOnly = String(query.reelsOnly) === 'true';
     const cacheKey = cacheKeys.feed(requestingUserId.toString(), cursor, limit, reelsOnly);
-    const cached = await cacheService.getJson<any>(cacheKey);
+    
+    // Only use cache if there's a cursor (pagination, not initial refresh)
+    const cached = cursor ? await cacheService.getJson<any>(cacheKey) : null;
     if (cached) return cached;
 
     const resultRaw = await postRepository.getFeed(requestingUserId, query);
@@ -243,7 +245,9 @@ export class PostService {
     const limit = Number(query.limit) || 20;
     const cursor = query.cursor || null;
     const cacheKey = cacheKeys.globalFeed(type, requestingUserId.toString(), cursor, limit);
-    const cached = await cacheService.getJson<any>(cacheKey);
+    
+    // Only use cache if there's a cursor (pagination, not initial refresh)
+    const cached = cursor ? await cacheService.getJson<any>(cacheKey) : null;
     if (cached) return cached;
 
     const resultRaw = await postRepository.getGlobalFeed(requestingUserId, type, query);

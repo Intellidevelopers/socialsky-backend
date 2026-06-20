@@ -406,10 +406,10 @@ export class PostRepository {
       { 
         _id: postId, 
         user: { $ne: userId },
-        viewedBy: { $ne: userId }
+        'viewedBy.userId': { $ne: userId }
       }, 
       { 
-        $addToSet: { viewedBy: userId },
+        $push: { viewedBy: { userId, viewedAt: new Date() } },
         $inc: { views: 1 } 
       },
       { returnDocument: 'after' }
