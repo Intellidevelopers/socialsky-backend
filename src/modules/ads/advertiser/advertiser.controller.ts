@@ -15,6 +15,9 @@ export const getAdvertiser = async (req: Request, res: Response, next: NextFunct
   try {
     const userId = (req as any).user?.id;
     const advertiser = await AdvertiserService.getAdvertiser(userId);
+    if (!advertiser) {
+      return res.status(404).json({ status: 'error', message: 'Advertiser account not found' });
+    }
     res.status(200).json({ status: 'success', data: advertiser });
   } catch (error) {
     next(error);
