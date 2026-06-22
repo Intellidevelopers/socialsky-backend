@@ -19,6 +19,7 @@ import watchHistoryRoutes from '../modules/watch-history/watch-history.routes';
 import contentPreferencesRoutes from '../modules/content-preferences/content-preferences.routes';
 import passwordSecurityRoutes from '../modules/password-security/password-security.routes';
 import notificationsSettingsRoutes from '../modules/notifications-settings/notifications-settings.routes';
+import adsRoutes from '../modules/ads';
 
 const router = Router();
 
@@ -45,5 +46,6 @@ router.use('/settings', watchHistoryRoutes);
 router.use('/settings', contentPreferencesRoutes);
 router.use('/settings', notificationsSettingsRoutes);
 router.use('/security', passwordSecurityRoutes);
+router.use('/ads', adsRoutes);
 
 export default router;
