@@ -29,12 +29,12 @@ const adCampaignSchema = new Schema<IAdCampaign>(
         'out_of_budget',
         'ended',
       ],
-      default: 'draft',
+      default: 'active',
     },
     reviewStatus: {
       type: String,
       enum: ['not_submitted', 'pending', 'approved', 'rejected', 'changes_requested'],
-      default: 'not_submitted',
+      default: 'approved',
     },
     reviewNotes: { type: String, default: null },
     createdBy: { type: Schema.Types.ObjectId, ref: 'User', required: true },
@@ -55,7 +55,7 @@ const adGroupSchema = new Schema<IAdGroup>(
     status: {
       type: String,
       enum: ['draft', 'active', 'paused', 'archived'],
-      default: 'draft',
+      default: 'active',
     },
     targeting: {
       countries: { type: [String], default: [] },
@@ -126,13 +126,13 @@ const adCreativeSchema = new Schema<IAdCreative>(
     moderationStatus: {
       type: String,
       enum: ['pending_review', 'approved', 'rejected', 'changes_requested'],
-      default: 'pending_review',
+      default: 'approved',
     },
     moderationNotes: { type: String, default: null },
     status: {
       type: String,
       enum: ['draft', 'ready', 'active', 'paused', 'archived'],
-      default: 'draft',
+      default: 'active',
     },
   },
   { timestamps: true }

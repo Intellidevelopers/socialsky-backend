@@ -13,7 +13,7 @@ const advertiserAccountSchema = new Schema<IAdvertiserAccount>(
     verificationStatus: {
       type: String,
       enum: ['pending', 'approved', 'rejected'],
-      default: 'pending',
+      default: 'approved',
     },
     verificationNotes: { type: String, default: null },
     status: {

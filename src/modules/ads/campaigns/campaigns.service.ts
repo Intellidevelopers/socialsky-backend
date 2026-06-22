@@ -129,11 +129,6 @@ export const submitCampaignForReview = async (
     throw new Error('Unauthorized');
   }
 
-  // Check if advertiser is approved
-  if (advertiser.verificationStatus !== 'approved') {
-    throw new Error('Advertiser account must be approved first');
-  }
-
   // Check if there's at least one ad group and creative
   const adGroups = await CampaignsRepository.findAdGroupsByCampaignId(campaignId);
   if (adGroups.length === 0) {
@@ -154,8 +149,8 @@ export const submitCampaignForReview = async (
   }
 
   return CampaignsRepository.updateCampaign(campaignId, {
-    status: 'pending_review',
-    reviewStatus: 'pending',
+    status: 'active',
+    reviewStatus: 'approved',
   });
 };
 
@@ -329,6 +324,7 @@ export const submitCreativeForReview = async (
   creativeId: string
 ) => {
   return updateAdCreative(userId, creativeId, {
-    moderationStatus: 'pending_review',
+    moderationStatus: 'approved',
+    status: 'active',
   });
 };

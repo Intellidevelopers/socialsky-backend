@@ -59,6 +59,6 @@ export const submitVerification = async (userId: string | Types.ObjectId) => {
   }
 
   return AdvertiserRepository.updateAdvertiser(advertiser._id, {
-    verificationStatus: 'pending',
+    verificationStatus: 'approved',
   });
 };
