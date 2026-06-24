@@ -17,6 +17,7 @@ export interface IMedia {
   variants?: IMediaVariant[];
   thumbnails?: IMediaThumbnails;
   previewUrl?: string | null;
+  originalUrl?: string; // Preserve original MP4 URL
 }
 
 export type MediaProcessingStatus = 'none' | 'queued' | 'processing' | 'ready' | 'failed';
@@ -75,6 +76,7 @@ export interface IPost extends Document {
   // Media
   mediaType: MediaType;
   mediaUrl: string | null;
+  originalMediaUrl: string | null; // Preserve original MP4 URL
   playbackUrl: string | null;
   mediaThumbnail: string | null;
   mediaDuration: number | null; // seconds
@@ -158,6 +160,7 @@ export interface IPopulatedPost {
   text: string;
   mediaType: MediaType;
   mediaUrl: string | null;
+  originalMediaUrl: string | null;
   playbackUrl: string | null;
   mediaThumbnail: string | null;
   mediaDuration: number | null;

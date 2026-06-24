@@ -111,6 +111,10 @@ const PostSchema = new Schema<IPost>(
       type: Number,
       default: null,
     },
+    originalMediaUrl: {
+      type: String,
+      default: null,
+    },
     media: [
       {
         url: { type: String, required: true },
@@ -136,6 +140,7 @@ const PostSchema = new Schema<IPost>(
           medium: { type: String, default: null },
           large: { type: String, default: null },
         },
+        originalUrl: { type: String, default: null },
       },
     ],
     playbackUrl: {

@@ -77,7 +77,9 @@ export const startWorkers = async () => {
           progress: 80,
         });
 
-        const outputPrefix = `posts/reels/${job.data.postId}/hls`;
+        const outputPrefix = job.data.isReel 
+          ? `posts/reels/${job.data.postId}/hls`
+          : `posts/videos/${job.data.postId}/hls`;
         const result = await hlsService.processToHls(job.data.sourceUrl, outputPrefix);
         const post = await postRepository.applyVideoProcessingResult(job.data.postId, result);
 

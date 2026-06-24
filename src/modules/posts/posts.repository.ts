@@ -468,6 +468,11 @@ export class PostRepository {
   }
 
   async applyVideoProcessingResult(postId: string, result: HlsProcessingResult): Promise<IPost | null> {
+    // First get current post to preserve original media URL
+    const currentPost = await Post.findById(new Types.ObjectId(postId));
+    const currentOriginalUrl = currentPost?.mediaUrl;
+    const currentMediaOriginalUrl = currentPost?.media?.[0]?.url;
+
     const post = await Post.findOneAndUpdate(
       { _id: new Types.ObjectId(postId), isDeleted: false },
       {
@@ -475,6 +480,7 @@ export class PostRepository {
           playbackUrl: result.playbackUrl,
           playbackKey: result.playbackKey,
           mediaUrl: result.playbackUrl,
+          originalMediaUrl: currentOriginalUrl || currentMediaOriginalUrl || null, // Preserve original
           mediaThumbnail: result.thumbnailUrl,
           mediaDuration: result.duration,
           mediaProcessingStatus: 'ready',
@@ -498,6 +504,7 @@ export class PostRepository {
             large: result.thumbnailUrl,
           },
           'media.0.previewUrl': result.previewUrl,
+          'media.0.originalUrl': currentMediaOriginalUrl || null, // Preserve original in media item
         },
       },
       { returnDocument: 'after' }

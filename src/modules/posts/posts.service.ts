@@ -122,6 +122,7 @@ export class PostService {
       text:          post.text,
       mediaType:     post.mediaType,
       mediaUrl:      post.mediaUrl,
+      originalMediaUrl: post.originalMediaUrl || null,
       playbackUrl:   post.playbackUrl,
       mediaThumbnail: post.mediaThumbnail,
       mediaDuration: post.mediaDuration,
@@ -495,12 +496,13 @@ export class PostService {
 
           mediaItems.push({
             url: uploaded.url,
-            playbackUrl: uploaded.url, // Direct MP4 playback
+            playbackUrl: uploaded.url, // This will be updated by HLS processing
             thumbnail: thumbnailUrl,
             duration,
             storageKey: uploaded.key,
-            processingStatus: 'ready',
-            thumbnails
+            processingStatus: 'processing', // Mark as processing
+            thumbnails,
+            originalUrl: uploaded.url // Keep original URL preserved
           });
         }
       }
@@ -523,13 +525,14 @@ export class PostService {
       mentions: mentionIds,
       mediaType,
       mediaUrl: firstMedia?.url || null,
+      originalMediaUrl: mediaType === 'video' ? (firstMedia?.url || null) : null,
       playbackUrl: firstMedia?.playbackUrl || null,
       mediaThumbnail: firstMedia?.thumbnail || null,
       mediaDuration: firstMedia?.duration || null,
-      mediaProcessingStatus: 'ready', // No processing needed
+      mediaProcessingStatus: mediaType === 'video' ? 'processing' : 'ready',
       storageKey: firstMedia?.storageKey || null,
-      playbackKey: null, // No HLS playback key
-      mediaVariants: [], // No variants needed
+      playbackKey: null,
+      mediaVariants: [],
       thumbnails: firstMedia?.thumbnails || {},
       media: mediaItems,
       isReel,
@@ -537,6 +540,19 @@ export class PostService {
       allowComments,
       background,
     });
+
+    // Queue HLS processing for videos
+    if (mediaType === 'video' && firstMedia) {
+      await queueService.enqueueVideoProcessing({
+        postId: post._id.toString(),
+        userId: userId.toString(),
+        sourceKey: firstMedia.storageKey || '',
+        sourceUrl: firstMedia.url || '',
+        originalName: files?.[0]?.originalname || '',
+        contentType: files?.[0]?.mimetype || '',
+        isReel,
+      });
+    }
 
     // Now update mentions with correct sourceId
     if (mentionedUsers.length > 0) {
