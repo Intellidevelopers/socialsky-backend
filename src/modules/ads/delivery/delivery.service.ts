@@ -13,7 +13,13 @@ export const getEligibleAds = async (
   const activeCampaigns = await CampaignsRepository.AdCampaign.find({
     status: 'active',
     reviewStatus: 'approved',
-  }).populate('advertiserId');
+  }).populate({
+    path: 'advertiserId',
+    populate: {
+      path: 'userId',
+      select: 'profilePhoto'
+    }
+  });
   console.log(`[getEligibleAds] Found ${activeCampaigns.length} active/approved campaigns`);
 
   const eligibleAds: any[] = [];
@@ -102,13 +108,14 @@ export const getEligibleAds = async (
 
         // Format the ad for frontend
         const advertiser = campaign.advertiserId as any;
+        const user = advertiser?.userId as any;
         
         eligibleAds.push({
           campaignId: campaign._id,
           adGroupId: adGroup._id,
           creativeId: creative._id,
           brandName: advertiser?.businessName || 'Sponsored',
-          brandLogo: 'https://picsum.photos/100',
+          brandLogo: user?.profilePhoto || 'https://picsum.photos/100',
           mediaUrl: creative.mediaUrl,
           creativeType: creative.creativeType,
           headline: creative.headline,
