@@ -34,6 +34,29 @@ export interface IMediaThumbnails {
   large?: string;
 }
 
+// ── In-Content Text Overlays (TikTok-Style) ───────────────────────────────────
+export interface ITextOverlay {
+  text: string;
+  startTime?: number;      // Seconds in video (0 for images/text posts)
+  endTime?: number;        // Seconds in video
+  x: number;               // Normalized 0.0 - 1.0
+  y: number;               // Normalized 0.0 - 1.0
+  font?: string;           // e.g. 'default', 'serif', 'sans', 'comic', 'neon'
+  fontSize?: number;       // e.g. 24, 32, 48
+  fontWeight?: string;     // e.g. 'normal', 'bold'
+  color?: string;          // Hex color e.g. '#FFFFFF'
+  background?: string | null; // e.g. '#000000AA' or null
+  alignment?: 'left' | 'center' | 'right';
+  rotation?: number;       // In degrees
+  animation?: string;      // e.g. 'fade', 'typewriter', 'bounce'
+}
+
+// ── Audio Settings (Mixing original video sound + selected track) ─────────────
+export interface IAudioSettings {
+  originalAudioVolume?: number; // 0.0 - 1.0 (default 1.0)
+  soundVolume?: number;         // 0.0 - 1.0 (default 1.0)
+}
+
 // ── Reply ──────────────────────────────────────────────────────────────────────
 export interface IReply extends Document {
   _id: Types.ObjectId;
@@ -88,8 +111,16 @@ export interface IPost extends Document {
   media: IMedia[];
   previewUrl: string | null;
 
-  // Reel flag — true only when mediaType === 'video' and duration <= 300s
+  // Reel flag — default true for all newly published Home content
   isReel: boolean;
+
+  // Sound / Audio Track
+  sound?: Types.ObjectId | null;
+  audioSettings?: IAudioSettings;
+
+  // In-Content Text Overlays & Visual Templates
+  textOverlays?: ITextOverlay[];
+  textTemplateId?: string | null;
 
   // Visibility
   visibility: Visibility;
@@ -103,6 +134,9 @@ export interface IPost extends Document {
   bookmarks: Types.ObjectId[];
   notInterestedBy: Types.ObjectId[];
   views: number;
+  totalWatchTimeSeconds?: number;
+  completedViews?: number;
+  sharesCount?: number;
   viewedBy: Array<{
     userId: Types.ObjectId;
     viewedAt: Date;
@@ -170,6 +204,10 @@ export interface IPopulatedPost {
   media: IMedia[];
   previewUrl: string | null;
   isReel: boolean;
+  sound?: any | null;
+  audioSettings?: IAudioSettings;
+  textOverlays?: ITextOverlay[];
+  textTemplateId?: string | null;
   visibility: Visibility;
   allowComments: boolean;
   isCommentAllowed: boolean;
@@ -177,6 +215,9 @@ export interface IPopulatedPost {
   likesCount: number;
   commentsCount: number;
   viewsCount: number;
+  sharesCount?: number;
+  totalWatchTimeSeconds?: number;
+  completedViews?: number;
   isLiked: boolean;
   isBookmarked: boolean;
   thumbnail: string | null;

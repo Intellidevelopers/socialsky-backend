@@ -17,10 +17,15 @@ import {
 } from './posts.validation';
 import { postUpload } from '../../shared/middleware/upload.middleware';
 
+import rankingRoutes from '../ranking/ranking.routes';
+
 const router = Router();
 
 // All post routes require authentication
 router.use(authenticate);
+
+// ── Ranking Routes (TikTok-Style Home Feeds) ──────────────────────────────────
+router.use('/ranking', rankingRoutes);
 
 // ── Feed & Single post ─────────────────────────────────────────────────────────
 router.get('/', validate(feedQuerySchema), postController.getFeed);

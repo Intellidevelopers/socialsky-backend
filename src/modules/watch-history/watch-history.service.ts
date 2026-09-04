@@ -17,7 +17,9 @@ export const addToWatchHistory = async (
   const item = await WatchHistoryRepository.addToWatchHistory(
     userId, 
     data.postId, 
-    data.progress
+    data.progress,
+    data.watchedSeconds,
+    data.completed
   );
   return { item };
 };

@@ -46,8 +46,9 @@ export class ChatService {
     SocketService.emitToAll('user_offline', { userId });
   }
 
-  async getOnlineUsers(userId: Types.ObjectId): Promise<any[]> {
+  async getOnlineUsers(userId: Types.ObjectId, limit = 50): Promise<any[]> {
     let userIds: string[] = [];
+    const maxLimit = Math.min(Math.max(limit, 1), 100);
     
     // Try Redis first
     if (redisClient.isOpen) {
@@ -63,7 +64,9 @@ export class ChatService {
     
     if (userIds.length === 0) return [];
     
-    const users = await authRepository.findUsersByIds(userIds);
+    // Bounded fetch: prevent pulling tens of thousands of users into memory
+    const boundedUserIds = userIds.slice(0, maxLimit);
+    const users = await authRepository.findUsersByIds(boundedUserIds);
     return users.map(user => ({
       _id: user._id,
       username: user.username,
@@ -130,15 +133,14 @@ export class ChatService {
   async getChats(userId: Types.ObjectId, query: ChatQueryDto) {
     const { chats, total } = await chatRepository.getChats(userId, query);
     
-    const enrichedChats = await Promise.all(
-      chats.map(async (chat) => {
-        const unreadCount = await chatRepository.getUnreadCount(chat._id, userId);
-        return {
-          ...chat,
-          unreadCount,
-        };
-      })
-    );
+    // Batch lookup unread counts in a single aggregation query (no N+1 loop)
+    const chatIds = chats.map((c: any) => c._id);
+    const unreadMap = await chatRepository.getUnreadCountsByChatIds(chatIds, userId);
+
+    const enrichedChats = chats.map((chat: any) => ({
+      ...chat,
+      unreadCount: unreadMap.get(chat._id.toString()) || 0,
+    }));
 
     return {
       data: enrichedChats,

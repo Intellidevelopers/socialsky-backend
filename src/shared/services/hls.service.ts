@@ -15,6 +15,13 @@ export interface HlsProcessingResult {
   previewUrl: string | null;
 }
 
+export interface HlsProcessingOptions {
+  soundUrl?: string | null;
+  soundVolume?: number;
+  originalAudioVolume?: number;
+  textOverlays?: any[];
+}
+
 type SourceMetadata = {
   width: number;
   height: number;
@@ -55,7 +62,11 @@ if (env.HLS.FFPROBE_PATH) {
 }
 
 export class HlsService {
-  async processToHls(sourceUrl: string, outputPrefix: string): Promise<HlsProcessingResult> {
+  async processToHls(
+    sourceUrl: string,
+    outputPrefix: string,
+    options?: HlsProcessingOptions
+  ): Promise<HlsProcessingResult> {
     const workDir = await fs.mkdtemp(path.join(os.tmpdir(), 'socialsky-hls-'));
     const startedAt = Date.now();
     let completed = false;
@@ -68,7 +79,7 @@ export class HlsService {
       );
 
       for (const rendition of activeRenditions) {
-        await this.generateVariant(sourceUrl, workDir, rendition);
+        await this.generateVariant(sourceUrl, workDir, rendition, options);
       }
 
       await this.generateThumbnails(sourceUrl, workDir);
@@ -123,7 +134,8 @@ export class HlsService {
   private generateVariant(
     sourceUrl: string,
     workDir: string,
-    rendition: HlsRendition
+    rendition: HlsRendition,
+    options?: HlsProcessingOptions
   ): Promise<void> {
     return new Promise((resolve, reject) => {
       const stderrLines: string[] = [];
@@ -131,29 +143,35 @@ export class HlsService {
       const initFile = `${rendition.name}-init.mp4`;
       
       const isSource = rendition.name === 'source';
+      const hasSound = Boolean(options?.soundUrl);
       
-      let command = ffmpeg(sourceUrl)
-        .audioCodec('copy') // Use original audio without re-encoding
-        .outputOptions([
-          '-g 96',
-          '-sc_threshold 0',
-          `-hls_time ${env.HLS.SEGMENT_SECONDS}`,
-          '-hls_playlist_type vod',
-          '-hls_segment_type fmp4',
-          `-hls_fmp4_init_filename ${initFile}`,
-          `-hls_segment_filename ${segmentPattern}`,
-          '-movflags +faststart',
-        ]);
+      let command = ffmpeg(sourceUrl);
+
+      if (hasSound && options?.soundUrl) {
+        command = command.input(options.soundUrl);
+      }
+
+      command = command.outputOptions([
+        '-g 96',
+        '-sc_threshold 0',
+        `-hls_time ${env.HLS.SEGMENT_SECONDS}`,
+        '-hls_playlist_type vod',
+        '-hls_segment_type fmp4',
+        `-hls_fmp4_init_filename ${initFile}`,
+        `-hls_segment_filename ${segmentPattern}`,
+        '-movflags +faststart',
+      ]);
       
-      if (isSource) {
-        // For source rendition: copy video codec (no compression, no re-encoding!)
+      if (isSource && !hasSound) {
+        // For source rendition without custom sound: copy video codec directly
         command = command
-          .videoCodec('copy');
+          .videoCodec('copy')
+          .audioCodec('copy');
       } else {
-        // For all other renditions: still compress normally
+        // Encode video variant
         command = command
           .videoCodec('libx264')
-          .audioCodec('aac') // Re-encode audio for compressed versions
+          .audioCodec('aac')
           .outputOptions([
             `-preset ${env.HLS.FFMPEG_PRESET}`,
             '-profile:v high',
@@ -166,6 +184,17 @@ export class HlsService {
             `-bufsize ${Math.round((rendition.bandwidth * 2) / 1000)}k`,
             '-b:a 160k',
           ]);
+
+        if (hasSound) {
+          const origVol = options?.originalAudioVolume ?? 1.0;
+          const soundVol = options?.soundVolume ?? 1.0;
+          // Mix original audio and selected track, duration matched to video
+          command = command.complexFilter([
+            `[0:a]volume=${origVol}[a0]`,
+            `[1:a]volume=${soundVol}[a1]`,
+            `[a0][a1]amix=inputs=2:duration=first:dropout_transition=2[aout]`,
+          ], 'aout');
+        }
       }
 
       command

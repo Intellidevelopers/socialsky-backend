@@ -138,8 +138,21 @@ export class StoryService {
     storyRepository.archiveExpiredStories().catch(err => logger.error('Error auto-archiving stories:', err));
 
     const rawGroups = await storyRepository.getFeedStories(userId);
-    const onlineUserIds = await redisClient.hKeys('online_users');
-    const onlineSet = new Set(onlineUserIds);
+    const targetUserIds = rawGroups.map(g => g.userId.toString());
+    const onlineSet = new Set<string>();
+
+    if (targetUserIds.length > 0 && redisClient.isOpen) {
+      try {
+        const statuses = await redisClient.hmGet('online_users', targetUserIds);
+        targetUserIds.forEach((id, index) => {
+          if (statuses[index]) {
+            onlineSet.add(id);
+          }
+        });
+      } catch (err) {
+        logger.warn('Failed to fetch online statuses for stories:', err);
+      }
+    }
 
     return rawGroups.map(group => {
       const stories = group.stories.map((s: any) => ({

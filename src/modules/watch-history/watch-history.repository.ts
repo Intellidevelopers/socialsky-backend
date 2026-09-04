@@ -80,9 +80,11 @@ export const getWatchHistory = async (
 };
 
 export const addToWatchHistory = async (
-  userId: string, 
-  postId: string, 
-  progress: number = 0
+  userId: string,
+  postId: string,
+  progress: number = 0,
+  watchedSeconds?: number,
+  completed?: boolean
 ): Promise<IWatchHistoryItem> => {
   const existingUser = await User.findOne({
     _id: userId,
@@ -93,10 +95,10 @@ export const addToWatchHistory = async (
     // Update existing entry
     const user = await User.findOneAndUpdate(
       { _id: userId, 'watchHistory.postId': new Types.ObjectId(postId) },
-      { 
-        $set: { 
-          'watchHistory.$.watchedAt': new Date(), 
-          'watchHistory.$.progress': progress 
+      {
+        $set: {
+          'watchHistory.$.watchedAt': new Date(),
+          'watchHistory.$.progress': progress
         }
       },
       { returnDocument: 'after' }
@@ -106,6 +108,21 @@ export const addToWatchHistory = async (
       h => h.postId.toString() === postId
     );
     if (!item) throw new Error('Watch history item not found');
+
+    // Accumulate watch time and completion signals on Post for ranking
+    if (watchedSeconds || completed) {
+      const postUpdate: Record<string, any> = {};
+      if (watchedSeconds && watchedSeconds > 0) {
+        postUpdate.$inc = { totalWatchTimeSeconds: Math.round(watchedSeconds) };
+      }
+      if (completed) {
+        postUpdate.$inc = { ...postUpdate.$inc, completedViews: 1 };
+      }
+      if (Object.keys(postUpdate).length > 0) {
+        await Post.updateOne({ _id: new Types.ObjectId(postId) }, postUpdate);
+      }
+    }
+
     return item;
   } else {
     // Add new entry
@@ -121,6 +138,21 @@ export const addToWatchHistory = async (
       { returnDocument: 'after' }
     );
     if (!user) throw new Error('User not found');
+
+    // Record first-time watch time and completion signals on Post for ranking
+    if (watchedSeconds || completed) {
+      const postUpdate: Record<string, any> = {};
+      if (watchedSeconds && watchedSeconds > 0) {
+        postUpdate.$inc = { totalWatchTimeSeconds: Math.round(watchedSeconds) };
+      }
+      if (completed) {
+        postUpdate.$inc = { ...postUpdate.$inc, completedViews: 1 };
+      }
+      if (Object.keys(postUpdate).length > 0) {
+        await Post.updateOne({ _id: new Types.ObjectId(postId) }, postUpdate);
+      }
+    }
+
     return (user.watchHistory || [])[0];
   }
 };

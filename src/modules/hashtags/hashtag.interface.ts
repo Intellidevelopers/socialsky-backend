@@ -10,6 +10,9 @@ export interface IHashtag extends Document {
   commentsCount: number;
   followersCount: number;
   engagementScore: number;
+  velocityScore: number;
+  weeklyEngagementBaseline: number;
+  lastTrendComputedAt: Date | null;
   isTrending: boolean;
   createdAt: Date;
   updatedAt: Date;

@@ -13,6 +13,9 @@ import {
   FeedQueryDto,
   PaginatedResult,
 } from './posts.types';
+import { rankingService } from '../ranking/ranking.service';
+import { soundService } from '../sounds/sound.service';
+import { textTemplateService } from './templates/text-template.service';
 import {
   IPopulatedPost,
   IPopulatedComment,
@@ -25,7 +28,7 @@ import {
 } from './posts.interface';
 import cloudinary from '../../config/cloudinary';
 import logger from '../../shared/logger';
-import { cacheKeys, cacheService } from '../../shared/services/cache.service';
+import { cacheKeys, cacheService, CACHE_TTL } from '../../shared/services/cache.service';
 import { storageService, StorageUploadResult } from '../../shared/services/storage.service';
 import { queueService } from '../../shared/queues/queue.service';
 import { env } from '../../config/env';
@@ -131,7 +134,11 @@ export class PostService {
       thumbnails:    post.thumbnails || {},
       media:         post.media || [],
       previewUrl:    post.previewUrl || null,
-      isReel:        post.isReel,
+      isReel:        post.isReel !== false,
+      sound:         post.sound || null,
+      audioSettings: post.audioSettings || { originalAudioVolume: 1, soundVolume: 1 },
+      textOverlays:  post.textOverlays || [],
+      textTemplateId: post.textTemplateId || null,
       visibility:    post.visibility,
       allowComments: post.allowComments ?? true,
       isCommentAllowed: post.allowComments ?? true,
@@ -202,48 +209,31 @@ export class PostService {
     };
   }
 
-  // ── Feed ───────────────────────────────────────────────────────────────────
+  // ── Feed (Unified Home Ranking) ──────────────────────────────────────────
 
   async getFeed(
     requestingUserId: Types.ObjectId,
     query: FeedQueryDto
   ): Promise<any> {
-    const limit = Number(query.limit) || 10;
-    const cursor = query.cursor || null;
-    const reelsOnly = String(query.reelsOnly) === 'true';
-    const cacheKey = cacheKeys.feed(requestingUserId.toString(), cursor, limit, reelsOnly);
-    
-    // If refreshing (no cursor), clear all existing feed caches for the user
-    if (!cursor) {
-      await cacheService.delPattern(`feed:v2:*:${requestingUserId.toString()}:*`);
-    }
-    
-    // Only use cache if there's a cursor (pagination, not initial refresh)
-    const cached = cursor ? await cacheService.getJson<any>(cacheKey) : null;
-    if (cached) return cached;
+    // Route directly to the Home ranking engine
+    const rankingResult = await rankingService.getForYouFeed(requestingUserId, {
+      cursor: query.cursor,
+      limit: query.limit,
+    });
 
-    const resultRaw = await postRepository.getFeed(requestingUserId, query);
-
-    const formattedPosts = (resultRaw.posts as unknown as IPost[]).map((p) =>
-        this.formatPost(p, requestingUserId)
-    );
-
-    const result = {
-      posts: formattedPosts,
-      nextCursor: resultRaw.nextCursor,
-      hasNextPage: resultRaw.hasNextPage,
-      pagination: this.buildFeedPagination(query, resultRaw, limit),
-      currentVideo: resultRaw.currentVideo ? this.formatPost(resultRaw.currentVideo as IPost, requestingUserId) : null,
-      preloadVideos: (resultRaw.preloadVideos as unknown as IPost[]).map((p) =>
-        this.formatPost(p, requestingUserId)
-      )
+    return {
+      posts: rankingResult.items,
+      nextCursor: rankingResult.nextCursor,
+      hasNextPage: rankingResult.hasMore,
+      pagination: {
+        cursor: query.cursor || null,
+        nextCursor: rankingResult.nextCursor,
+        limit: query.limit || 12,
+        hasNextPage: rankingResult.hasMore,
+      },
+      currentVideo: rankingResult.items[0] || null,
+      preloadVideos: rankingResult.items.slice(1, 3),
     };
-
-    // Only cache if there's a cursor (for pagination, not initial feed/refresh)
-    if (cursor) {
-      await cacheService.setJson(cacheKey, result, env.FEED_CACHE_TTL_SECONDS);
-    }
-    return result;
   }
 
   async getGlobalFeed(
@@ -251,39 +241,25 @@ export class PostService {
     type: 'trending' | 'recommended' | 'new',
     query: FeedQueryDto
   ): Promise<any> {
-    const limit = Number(query.limit) || 20;
-    const cursor = query.cursor || null;
-    const cacheKey = cacheKeys.globalFeed(type, requestingUserId.toString(), cursor, limit);
-    
-    // If refreshing (no cursor), clear all existing global feed caches for the user
-    if (!cursor) {
-      await cacheService.delPattern(`feed:v2:global:*:${requestingUserId.toString()}:*`);
-    }
-    
-    // Only use cache if there's a cursor (pagination, not initial refresh)
-    const cached = cursor ? await cacheService.getJson<any>(cacheKey) : null;
-    if (cached) return cached;
+    // For You / Trending / Recommended unified via Ranking Engine
+    const rankingResult = await rankingService.getForYouFeed(requestingUserId, {
+      cursor: query.cursor,
+      limit: query.limit,
+    });
 
-    const resultRaw = await postRepository.getGlobalFeed(requestingUserId, type, query);
-
-    const formattedPosts = (resultRaw.posts as unknown as IPost[]).map((p) => this.formatPost(p, requestingUserId));
-
-    const result = {
-      posts: formattedPosts,
-      nextCursor: resultRaw.nextCursor,
-      hasNextPage: resultRaw.hasNextPage,
-      pagination: this.buildFeedPagination(query, resultRaw, limit),
-      currentVideo: resultRaw.currentVideo ? this.formatPost(resultRaw.currentVideo as IPost, requestingUserId) : null,
-      preloadVideos: (resultRaw.preloadVideos as unknown as IPost[]).map((p) =>
-        this.formatPost(p, requestingUserId)
-      )
+    return {
+      posts: rankingResult.items,
+      nextCursor: rankingResult.nextCursor,
+      hasNextPage: rankingResult.hasMore,
+      pagination: {
+        cursor: query.cursor || null,
+        nextCursor: rankingResult.nextCursor,
+        limit: query.limit || 12,
+        hasNextPage: rankingResult.hasMore,
+      },
+      currentVideo: rankingResult.items[0] || null,
+      preloadVideos: rankingResult.items.slice(1, 3),
     };
-
-    // Only cache if there's a cursor (for pagination, not initial feed/refresh)
-    if (cursor) {
-      await cacheService.setJson(cacheKey, result, env.FEED_CACHE_TTL_SECONDS);
-    }
-    return result;
   }
 
   async getUserPosts(
@@ -341,7 +317,8 @@ export class PostService {
         .map((c) => this.formatComment(c, requestingUserId)),
     };
 
-    await cacheService.setJson(cacheKeys.post(postId), result);
+    // Cache post detail for 60s — short TTL because comments are volatile
+    await cacheService.setJson(cacheKeys.post(postId), result, CACHE_TTL.POST_DETAIL);
     return result;
   }
 
@@ -378,8 +355,20 @@ export class PostService {
     dto: CreatePostDto,
     files?: Express.Multer.File[]
   ): Promise<IPopulatedPost> {
-    const { text, mediaType, visibility = 'public', allowComments = true, background } = dto;
-    let { isReel = false } = dto;
+    const {
+      text,
+      mediaType,
+      visibility = 'public',
+      allowComments = true,
+      background,
+      soundId,
+      audioSettings,
+      textOverlays,
+      textTemplateId,
+    } = dto;
+
+    // Everything published defaults to Home content (isReel = true)
+    const isReel = true;
 
     if (mediaType !== 'text' && (!files || files.length === 0)) {
       throw new Error(`At least one ${mediaType} file is required for this post type`);
@@ -388,8 +377,15 @@ export class PostService {
       throw new Error('Text content is required for text posts');
     }
 
-    if (isReel && mediaType !== 'video') {
-      isReel = false;
+    // Verify sound if provided
+    let linkedSound: any = null;
+    if (soundId) {
+      linkedSound = await soundService.getSoundById(soundId);
+      if (linkedSound) {
+        soundService.incrementUsage(soundId).catch((err) =>
+          logger.warn(`Failed to increment sound usage for ${soundId}:`, err)
+        );
+      }
     }
 
     const mediaItems: IMedia[] = [];
@@ -535,13 +531,17 @@ export class PostService {
       mediaVariants: [],
       thumbnails: firstMedia?.thumbnails || {},
       media: mediaItems,
-      isReel,
+      isReel: true,
+      sound: linkedSound ? linkedSound._id : null,
+      audioSettings: audioSettings || { originalAudioVolume: 1, soundVolume: 1 },
+      textOverlays: textOverlays || [],
+      textTemplateId: textTemplateId || (mediaType === 'text' ? 'minimal' : null),
       visibility,
       allowComments,
       background,
     });
 
-    // Queue HLS processing for videos
+    // Queue HLS processing for videos (asynchronous media pipeline)
     if (mediaType === 'video' && firstMedia) {
       await queueService.enqueueVideoProcessing({
         postId: post._id.toString(),
@@ -550,7 +550,11 @@ export class PostService {
         sourceUrl: firstMedia.url || '',
         originalName: files?.[0]?.originalname || '',
         contentType: files?.[0]?.mimetype || '',
-        isReel,
+        isReel: true,
+        soundUrl: linkedSound?.audioUrl || null,
+        soundVolume: audioSettings?.soundVolume ?? 1.0,
+        originalAudioVolume: audioSettings?.originalAudioVolume ?? 1.0,
+        textOverlays: textOverlays || [],
       });
     }
 
@@ -571,24 +575,16 @@ export class PostService {
 
     const formattedPost = this.formatPost(populated, userId);
 
-    // Invalidate cache for the creator and all followers
+    // Invalidate only the creator's own feed cache (2 Redis commands).
+    // Followers' cached feeds expire naturally via their TTL — the socket event
+    // below notifies them in real-time, so UI stays current without Redis SCAN per follower.
     await Promise.all([
       cacheService.delPattern(`feed:v2:*:${userId.toString()}:*`),
       cacheService.delPattern(`feed:v2:global:*:${userId.toString()}:*`)
     ]);
 
-    // Get followers to invalidate their caches and emit real-time post
+    // Get followers for socket emission and push notifications
     const followerIds = await followRepository.getFollowerIds(userId);
-    
-    // Invalidate caches for all followers
-    for (const followerId of followerIds) {
-      Promise.all([
-        cacheService.delPattern(`feed:v2:*:${followerId}:*`),
-        cacheService.delPattern(`feed:v2:global:*:${followerId}:*`)
-      ]).catch(err => 
-        logger.error(`Failed to invalidate cache for follower ${followerId}:`, err)
-      );
-    }
 
     // Emit real-time post event immediately (even if still processing)
     if (isReel) {

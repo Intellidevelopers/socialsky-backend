@@ -12,6 +12,15 @@ export const createPostSchema = [
     .customSanitizer((v) => v === 'true' || v === true)
     .isBoolean()
     .withMessage('isReel must be a boolean'),
+  body('soundId').optional().isMongoId().withMessage('Invalid sound ID'),
+  body('audioSettings').optional(),
+  body('textOverlays').optional().customSanitizer((v) => {
+    if (typeof v === 'string') {
+      try { return JSON.parse(v); } catch { return []; }
+    }
+    return v;
+  }),
+  body('textTemplateId').optional().trim().isString(),
   body('visibility').optional().isIn(visibilityEnum).withMessage('Invalid visibility'),
   body('allowComments')
     .optional()

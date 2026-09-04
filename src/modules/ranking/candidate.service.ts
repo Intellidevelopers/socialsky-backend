@@ -1,0 +1,159 @@
+import { Types } from 'mongoose';
+import Post from '../posts/posts.schema';
+import { RANKING_CONFIG } from './ranking.config';
+import { eligibilityService } from './eligibility.service';
+
+// Fields required by FeatureService and client presentation
+const CANDIDATE_PROJECTION =
+  '_id text mediaType mediaUrl playbackUrl mediaThumbnail mediaDuration ' +
+  'mediaProcessingStatus isReel sound audioSettings textOverlays textTemplateId ' +
+  'visibility allowComments background likes bookmarks notInterestedBy views ' +
+  'totalWatchTimeSeconds completedViews sharesCount hashtags user createdAt updatedAt';
+
+export class CandidateService {
+  /**
+   * Bounded Candidate Generation for For You feed.
+   * Pulls a diversified bounded pool of eligible candidates:
+   *  - Recent content (exploring newest uploads)
+   *  - High engagement content (proven community value)
+   *  - Topic/interest matched content
+   */
+  async getForYouCandidates(
+    viewerId: Types.ObjectId,
+    interests: string[] = [],
+    followingIds: Types.ObjectId[] = [],
+    blockedUserIds: Types.ObjectId[] = [],
+    limit: number = RANKING_CONFIG.candidateLimits.forYou
+  ): Promise<any[]> {
+    const baseMatch: Record<string, any> = {
+      isDeleted: false,
+      visibility: { $in: ['public', 'friends'] },
+      mediaProcessingStatus: { $in: ['ready', 'none'] },
+    };
+
+    if (blockedUserIds.length > 0) {
+      baseMatch.user = { $nin: blockedUserIds };
+    }
+
+    // Partition candidate retrieval into 3 balanced streams:
+    // 1. Fresh Candidates (last 72 hours) - 50%
+    // 2. High Engagement Candidates - 30%
+    // 3. User Interest Match Candidates - 20%
+    const freshLimit = Math.floor(limit * 0.50);
+    const popularLimit = Math.floor(limit * 0.30);
+    const interestLimit = Math.floor(limit * 0.20);
+
+    const since = new Date(Date.now() - 72 * 60 * 60 * 1000);
+
+    const [freshCandidates, popularCandidates, interestCandidates] = await Promise.all([
+      // 1. Fresh candidates
+      Post.find({ ...baseMatch, createdAt: { $gte: since } }, CANDIDATE_PROJECTION)
+        .populate('user', '_id username fullName profilePhoto')
+        .populate('sound', '_id title artist audioUrl duration')
+        .sort({ createdAt: -1 })
+        .limit(freshLimit)
+        .lean(),
+
+      // 2. Popular candidates
+      Post.find(baseMatch, CANDIDATE_PROJECTION)
+        .populate('user', '_id username fullName profilePhoto')
+        .populate('sound', '_id title artist audioUrl duration')
+        .sort({ views: -1, _id: -1 })
+        .limit(popularLimit)
+        .lean(),
+
+      // 3. Interest matched candidates
+      interests.length > 0
+        ? Post.find(
+            { ...baseMatch, hashtags: { $in: interests.map(i => i.toLowerCase()) } },
+            CANDIDATE_PROJECTION
+          )
+            .populate('user', '_id username fullName profilePhoto')
+            .populate('sound', '_id title artist audioUrl duration')
+            .sort({ views: -1, _id: -1 })
+            .limit(interestLimit)
+            .lean()
+        : Promise.resolve([]),
+    ]);
+
+    // Deduplicate candidates
+    const candidateMap = new Map<string, any>();
+    for (const post of [...freshCandidates, ...popularCandidates, ...interestCandidates]) {
+      const idStr = post._id.toString();
+      if (!candidateMap.has(idStr)) {
+        if (eligibilityService.isPostEligible(post, viewerId, followingIds, blockedUserIds)) {
+          candidateMap.set(idStr, post);
+        }
+      }
+    }
+
+    return Array.from(candidateMap.values());
+  }
+
+  /**
+   * Bounded Candidate Generation for Following feed.
+   * Gathers content published exclusively by creators the user follows.
+   */
+  async getFollowingCandidates(
+    viewerId: Types.ObjectId,
+    followingIds: Types.ObjectId[],
+    blockedUserIds: Types.ObjectId[] = [],
+    limit: number = RANKING_CONFIG.candidateLimits.following
+  ): Promise<any[]> {
+    if (followingIds.length === 0) return [];
+
+    const allowedFollowing = followingIds.filter(
+      id => !blockedUserIds.some(blocked => blocked.toString() === id.toString())
+    );
+
+    if (allowedFollowing.length === 0) return [];
+
+    const posts = await Post.find(
+      {
+        user: { $in: allowedFollowing },
+        isDeleted: false,
+        visibility: { $in: ['public', 'friends'] },
+        mediaProcessingStatus: { $in: ['ready', 'none'] },
+      },
+      CANDIDATE_PROJECTION
+    )
+      .populate('user', '_id username fullName profilePhoto')
+      .populate('sound', '_id title artist audioUrl duration')
+      .sort({ createdAt: -1 })
+      .limit(limit)
+      .lean();
+
+    return posts.filter(post =>
+      eligibilityService.isPostEligible(post, viewerId, followingIds, blockedUserIds)
+    );
+  }
+
+  /**
+   * Bounded Candidate Generation for Hashtag discovery.
+   */
+  async getHashtagCandidates(
+    tag: string,
+    limit: number = RANKING_CONFIG.candidateLimits.hashtag
+  ): Promise<any[]> {
+    const normalizedTag = tag.trim().toLowerCase().replace(/^#/, '');
+
+    const posts = await Post.find(
+      {
+        hashtags: normalizedTag,
+        isDeleted: false,
+        visibility: 'public',
+        mediaProcessingStatus: { $in: ['ready', 'none'] },
+      },
+      CANDIDATE_PROJECTION
+    )
+      .populate('user', '_id username fullName profilePhoto')
+      .populate('sound', '_id title artist audioUrl duration')
+      .sort({ createdAt: -1 })
+      .limit(limit)
+      .lean();
+
+    return posts.filter(post => eligibilityService.isPostEligible(post));
+  }
+}
+
+export const candidateService = new CandidateService();

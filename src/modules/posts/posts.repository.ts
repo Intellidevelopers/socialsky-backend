@@ -68,20 +68,17 @@ export class PostRepository {
     const followingIds = followingDocs.map(f => f.following);
     const userInterests = currentUser?.interests || [];
 
-    // Step 2: Build base filter
+    // Step 2: Build base filter (Unified Home content: Text, Image, Video)
     const baseFilter: Record<string, unknown> = {
       isDeleted: false,
       visibility: { $in: ['public', 'friends'] },
-      notInterestedBy: { $ne: requestingUserId }
+      notInterestedBy: { $ne: requestingUserId },
+      mediaProcessingStatus: { $in: ['ready', 'none'] },
     };
 
     if (reelsOnly) {
-      baseFilter.isReel = true;
       baseFilter.mediaType = 'video';
       baseFilter.mediaProcessingStatus = 'ready';
-    } else {
-      // Return normal posts (not reels)
-      baseFilter.isReel = { $ne: true };
     }
 
     // Step 3: Create aggregation pipeline that includes both viewed and unviewed posts
@@ -510,10 +507,8 @@ export class PostRepository {
       { returnDocument: 'after' }
     ).populate('user', USER_SELECT);
 
-    await Promise.all([
-      cacheService.del([cacheKeys.post(postId)]),
-      cacheService.delPattern('feed:v2:*'),
-    ]);
+    // Invalidate only this specific post's cached detail — feeds expire via TTL
+    await cacheService.del([cacheKeys.post(postId)]);
 
     return post;
   }

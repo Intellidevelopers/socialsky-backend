@@ -11,6 +11,9 @@ const hashtagSchema = new Schema<IHashtag>(
     commentsCount: { type: Number, default: 0 },
     followersCount: { type: Number, default: 0 },
     engagementScore: { type: Number, default: 0 },
+    velocityScore: { type: Number, default: 0, index: true },
+    weeklyEngagementBaseline: { type: Number, default: 0 },
+    lastTrendComputedAt: { type: Date, default: null },
     isTrending: { type: Boolean, default: false },
   },
   { timestamps: true }

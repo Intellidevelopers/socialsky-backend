@@ -4,10 +4,25 @@ import logger from '../shared/logger';
 
 export const connectDatabase = async () => {
   try {
-    const conn = await mongoose.connect(env.DB_URI);
-    logger.info(`MongoDB Connected: ${conn.connection.host}`);
+    const conn = await mongoose.connect(env.DB_URI, {
+      maxPoolSize: 50,
+      minPoolSize: 10,
+      serverSelectionTimeoutMS: 5000,
+      socketTimeoutMS: 45000,
+      autoIndex: env.NODE_ENV !== 'production',
+    });
+    logger.info(`MongoDB Connected: ${conn.connection.host} (pool: min 10, max 50)`);
   } catch (error) {
     logger.error('Error connecting to database:', error);
     process.exit(1);
+  }
+};
+
+export const disconnectDatabase = async () => {
+  try {
+    await mongoose.disconnect();
+    logger.info('MongoDB disconnected cleanly');
+  } catch (error) {
+    logger.error('Error disconnecting from database:', error);
   }
 };

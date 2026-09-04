@@ -302,6 +302,41 @@ export class ChatRepository {
       isDeleted: false,
     });
   }
+
+  /**
+   * Batch calculate unread counts across multiple chats in a single aggregation query.
+   * Eliminates the N+1 countDocuments loop in getChats.
+   */
+  async getUnreadCountsByChatIds(
+    chatIds: Types.ObjectId[],
+    userId: Types.ObjectId
+  ): Promise<Map<string, number>> {
+    const unreadMap = new Map<string, number>();
+    if (chatIds.length === 0) return unreadMap;
+
+    const results = await Message.aggregate([
+      {
+        $match: {
+          chat: { $in: chatIds },
+          sender: { $ne: userId },
+          readBy: { $ne: userId },
+          isDeleted: false,
+        },
+      },
+      {
+        $group: {
+          _id: '$chat',
+          count: { $sum: 1 },
+        },
+      },
+    ]);
+
+    for (const r of results) {
+      unreadMap.set(r._id.toString(), r.count);
+    }
+
+    return unreadMap;
+  }
 }
 
 export const chatRepository = new ChatRepository();

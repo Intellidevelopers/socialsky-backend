@@ -179,12 +179,48 @@ const PostSchema = new Schema<IPost>(
       default: null,
     },
 
-    // Reel flag — set when user toggles "Reel" in PostScreen
-    // Only valid when mediaType === 'video' && mediaDuration <= 300
+    // Reel flag — default true for all newly published Home content (Text, Image, Video)
     isReel: {
       type: Boolean,
-      default: false,
+      default: true,
       index: true,
+    },
+
+    // Sound / Audio Track
+    sound: {
+      type: Schema.Types.ObjectId,
+      ref: 'Sound',
+      default: null,
+      index: true,
+    },
+    audioSettings: {
+      originalAudioVolume: { type: Number, default: 1 },
+      soundVolume: { type: Number, default: 1 },
+    },
+
+    // In-Content Text Overlays (TikTok-Style visual placement)
+    textOverlays: [
+      {
+        text: { type: String, required: true },
+        startTime: { type: Number, default: 0 },
+        endTime: { type: Number, default: 0 },
+        x: { type: Number, required: true }, // Normalized 0..1
+        y: { type: Number, required: true }, // Normalized 0..1
+        font: { type: String, default: 'default' },
+        fontSize: { type: Number, default: 32 },
+        fontWeight: { type: String, default: 'bold' },
+        color: { type: String, default: '#FFFFFF' },
+        background: { type: String, default: null },
+        alignment: { type: String, enum: ['left', 'center', 'right'], default: 'center' },
+        rotation: { type: Number, default: 0 },
+        animation: { type: String, default: null },
+      },
+    ],
+
+    // Visual Text Post Template ID
+    textTemplateId: {
+      type: String,
+      default: null,
     },
 
     // Visibility: matches PostScreen dropdown (public / friends / private)
@@ -225,6 +261,19 @@ const PostSchema = new Schema<IPost>(
       },
     ],
     views: {
+      type: Number,
+      default: 0,
+    },
+    totalWatchTimeSeconds: {
+      type: Number,
+      default: 0,
+      index: true,
+    },
+    completedViews: {
+      type: Number,
+      default: 0,
+    },
+    sharesCount: {
       type: Number,
       default: 0,
     },
@@ -293,10 +342,11 @@ PostSchema.virtual('thumbnail').get(function () {
   return null;
 });
 
-// ── Compound indexes for feed queries ─────────────────────────────────────────
+// ── Compound indexes for feed & ranking queries ───────────────────────────────
 PostSchema.index({ user: 1, createdAt: -1 });
-PostSchema.index({ isReel: 1, visibility: 1, createdAt: -1 });
-PostSchema.index({ isReel: 1, visibility: 1, views: -1, createdAt: -1 });
+PostSchema.index({ isDeleted: 1, visibility: 1, mediaProcessingStatus: 1, createdAt: -1 });
+PostSchema.index({ isDeleted: 1, visibility: 1, mediaProcessingStatus: 1, views: -1, _id: -1 });
+PostSchema.index({ hashtags: 1, isDeleted: 1, visibility: 1, createdAt: -1 });
 PostSchema.index({ isDeleted: 1, visibility: 1, createdAt: -1 });
 
 const Post = mongoose.model<IPost>('Post', PostSchema);

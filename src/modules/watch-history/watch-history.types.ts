@@ -2,7 +2,9 @@ import { Types } from 'mongoose';
 
 export interface AddToWatchHistoryDTO {
   postId: string;
-  progress?: number;
+  progress?: number;       // Progress fraction (0.0 - 1.0) or seconds
+  watchedSeconds?: number; // Actual seconds watched (for totalWatchTimeSeconds accumulation)
+  completed?: boolean;     // Whether the viewer watched to completion (for completedViews)
 }
 
 export interface WatchHistoryResponseItem {

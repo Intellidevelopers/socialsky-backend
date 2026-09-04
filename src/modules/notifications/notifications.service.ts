@@ -3,6 +3,7 @@ import { notificationRepository } from './notifications.repository';
 import { CreateNotificationDto, NotificationQueryDto } from './notifications.types';
 import { io } from '../../config/socket';
 import { sendPushNotification } from '../../shared/services/push-notification.service';
+import { queueService } from '../../shared/queues/queue.service';
 import * as authRepository from '../auth/auth.repository';
 import logger from '../../shared/logger';
 
@@ -106,10 +107,23 @@ export class NotificationService {
             body = 'You have a new notification';
         }
 
-        await sendPushNotification(recipient.pushToken, title, body, {
-          type: dto.type,
-          postId: dto.post?.toString(),
-          notificationId: (notification as any)._id?.toString() || notification.toString(),
+        const pushPayload = {
+          pushTokens: [recipient.pushToken],
+          title,
+          body,
+          data: {
+            type: dto.type,
+            postId: dto.post?.toString(),
+            notificationId: (notification as any)._id?.toString() || notification.toString(),
+          },
+        };
+
+        // Decouple external push delivery to background worker (non-blocking)
+        queueService.enqueuePushNotification(pushPayload).catch((queueErr) => {
+          logger.warn('[NotificationService] Failed to enqueue push, sending directly:', queueErr);
+          sendPushNotification(recipient.pushToken!, title, body, pushPayload.data).catch((directErr) =>
+            logger.error('[NotificationService] Direct push fallback failed:', directErr)
+          );
         });
       }
 

@@ -1,9 +1,12 @@
 import { Types } from 'mongoose';
 import Post from '../posts/posts.schema';
 import { Story } from '../story/story.schema';
-import { cacheService } from '../../shared/services/cache.service';
+import { Follow } from '../follow/follow.schema';
+import { User } from '../auth/auth.schema';
+import { cacheService, CACHE_TTL } from '../../shared/services/cache.service';
 import { extractHashtags, toSlug } from '../../shared/utils/social-text.util';
 import { Hashtag, HashtagFollow } from './hashtag.schema';
+import { hashtagRankingService } from '../ranking/hashtag-ranking.service';
 import logger from '../../shared/logger';
 
 type SourceType = 'post' | 'reel' | 'story' | 'comment';
@@ -48,12 +51,11 @@ export class HashtagService {
       );
       logger.info(`[HashtagService.ensureTags] Updated hashtag:`, result);
     }
-    if (unique.length) {
-      await Promise.all([
-        cacheService.delPattern('hashtags:*'),
-        cacheService.delPattern('search:*'),
-      ]);
-    }
+    // Note: hashtag/search caches are NOT invalidated here — they have short TTLs
+    // (120-300s) that naturally handle staleness. Explicit invalidation on every
+    // content creation event was causing 2 SCAN+DEL operations per post/comment/reply.
+    // The trending recompute worker (runs every 15 min) clears hashtag caches after
+    // updating trending scores.
   }
 
   async search(query: string, limit = 20) {
@@ -68,7 +70,7 @@ export class HashtagService {
       .lean();
 
     const normalized = result.map(withCountAliases);
-    await cacheService.setJson(cacheKey, normalized, 120);
+    await cacheService.setJson(cacheKey, normalized, CACHE_TTL.HASHTAG_SEARCH);
     return normalized;
   }
 
@@ -83,45 +85,48 @@ export class HashtagService {
       .lean();
 
     const normalized = result.map(withCountAliases);
-    await cacheService.setJson(cacheKey, normalized, 300);
+    await cacheService.setJson(cacheKey, normalized, CACHE_TTL.HASHTAG_TRENDING);
     return normalized;
   }
 
-  async getFeed(tagOrSlug: string, cursor?: string, limit = 20) {
+  async getFeed(tagOrSlug: string, cursor?: string, limit = 20, viewerId?: Types.ObjectId) {
     const tag = tagOrSlug.replace(/^#/, '').trim().toLowerCase();
     const pageSize = Math.min(limit, 50);
-    const cacheKey = `hashtags:feed:${tag}:${cursor || 'start'}:${pageSize}`;
-    const cached = await cacheService.getJson(cacheKey);
-    if (cached) return cached;
 
-    const filter: any = {
-      isDeleted: false,
-      visibility: 'public',
-      hashtags: tag,
-    };
-    if (cursor) filter._id = { $lt: new Types.ObjectId(cursor) };
+    // Build viewer context for ranking
+    let viewerContext: import('../ranking/ranking.interface').ViewerContext;
+    if (viewerId) {
+      const [followingDocs, viewerDoc] = await Promise.all([
+        Follow.find({ follower: viewerId }).select('following').lean(),
+        User.findById(viewerId).select('interests blockedUsers').lean(),
+      ]);
+      viewerContext = {
+        userId: viewerId,
+        interests: (viewerDoc as any)?.interests || [],
+        followingIds: followingDocs.map((f: any) => f.following),
+        blockedUserIds: (viewerDoc as any)?.blockedUsers || [],
+      };
+    } else {
+      viewerContext = {
+        userId: new Types.ObjectId(),
+        interests: [],
+        followingIds: [],
+        blockedUserIds: [],
+      };
+    }
 
-    const [hashtag, posts] = await Promise.all([
-      Hashtag.findOne({ $or: [{ tag }, { slug: tag }] }).lean(),
-      Post.find(filter)
-      .populate('user', '_id username fullName profilePhoto')
-      .sort({ _id: -1 })
-      .limit(pageSize + 1)
-        .lean(),
-    ]);
-
-    const hasNextPage = posts.length > pageSize;
-    const items = hasNextPage ? posts.slice(0, -1) : posts;
-    const result = {
+    // Delegate to ranked hashtag pipeline — no raw sort({ _id: -1 })
+    return hashtagRankingService.getRankedHashtagFeed(
       tag,
-      hashtag: hashtag ? withCountAliases(hashtag) : null,
-      posts: items,
-      nextCursor: hasNextPage ? String(items[items.length - 1]._id) : null,
-      hasMore: hasNextPage,
-      hasNextPage,
-    };
-    await cacheService.setJson(cacheKey, result, 120);
-    return result;
+      viewerContext,
+      cursor,
+      pageSize
+    );
+  }
+
+  async recomputeTrending() {
+    // Delegate to velocity-based trend computation — no lifetime accumulation
+    return hashtagRankingService.recomputeTrendVelocity();
   }
 
   async follow(userId: Types.ObjectId, tagOrSlug: string) {
@@ -150,40 +155,6 @@ export class HashtagService {
       await Hashtag.updateOne({ _id: follow.hashtagId }, { $inc: { followersCount: -1 } });
     }
     return { isFollowing: false };
-  }
-
-  async recomputeTrending() {
-    const since = new Date(Date.now() - 24 * 60 * 60 * 1000);
-    const hashtagStats = await Post.aggregate([
-      { $match: { isDeleted: false, visibility: 'public', createdAt: { $gte: since }, hashtags: { $exists: true, $ne: [] } } },
-      { $unwind: '$hashtags' },
-      {
-        $group: {
-          _id: '$hashtags',
-          views: { $sum: '$views' },
-          likes: { $sum: { $size: { $ifNull: ['$likes', []] } } },
-          comments: { $sum: { $size: { $ifNull: ['$comments', []] } } },
-          reels: { $sum: { $cond: ['$isReel', 1, 0] } },
-        },
-      },
-    ]);
-
-    await Hashtag.updateMany({}, { $set: { isTrending: false } });
-    for (const stat of hashtagStats) {
-      const score = stat.views + stat.likes * 4 + stat.comments * 6 + stat.reels * 2;
-      await Hashtag.updateOne({ tag: stat._id }, { $set: { engagementScore: score, isTrending: score >= 10 } });
-    }
-
-    const storyStats = await Story.aggregate([
-      { $match: { createdAt: { $gte: since }, isDeleted: false, hashtags: { $exists: true, $ne: [] } } },
-      { $unwind: '$hashtags' },
-      { $group: { _id: '$hashtags', views: { $sum: { $size: { $ifNull: ['$seenBy', []] } } } } },
-    ]);
-    for (const stat of storyStats) {
-      await Hashtag.updateOne({ tag: stat._id }, { $inc: { engagementScore: stat.views * 2 }, $set: { isTrending: true } });
-    }
-
-    await cacheService.delPattern('hashtags:*');
   }
 }
 

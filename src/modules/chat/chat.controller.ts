@@ -167,7 +167,8 @@ export class ChatController {
   getOnlineUsers = async (req: Request, res: Response, next: NextFunction) => {
     try {
       const userId = (req as any).user.id;
-      const users = await chatService.getOnlineUsers(new Types.ObjectId(userId));
+      const limit = req.query.limit ? Number(req.query.limit) : 50;
+      const users = await chatService.getOnlineUsers(new Types.ObjectId(userId), limit);
       res.status(200).json({
         status: 'success',
         data: users,

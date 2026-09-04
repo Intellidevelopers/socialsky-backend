@@ -10,6 +10,7 @@ export const redisClient = createClient({
       const delay = Math.min(retries * 500, 2000);
       return delay;
     },
+    connectTimeout: 5000,
   },
 });
 
@@ -21,5 +22,16 @@ export const connectRedis = async () => {
     logger.info('Connected to Redis');
   } catch (error) {
     logger.error('Error connecting to Redis:', error);
+  }
+};
+
+export const disconnectRedis = async () => {
+  try {
+    if (redisClient.isOpen) {
+      await redisClient.quit();
+      logger.info('Redis connection closed cleanly');
+    }
+  } catch (error) {
+    logger.error('Error disconnecting from Redis:', error);
   }
 };

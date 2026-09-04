@@ -99,8 +99,9 @@ const ChatSchema = new Schema<IChat>(
 );
 
 // Indexes
-ChatSchema.index({ participants: 1 });
+ChatSchema.index({ participants: 1, updatedAt: -1 });
 MessageSchema.index({ chat: 1, createdAt: -1 });
+MessageSchema.index({ chat: 1, sender: 1, readBy: 1, isDeleted: 1 });
 
 export const Chat = mongoose.model<IChat>('Chat', ChatSchema);
 export const Message = mongoose.model<IMessage>('Message', MessageSchema);

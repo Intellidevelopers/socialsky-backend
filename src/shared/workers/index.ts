@@ -12,6 +12,7 @@ import { postRepository } from '../../modules/posts/posts.repository';
 import { SocketService } from '../services/socket.service';
 import { livestreamService } from '../../modules/livestream/livestream.service';
 import { hashtagService } from '../../modules/hashtags/hashtag.service';
+import { sendPushNotification } from '../services/push-notification.service';
 
 const emitVideoProcessing = (userId: string | undefined, payload: Record<string, unknown>) => {
   if (!userId) return;
@@ -77,10 +78,13 @@ export const startWorkers = async () => {
           progress: 80,
         });
 
-        const outputPrefix = job.data.isReel 
-          ? `posts/reels/${job.data.postId}/hls`
-          : `posts/videos/${job.data.postId}/hls`;
-        const result = await hlsService.processToHls(job.data.sourceUrl, outputPrefix);
+        const outputPrefix = `posts/reels/${job.data.postId}/hls`;
+        const result = await hlsService.processToHls(job.data.sourceUrl, outputPrefix, {
+          soundUrl: job.data.soundUrl,
+          soundVolume: job.data.soundVolume,
+          originalAudioVolume: job.data.originalAudioVolume,
+          textOverlays: job.data.textOverlays,
+        });
         const post = await postRepository.applyVideoProcessingResult(job.data.postId, result);
 
         emitVideoProcessing(job.data.userId, {
@@ -125,20 +129,6 @@ export const startWorkers = async () => {
   );
   attachWorkerLogging(analyticsWorker, env.QUEUES.ANALYTICS_PROCESSING);
 
-  const feedWorker = new Worker(
-    env.QUEUES.FEED_REFRESH,
-    async (job) => {
-      if (job.name !== 'refresh-global-feeds') return;
-      // Create dummy user ID for feed worker (no real user associated)
-      const dummyUserId = new Types.ObjectId('000000000000000000000000');
-      await postRepository.getGlobalFeed(dummyUserId, 'trending', { page: 1, limit: 50, reelsOnly: true });
-      await postRepository.getGlobalFeed(dummyUserId, 'recommended', { page: 1, limit: 50, reelsOnly: true });
-      await postRepository.getGlobalFeed(dummyUserId, 'new', { page: 1, limit: 50, reelsOnly: true });
-    },
-    { connection, limiter: { max: 1, duration: 10000 } }
-  );
-  attachWorkerLogging(feedWorker, env.QUEUES.FEED_REFRESH);
-
   const liveAnalyticsWorker = new Worker(
     env.QUEUES.LIVE_ANALYTICS,
     async (job) => {
@@ -169,7 +159,25 @@ export const startWorkers = async () => {
   );
   attachWorkerLogging(trendingHashtagsWorker, env.QUEUES.TRENDING_HASHTAGS);
 
-  workers = [videoWorker, analyticsWorker, feedWorker, liveAnalyticsWorker, liveCleanupWorker, trendingHashtagsWorker];
+  const notificationWorker = new Worker(
+    env.QUEUES.NOTIFICATION_PROCESSING,
+    async (job) => {
+      if (job.name !== 'send-push-notification') return;
+      const { pushTokens, title, body, data } = job.data;
+      await sendPushNotification(pushTokens, title, body, data);
+    },
+    { connection, limiter: { max: 20, duration: 1000 } }
+  );
+  attachWorkerLogging(notificationWorker, env.QUEUES.NOTIFICATION_PROCESSING);
+
+  workers = [
+    videoWorker,
+    analyticsWorker,
+    liveAnalyticsWorker,
+    liveCleanupWorker,
+    trendingHashtagsWorker,
+    notificationWorker,
+  ];
   await Promise.all(workers.map((worker) => worker.waitUntilReady()));
   logger.info(`Background workers started: ${workers.map((worker) => worker.name).join(', ')}`);
   return workers;

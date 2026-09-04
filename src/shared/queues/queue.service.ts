@@ -18,6 +18,10 @@ export type VideoProcessingJob = {
   originalName: string;
   contentType: string;
   isReel: boolean;
+  soundUrl?: string | null;
+  soundVolume?: number;
+  originalAudioVolume?: number;
+  textOverlays?: any[];
 };
 
 export type AnalyticsViewJob = {
@@ -28,15 +32,31 @@ export type LiveStreamJob = {
   streamId: string;
 };
 
+export type PushNotificationJob = {
+  pushTokens: string[];
+  title: string;
+  body: string;
+  data?: Record<string, any>;
+};
+
 export class QueueService {
   videoProcessing = new Queue(env.QUEUES.VIDEO_PROCESSING, { connection });
   thumbnailGeneration = new Queue(env.QUEUES.THUMBNAIL_GENERATION, { connection });
   analyticsProcessing = new Queue<AnalyticsViewJob>(env.QUEUES.ANALYTICS_PROCESSING, { connection });
-  notificationProcessing = new Queue(env.QUEUES.NOTIFICATION_PROCESSING, { connection });
+  notificationProcessing = new Queue<PushNotificationJob>(env.QUEUES.NOTIFICATION_PROCESSING, { connection });
   feedRefresh = new Queue(env.QUEUES.FEED_REFRESH, { connection });
   liveAnalytics = new Queue<LiveStreamJob>(env.QUEUES.LIVE_ANALYTICS, { connection });
   liveCleanup = new Queue<LiveStreamJob>(env.QUEUES.LIVE_CLEANUP, { connection });
   trendingHashtags = new Queue(env.QUEUES.TRENDING_HASHTAGS, { connection });
+
+  async enqueuePushNotification(job: PushNotificationJob): Promise<void> {
+    await this.notificationProcessing.add('send-push-notification', job, {
+      attempts: 3,
+      backoff: { type: 'exponential', delay: 3000 },
+      removeOnComplete: 500,
+      removeOnFail: 1000,
+    });
+  }
 
   async enqueueVideoProcessing(job: VideoProcessingJob): Promise<void> {
     await this.videoProcessing.add('transcode-hls', job, this.defaultJobOptions(job.postId));
@@ -47,16 +67,15 @@ export class QueueService {
   }
 
   async scheduleGlobalFeedRefresh(): Promise<void> {
-    const repeat = { pattern: '0 */15 * * * *' }; // Every 15 minutes instead of every 5 minutes
-    
-    // Clean up all existing repeatable jobs for this queue to avoid duplicates
-    const existingJobs = await this.feedRefresh.getRepeatableJobs();
-    for (const job of existingJobs) {
-      await this.feedRefresh.removeRepeatableByKey(job.key);
+    // Clean up all existing repeatable jobs for this queue to eliminate useless Redis scheduling
+    try {
+      const existingJobs = await this.feedRefresh.getRepeatableJobs();
+      for (const job of existingJobs) {
+        await this.feedRefresh.removeRepeatableByKey(job.key);
+      }
+    } catch {
+      // Ignore cleanup error if queue is not connected
     }
-    
-    // Add the repeatable job
-    await this.feedRefresh.add('refresh-global-feeds', {}, { repeat, removeOnComplete: true });
   }
 
   async scheduleTrendingHashtagsRefresh(): Promise<void> {

@@ -3,7 +3,7 @@ import { User } from '../auth/auth.schema';
 import Post from '../posts/posts.schema';
 import { Story } from '../story/story.schema';
 import { Hashtag, HashtagFollow } from '../hashtags/hashtag.schema';
-import { cacheService } from '../../shared/services/cache.service';
+import { cacheService, CACHE_TTL } from '../../shared/services/cache.service';
 import { RecentSearch } from './search.schema';
 
 const escapeRegex = (value: string) => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -36,12 +36,12 @@ export class SearchService {
         .select('_id username fullName profilePhoto bio')
         .limit(pageSize)
         .lean(),
-      Post.find({ isDeleted: false, visibility: 'public', isReel: { $ne: true }, $or: [{ text: regex }, { hashtags: q.toLowerCase().replace(/^#/, '') }] })
+      Post.find({ isDeleted: false, visibility: 'public', $or: [{ text: regex }, { hashtags: q.toLowerCase().replace(/^#/, '') }] })
         .populate('user', '_id username fullName profilePhoto')
         .sort({ views: -1, _id: -1 })
         .limit(pageSize)
         .lean(),
-      Post.find({ isDeleted: false, visibility: 'public', isReel: true, $or: [{ text: regex }, { hashtags: q.toLowerCase().replace(/^#/, '') }] })
+      Post.find({ isDeleted: false, visibility: 'public', mediaType: 'video', $or: [{ text: regex }, { hashtags: q.toLowerCase().replace(/^#/, '') }] })
         .populate('user', '_id username fullName profilePhoto')
         .sort({ views: -1, _id: -1 })
         .limit(pageSize)
@@ -92,7 +92,7 @@ export class SearchService {
     ]);
 
     const result = { users, hashtags: hashtags.map(withHashtagCountAliases), recent };
-    await cacheService.setJson(cacheKey, result, 60);
+    await cacheService.setJson(cacheKey, result, CACHE_TTL.SEARCH_AUTOCOMPLETE);
     return result;
   }
 
@@ -108,8 +108,8 @@ export class SearchService {
         .sort({ views: -1, _id: -1 })
         .limit(limit)
         .lean(),
-      // Trending Posts: public non-reels sorted by engagement
-      Post.find({ isDeleted: false, visibility: 'public', isReel: { $ne: true } })
+      // Trending Posts: public content sorted by engagement
+      Post.find({ isDeleted: false, visibility: 'public' })
         .populate('user', '_id username fullName profilePhoto')
         .sort({ views: -1, likes: -1, _id: -1 })
         .limit(limit)
@@ -127,7 +127,7 @@ export class SearchService {
       posts,
       creators,
     };
-    await cacheService.setJson(cacheKey, result, 300);
+    await cacheService.setJson(cacheKey, result, CACHE_TTL.SEARCH_TRENDING);
     return result;
   }
 
@@ -146,7 +146,8 @@ export class SearchService {
       { $set: { query: query.trim(), targetType: 'query', targetId: null } },
       { upsert: true, returnDocument: 'after' }
     );
-    await cacheService.delPattern(`search:autocomplete:${userId}:*`);
+    // Note: autocomplete cache is not cleared on every query record.
+    // The 60s TTL handles freshness naturally without flushing cache on every keystroke/search.
   }
 
   private async getUserInterests(userId: Types.ObjectId): Promise<string[]> {

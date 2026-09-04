@@ -1,4 +1,4 @@
-import { MediaType, Visibility } from './posts.interface';
+import { MediaType, Visibility, ITextOverlay, IAudioSettings } from './posts.interface';
 
 // ── Create Post DTO ────────────────────────────────────────────────────────────
 export interface CreatePostDto {
@@ -6,12 +6,19 @@ export interface CreatePostDto {
   mediaType: MediaType;
 
   /**
-   * isReel = true is only accepted when:
-   *  - mediaType === 'video'
-   *  - video duration <= 300 seconds
-   * The service enforces this; validation rejects isReel=true on image/text posts.
+   * isReel defaults to true for ALL content types (text, image, video).
+   * Everything published enters Home discovery.
    */
   isReel?: boolean;
+
+  // TikTok-Style Sound selection
+  soundId?: string;
+  audioSettings?: IAudioSettings;
+
+  // In-Content Text Overlays & Visual Templates
+  textOverlays?: ITextOverlay[];
+  textTemplateId?: string;
+
   visibility?: Visibility;
   allowComments?: boolean;
   background?: string;
