@@ -31,6 +31,7 @@ router.use('/ranking', rankingRoutes);
 router.get('/', validate(feedQuerySchema), postController.getFeed);
 
 router.get('/me', validate(feedQuerySchema), postController.getMyPosts);
+router.get('/bookmarked', validate(feedQuerySchema), postController.getBookmarkedPosts);
 
 router.get('/global/:type', validate([...globalFeedParamSchema, ...feedQuerySchema]), postController.getGlobalFeed);
 

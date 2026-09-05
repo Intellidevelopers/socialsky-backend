@@ -379,6 +379,38 @@ export class PostRepository {
     };
   }
 
+  async getBookmarkedPosts(
+    userId: Types.ObjectId,
+    query: FeedQueryDto
+  ) {
+    const limit = Number(query.limit) || 10;
+
+    const baseFilter: Record<string, unknown> = {
+      bookmarks: userId,
+      isDeleted: false,
+    };
+
+    if (query.cursor) {
+      baseFilter._id = { $lt: new Types.ObjectId(query.cursor) };
+    }
+
+    const posts = await Post.find(baseFilter)
+      .populate('user', USER_SELECT)
+      .sort({ _id: -1 })
+      .limit(limit + 1)
+      .lean();
+
+    const hasNextPage = posts.length > limit;
+    const paginatedPosts = hasNextPage ? posts.slice(0, -1) : posts;
+    const nextCursor = hasNextPage ? paginatedPosts[paginatedPosts.length - 1]._id.toString() : null;
+
+    return {
+      posts: paginatedPosts,
+      nextCursor,
+      hasNextPage,
+    };
+  }
+
   async getTotalLikes(userId: Types.ObjectId): Promise<number> {
     const result = await Post.aggregate([
       { $match: { user: userId, isDeleted: false } },

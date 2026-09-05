@@ -97,10 +97,11 @@ export class RankingService {
     const nextCursor = hasMore ? this.buildCursor(seed, cursorOffset + limit) : null;
 
     const responseItems = items.map(c => {
+      const formatted = this.formatRankedPost(c.post, userId);
       if (includeDebug && c.debugDetails) {
-        return { ...c.post, _rankingDebug: c.debugDetails };
+        return { ...formatted, _rankingDebug: c.debugDetails };
       }
-      return c.post;
+      return formatted;
     });
 
     const result: RankedResponse = { items: responseItems, nextCursor, hasMore };
@@ -171,10 +172,11 @@ export class RankingService {
     const nextCursor = hasMore ? this.buildCursor(seed, offset + limit) : null;
 
     const responseItems = items.map(c => {
+      const formatted = this.formatRankedPost(c.post, userId);
       if (includeDebug && c.debugDetails) {
-        return { ...c.post, _rankingDebug: c.debugDetails };
+        return { ...formatted, _rankingDebug: c.debugDetails };
       }
-      return c.post;
+      return formatted;
     });
 
     const result: RankedResponse = { items: responseItems, nextCursor, hasMore };
@@ -234,6 +236,34 @@ export class RankingService {
 
   private buildCursor(seed: number, offset: number): string {
     return Buffer.from(`${seed}:${offset}`, 'utf-8').toString('base64');
+  }
+
+  private formatRankedPost(post: any, requestingUserId: Types.ObjectId): any {
+    const userIdStr = requestingUserId ? requestingUserId.toString() : '';
+    const likes: any[] = Array.isArray(post.likes) ? post.likes : [];
+    const bookmarks: any[] = Array.isArray(post.bookmarks) ? post.bookmarks : [];
+    const comments: any[] = Array.isArray(post.comments) ? post.comments : [];
+
+    const likesCount = likes.length;
+    const bookmarksCount = bookmarks.length;
+    const commentsCount = comments.filter((c: any) => !c?.isDeleted).length;
+    const isLiked = userIdStr ? likes.some((id: any) => (id?._id || id)?.toString() === userIdStr) : false;
+    const isBookmarked = userIdStr ? bookmarks.some((id: any) => (id?._id || id)?.toString() === userIdStr) : false;
+
+    const { likes: _l, bookmarks: _b, comments: _c, notInterestedBy: _n, viewedBy: _v, ...rest } = post;
+
+    return {
+      ...rest,
+      likesCount,
+      commentsCount,
+      bookmarksCount,
+      sharesCount: typeof post.sharesCount === 'number' ? post.sharesCount : 0,
+      viewsCount: typeof post.views === 'number' ? post.views : (typeof post.viewsCount === 'number' ? post.viewsCount : 0),
+      isLiked,
+      isBookmarked,
+      isCommentAllowed: post.allowComments ?? true,
+      allowComments: post.allowComments ?? true,
+    };
   }
 }
 

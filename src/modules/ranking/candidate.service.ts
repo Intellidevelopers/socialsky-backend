@@ -8,7 +8,7 @@ const CANDIDATE_PROJECTION =
   '_id text mediaType mediaUrl playbackUrl mediaThumbnail mediaDuration ' +
   'mediaProcessingStatus isReel sound audioSettings textOverlays textTemplateId ' +
   'visibility allowComments background likes bookmarks notInterestedBy views ' +
-  'totalWatchTimeSeconds completedViews sharesCount hashtags user createdAt updatedAt';
+  'totalWatchTimeSeconds completedViews sharesCount hashtags user comments createdAt updatedAt';
 
 export class CandidateService {
   /**

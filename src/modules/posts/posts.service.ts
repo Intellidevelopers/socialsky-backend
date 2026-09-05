@@ -282,6 +282,25 @@ export class PostService {
     };
   }
 
+  async getBookmarkedPosts(
+    userId: Types.ObjectId,
+    query: FeedQueryDto
+  ) {
+    const limit = Number(query.limit) || 10;
+    const resultRaw = await postRepository.getBookmarkedPosts(userId, query);
+
+    const formattedPosts = (resultRaw.posts as unknown as IPost[]).map((p) =>
+      this.formatPost(p, userId)
+    );
+
+    return {
+      posts: formattedPosts,
+      nextCursor: resultRaw.nextCursor,
+      hasNextPage: resultRaw.hasNextPage,
+      pagination: this.buildFeedPagination(query, resultRaw, limit),
+    };
+  }
+
   async getTotalLikes(userId: Types.ObjectId): Promise<number> {
     return postRepository.getTotalLikes(userId);
   }
@@ -293,16 +312,6 @@ export class PostService {
     requestingUserId: Types.ObjectId
   ): Promise<{ post: IPopulatedPost; comments: IPopulatedComment[] }> {
     const postObjectId = new Types.ObjectId(postId);
-    
-    const cached = await cacheService.getJson<{ post: IPopulatedPost; comments: IPopulatedComment[] }>(
-      cacheKeys.post(postId)
-    );
-    if (cached) {
-      this.incrementViews(postId, requestingUserId).catch(err =>
-        logger.error(`Failed to enqueue view for post ${postId}:`, err)
-      );
-      return cached;
-    }
 
     this.incrementViews(postId, requestingUserId).catch(err =>
       logger.error(`Failed to enqueue view for post ${postId}:`, err)
@@ -317,8 +326,6 @@ export class PostService {
         .map((c) => this.formatComment(c, requestingUserId)),
     };
 
-    // Cache post detail for 60s — short TTL because comments are volatile
-    await cacheService.setJson(cacheKeys.post(postId), result, CACHE_TTL.POST_DETAIL);
     return result;
   }
 
@@ -652,6 +659,10 @@ export class PostService {
     );
     if (!post) throw new Error('Post not found');
 
+    await cacheService.del([cacheKeys.post(postId)]);
+    await cacheService.delPattern(`ranking:*:${userId.toString()}:*`);
+    await cacheService.delPattern(`feed:v2:*:${userId.toString()}:*`);
+
     // Trigger notification if the liker is not the post owner
     const postOwnerId = (post.user as any)._id || post.user;
     if (postOwnerId && postOwnerId.toString() !== userId.toString()) {
@@ -675,6 +686,11 @@ export class PostService {
       userId
     );
     if (!post) throw new Error('Post not found');
+
+    await cacheService.del([cacheKeys.post(postId)]);
+    await cacheService.delPattern(`ranking:*:${userId.toString()}:*`);
+    await cacheService.delPattern(`feed:v2:*:${userId.toString()}:*`);
+
     return {
       likesCount: post.likes.length,
       isLiked: false,
@@ -689,6 +705,10 @@ export class PostService {
       userId
     );
     if (!post) throw new Error('Post not found');
+
+    await cacheService.del([cacheKeys.post(postId)]);
+    await cacheService.delPattern(`ranking:*:${userId.toString()}:*`);
+    await cacheService.delPattern(`feed:v2:*:${userId.toString()}:*`);
 
     // Trigger notification if the bookmarker is not the post owner
     const postOwnerId = (post.user as any)._id || post.user;
@@ -710,6 +730,11 @@ export class PostService {
       userId
     );
     if (!post) throw new Error('Post not found');
+
+    await cacheService.del([cacheKeys.post(postId)]);
+    await cacheService.delPattern(`ranking:*:${userId.toString()}:*`);
+    await cacheService.delPattern(`feed:v2:*:${userId.toString()}:*`);
+
     return { isBookmarked: false };
   }
 
@@ -794,6 +819,9 @@ export class PostService {
         text: text,
       });
     }
+
+    await cacheService.del([cacheKeys.post(postId)]);
+    await cacheService.delPattern(`ranking:*:${userId.toString()}:*`);
 
     return this.formatComment(newComment, userId);
   }
@@ -935,6 +963,9 @@ export class PostService {
       userId
     );
     if (!post) throw new Error('Comment not found or not authorized');
+
+    await cacheService.del([cacheKeys.post(postId)]);
+    await cacheService.delPattern(`ranking:*:${userId.toString()}:*`);
   }
 
   async deleteReply(
@@ -950,6 +981,9 @@ export class PostService {
       userId
     );
     if (!post) throw new Error('Reply not found or not authorized');
+
+    await cacheService.del([cacheKeys.post(postId)]);
+    await cacheService.delPattern(`ranking:*:${userId.toString()}:*`);
   }
 
   // ── Like / Unlike comment ──────────────────────────────────────────────────
