@@ -41,6 +41,12 @@ app.get('/health', (req: Request, res: Response) => {
 
 // Error handling middleware
 app.use((err: any, req: Request, res: Response, next: NextFunction) => {
+  if (err?.message === 'Request aborted' || req.destroyed) {
+    // Client or reverse proxy disconnected before upload finished
+    console.warn(`[Client Aborted]: Upload was aborted (${req.method} ${req.originalUrl})`);
+    return;
+  }
+
   const statusCode = err.statusCode || 500;
   
   if (statusCode === 500) {

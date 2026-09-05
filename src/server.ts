@@ -9,6 +9,9 @@ import { queueService } from './shared/queues/queue.service';
 import { startWorkers, stopWorkers } from './shared/workers';
 
 const server = http.createServer(app);
+server.requestTimeout = 15 * 60 * 1000; // 15 minutes for large video uploads
+server.headersTimeout = 65 * 1000;
+server.keepAliveTimeout = 60 * 1000;
 let isShuttingDown = false;
 
 const startServer = async () => {
