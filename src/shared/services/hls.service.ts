@@ -162,12 +162,7 @@ export class HlsService {
         '-movflags +faststart',
       ]);
       
-      if (isSource && !hasSound) {
-        // For source rendition without custom sound: copy video codec directly
-        command = command
-          .videoCodec('copy')
-          .audioCodec('copy');
-      } else {
+      // Encode video variant with H.264 and AAC for universal mobile compatibility
         // Encode video variant
         command = command
           .videoCodec('libx264')
@@ -195,7 +190,6 @@ export class HlsService {
             `[a0][a1]amix=inputs=2:duration=first:dropout_transition=2[aout]`,
           ], 'aout');
         }
-      }
 
       command
         .output(path.join(workDir, `${rendition.name}.m3u8`))
