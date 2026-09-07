@@ -19,7 +19,7 @@ export class CandidateService {
    *  - Topic/interest matched content
    */
   async getForYouCandidates(
-    viewerId: Types.ObjectId,
+    viewerId: Types.ObjectId | null | undefined,
     interests: string[] = [],
     followingIds: Types.ObjectId[] = [],
     blockedUserIds: Types.ObjectId[] = [],
@@ -27,9 +27,14 @@ export class CandidateService {
   ): Promise<any[]> {
     const baseMatch: Record<string, any> = {
       isDeleted: false,
-      visibility: { $in: ['public', 'friends'] },
+      visibility: 'public', // Anonymous users only see public — no 'friends'
       mediaProcessingStatus: { $in: ['ready', 'none'] },
     };
+
+    // For authenticated users, allow 'friends' visibility (from followed creators)
+    if (viewerId) {
+      baseMatch.visibility = { $in: ['public', 'friends'] };
+    }
 
     if (blockedUserIds.length > 0) {
       baseMatch.user = { $nin: blockedUserIds };
@@ -81,7 +86,7 @@ export class CandidateService {
     for (const post of [...freshCandidates, ...popularCandidates, ...interestCandidates]) {
       const idStr = post._id.toString();
       if (!candidateMap.has(idStr)) {
-        if (eligibilityService.isPostEligible(post, viewerId, followingIds, blockedUserIds)) {
+        if (eligibilityService.isPostEligible(post, viewerId ?? undefined, followingIds, blockedUserIds)) {
           candidateMap.set(idStr, post);
         }
       }

@@ -1,4 +1,4 @@
-﻿import { Types } from 'mongoose';
+import { Types } from 'mongoose';
 import { IPost } from '../posts/posts.interface';
 
 export interface RankingFeatures {
@@ -8,6 +8,7 @@ export interface RankingFeatures {
   engagementRate: number;      // Bayesian smoothed
   sharesScore: number;         // Log-scaled shares
   bookmarksScore: number;      // Log-scaled bookmarks
+  followScore: number;         // 0.0 or 1.0 — explicit binary follow signal
   relationshipScore: number;   // 0.0 - 1.0 affinity
   freshnessScore: number;      // 0.0 - 1.0 exponential decay
   interestScore: number;       // 0.0 - 1.0 topic overlap

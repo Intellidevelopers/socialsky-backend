@@ -1,4 +1,4 @@
-﻿import { ScoredCandidate } from './ranking.interface';
+import { ScoredCandidate } from './ranking.interface';
 import { RANKING_CONFIG } from './ranking.config';
 
 export class DiversityService {
@@ -115,8 +115,93 @@ export class DiversityService {
     return result;
   }
 
+  /**
+   * Enforce hashtag diversity on a ranked list.
+   * Prevents same dominant hashtag from monopolizing consecutive slots or window share.
+   * Uses primary (first) hashtag of each post for grouping.
+   */
+  enforceHashtagDiversity(
+    scored: ScoredCandidate[],
+    windowSize = 20
+  ): ScoredCandidate[] {
+    const maxConsecutive = RANKING_CONFIG.diversity.maxConsecutivePerHashtag;
+    const maxShare = RANKING_CONFIG.diversity.maxHashtagShareInWindow;
+
+    const result: ScoredCandidate[] = [];
+    const deferred: ScoredCandidate[] = [];
+
+    let consecutiveCount = 0;
+    let lastHashtag: string | null = null;
+
+    for (const candidate of scored) {
+      const hashtag = this.getPrimaryHashtag(candidate.post);
+
+      if (hashtag && hashtag === lastHashtag) {
+        consecutiveCount++;
+      } else {
+        consecutiveCount = 1;
+        lastHashtag = hashtag;
+      }
+
+      if (hashtag && consecutiveCount > maxConsecutive) {
+        deferred.push(candidate);
+      } else if (hashtag) {
+        // Validate window share constraint
+        const windowStart = Math.max(0, result.length - windowSize + 1);
+        const windowSlice = result.slice(windowStart);
+        const hashtagInWindow = windowSlice.filter(
+          c => this.getPrimaryHashtag(c.post) === hashtag
+        ).length;
+
+        if (result.length >= windowSize && hashtagInWindow / windowSize >= maxShare) {
+          deferred.push(candidate);
+        } else {
+          result.push(candidate);
+          // Try to re-integrate deferred hashtags
+          const reintegrated: ScoredCandidate[] = [];
+          for (const d of deferred) {
+            const dHashtag = this.getPrimaryHashtag(d.post);
+            const lastInResult =
+              result.length > 0 ? this.getPrimaryHashtag(result[result.length - 1].post) : null;
+
+            if (dHashtag !== lastInResult) {
+              const dWindowStart = Math.max(0, result.length - windowSize + 1);
+              const dWindowSlice = result.slice(dWindowStart);
+              const dHashtagCount = dWindowSlice.filter(
+                c => this.getPrimaryHashtag(c.post) === dHashtag
+              ).length;
+
+              if (result.length < windowSize || dHashtagCount / windowSize < maxShare) {
+                result.push(d);
+                lastHashtag = dHashtag;
+                consecutiveCount = 1;
+              } else {
+                reintegrated.push(d);
+              }
+            } else {
+              reintegrated.push(d);
+            }
+          }
+          deferred.length = 0;
+          deferred.push(...reintegrated);
+        }
+      } else {
+        // No hashtag — include freely (helps break streaks)
+        result.push(candidate);
+      }
+    }
+
+    result.push(...deferred);
+    return result;
+  }
+
   private getAuthorId(post: any): string {
     return post.user?._id?.toString() || post.user?.toString() || 'unknown';
+  }
+
+  private getPrimaryHashtag(post: any): string | null {
+    const hashtags: string[] = post.hashtags || [];
+    return hashtags.length > 0 ? String(hashtags[0]).toLowerCase() : null;
   }
 }
 

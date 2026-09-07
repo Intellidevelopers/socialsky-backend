@@ -1,4 +1,4 @@
-﻿import { RANKING_CONFIG } from './ranking.config';
+import { RANKING_CONFIG } from './ranking.config';
 import { RankingFeatures, ScoredCandidate } from './ranking.interface';
 
 export class ScoringService {
@@ -19,6 +19,7 @@ export class ScoringService {
       w.engagement * features.engagementRate +
       w.share * features.sharesScore +
       w.bookmark * features.bookmarksScore +
+      w.follow * features.followScore +
       w.relationship * features.relationshipScore +
       w.freshness * features.freshnessScore +
       w.interest * features.interestScore;
@@ -38,6 +39,7 @@ export class ScoringService {
           watchScore: Math.round(features.watchScore * 1000) / 1000,
           completionRatio: Math.round(features.completionRatio * 1000) / 1000,
           engagementRate: Math.round(features.engagementRate * 1000) / 1000,
+          followScore: Math.round(features.followScore * 1000) / 1000,
           relationshipScore: Math.round(features.relationshipScore * 1000) / 1000,
           freshnessScore: Math.round(features.freshnessScore * 1000) / 1000,
           interestScore: Math.round(features.interestScore * 1000) / 1000,

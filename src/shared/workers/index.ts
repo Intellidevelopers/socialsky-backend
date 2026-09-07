@@ -1,5 +1,4 @@
 import { Worker } from 'bullmq';
-import IORedis from 'ioredis';
 import { Types } from 'mongoose';
 import { execFile } from 'child_process';
 import { promisify } from 'util';
@@ -13,6 +12,7 @@ import { SocketService } from '../services/socket.service';
 import { livestreamService } from '../../modules/livestream/livestream.service';
 import { hashtagService } from '../../modules/hashtags/hashtag.service';
 import { sendPushNotification } from '../services/push-notification.service';
+import { bullmqConnection } from '../queues/bullmq.connection';
 
 const emitVideoProcessing = (userId: string | undefined, payload: Record<string, unknown>) => {
   if (!userId) return;
@@ -22,14 +22,6 @@ const emitVideoProcessing = (userId: string | undefined, payload: Record<string,
     updatedAt: new Date().toISOString(),
   });
 };
-
-const connection = new IORedis(env.REDIS_URI, {
-  maxRetriesPerRequest: null, // Required by BullMQ
-  retryStrategy(times) {
-    const delay = Math.min(times * 500, 2000);
-    return delay;
-  },
-}) as any;
 
 let workers: Worker[] = [];
 const execFileAsync = promisify(execFile);
@@ -107,7 +99,7 @@ export const startWorkers = async () => {
         throw error;
       }
     },
-    { connection, limiter: { max: 1, duration: 1000 } }
+    { connection: bullmqConnection, limiter: { max: 1, duration: 1000 } }
   );
   attachWorkerLogging(videoWorker, env.QUEUES.VIDEO_PROCESSING);
 
@@ -125,7 +117,7 @@ export const startWorkers = async () => {
         await redisClient.del(deltaKey);
       }
     },
-    { connection, limiter: { max: 5, duration: 1000 } }
+    { connection: bullmqConnection, limiter: { max: 5, duration: 1000 } }
   );
   attachWorkerLogging(analyticsWorker, env.QUEUES.ANALYTICS_PROCESSING);
 
@@ -135,7 +127,7 @@ export const startWorkers = async () => {
       if (job.name !== 'flush-live-analytics') return;
       await livestreamService.persistAnalytics(String(job.data.streamId));
     },
-    { connection, limiter: { max: 5, duration: 1000 } }
+    { connection: bullmqConnection, limiter: { max: 5, duration: 1000 } }
   );
   attachWorkerLogging(liveAnalyticsWorker, env.QUEUES.LIVE_ANALYTICS);
 
@@ -145,7 +137,7 @@ export const startWorkers = async () => {
       if (job.name !== 'cleanup-live-state') return;
       await livestreamService.cleanupRedis(String(job.data.streamId));
     },
-    { connection, limiter: { max: 5, duration: 1000 } }
+    { connection: bullmqConnection, limiter: { max: 5, duration: 1000 } }
   );
   attachWorkerLogging(liveCleanupWorker, env.QUEUES.LIVE_CLEANUP);
 
@@ -155,7 +147,7 @@ export const startWorkers = async () => {
       if (job.name !== 'recompute-trending-hashtags') return;
       await hashtagService.recomputeTrending();
     },
-    { connection, limiter: { max: 1, duration: 10000 } }
+    { connection: bullmqConnection, limiter: { max: 1, duration: 10000 } }
   );
   attachWorkerLogging(trendingHashtagsWorker, env.QUEUES.TRENDING_HASHTAGS);
 
@@ -166,7 +158,7 @@ export const startWorkers = async () => {
       const { pushTokens, title, body, data } = job.data;
       await sendPushNotification(pushTokens, title, body, data);
     },
-    { connection, limiter: { max: 20, duration: 1000 } }
+    { connection: bullmqConnection, limiter: { max: 20, duration: 1000 } }
   );
   attachWorkerLogging(notificationWorker, env.QUEUES.NOTIFICATION_PROCESSING);
 
@@ -186,6 +178,5 @@ export const startWorkers = async () => {
 export const stopWorkers = async () => {
   await Promise.all(workers.map((worker) => worker.close()));
   workers = [];
-  await connection.quit();
   logger.info('Background workers stopped');
 };

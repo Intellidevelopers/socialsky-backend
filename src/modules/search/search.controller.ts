@@ -26,9 +26,12 @@ export class SearchController {
     }
   };
 
-  trending = async (_req: Request, res: Response, next: NextFunction) => {
+  trending = async (req: Request, res: Response, next: NextFunction) => {
     try {
-      const data = await searchService.trending(10);
+      const data = await searchService.trending(
+        new Types.ObjectId((req as any).user.id),
+        10
+      );
       res.status(200).json({ status: 'success', data });
     } catch (error) {
       next(error);

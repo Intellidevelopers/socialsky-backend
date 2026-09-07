@@ -226,7 +226,9 @@ export class CacheService {
         if (!wasSet) {
           return false;
         }
-        await redisClient.incr(cacheKeys.viewDelta(postId));
+        const deltaKey = cacheKeys.viewDelta(postId);
+        await redisClient.incr(deltaKey);
+        await redisClient.expire(deltaKey, ttlSeconds);
       } catch (error) {
         logger.error(`Redis unique view increment failed for post ${postId}:`, error);
       }

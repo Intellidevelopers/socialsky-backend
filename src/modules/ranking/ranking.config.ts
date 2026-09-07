@@ -1,4 +1,4 @@
-﻿/**
+/**
  * CENTRAL RANKING CONFIGURATION
  * All scoring weights, decay parameters, smoothing priors, and diversity limits
  * are centralized here. Never scatter magic numbers in ranking services.
@@ -6,14 +6,15 @@
 export const RANKING_CONFIG = {
   // For You Feed Weights (sum should be normalized around 1.0)
   weights: {
-    watch: 0.30,        // Watch time ratio (0.0 - 1.0)
-    completion: 0.20,   // Video completion rate (0.0 - 1.0)
-    engagement: 0.15,   // Bayesian smoothed interaction rate
-    share: 0.10,        // Explicit virality signal
+    watch: 0.28,        // Watch time ratio (0.0 - 1.0)
+    completion: 0.18,   // Video completion rate (0.0 - 1.0)
+    engagement: 0.14,   // Bayesian smoothed interaction rate
+    share: 0.09,        // Explicit virality signal
     bookmark: 0.05,     // High intent saving signal
-    relationship: 0.10, // Affinity between viewer and creator
+    follow: 0.08,       // Explicit binary follow signal (0 or 1)
+    relationship: 0.07, // Affinity between viewer and creator
     freshness: 0.05,    // Exponential half-life decay score
-    interest: 0.05,     // Matching hashtags / viewer interests
+    interest: 0.06,     // Matching hashtags / viewer interests
   },
 
   // Following Feed Weights (prioritizes recency and relationship)
@@ -66,6 +67,8 @@ export const RANKING_CONFIG = {
     maxConsecutivePerCreator: 2,  // Max 2 consecutive items from same creator
     maxCreatorShareInWindow: 0.25, // Max 25% of any 20-item window from same creator
     maxConsecutiveMediaType: 4,   // Ensure mix of video/image/text
+    maxConsecutivePerHashtag: 3,  // Max 3 consecutive items with same primary hashtag
+    maxHashtagShareInWindow: 0.35, // Max 35% of any 20-item window sharing a dominant hashtag
   },
 
   // Negative Feedback Penalties

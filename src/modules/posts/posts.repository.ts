@@ -432,21 +432,18 @@ export class PostRepository {
 
   async incrementViews(postId: Types.ObjectId, userId: Types.ObjectId): Promise<number> {
     const post = await Post.findOneAndUpdate(
-      { 
-        _id: postId, 
+      {
+        _id: postId,
         user: { $ne: userId },
-        'viewedBy.userId': { $ne: userId }
-      }, 
-      { 
-        $push: { viewedBy: { userId, viewedAt: new Date() } },
-        $inc: { views: 1 } 
+      },
+      {
+        $inc: { views: 1 }
       },
       { returnDocument: 'after' }
     ).select('views');
 
     if (post) return post.views;
-    
-    // If update didn't happen (author view or repeat view), return current count
+
     const currentPost = await Post.findById(postId).select('views');
     return currentPost?.views || 0;
   }
@@ -786,6 +783,64 @@ export class PostRepository {
         returnDocument: 'after',
       }
     );
+  }
+
+  // ── Stats Endpoint Queries ──────────────────────────────────────────────────
+
+  async getStatsById(postId: Types.ObjectId, requestingUserId: Types.ObjectId) {
+    const result = await Post.aggregate([
+      { $match: { _id: postId, isDeleted: false } },
+      {
+        $project: {
+          _id: 0,
+          likesCount: { $size: { $ifNull: ['$likes', []] } },
+          commentsCount: {
+            $size: {
+              $filter: {
+                input: { $ifNull: ['$comments', []] },
+                as: 'c',
+                cond: { $eq: ['$$c.isDeleted', false] },
+              },
+            },
+          },
+          bookmarksCount: { $size: { $ifNull: ['$bookmarks', []] } },
+          sharesCount: { $ifNull: ['$sharesCount', 0] },
+          viewsCount: { $ifNull: ['$views', 0] },
+          isLiked: { $in: [requestingUserId, { $ifNull: ['$likes', []] }] },
+          isBookmarked: { $in: [requestingUserId, { $ifNull: ['$bookmarks', []] }] },
+        },
+      },
+    ]);
+
+    return result.length > 0 ? result[0] : null;
+  }
+
+  async getStatsByIds(postIds: Types.ObjectId[], requestingUserId: Types.ObjectId) {
+    if (postIds.length === 0) return [];
+
+    return Post.aggregate([
+      { $match: { _id: { $in: postIds }, isDeleted: false } },
+      {
+        $project: {
+          _id: 1,
+          likesCount: { $size: { $ifNull: ['$likes', []] } },
+          commentsCount: {
+            $size: {
+              $filter: {
+                input: { $ifNull: ['$comments', []] },
+                as: 'c',
+                cond: { $eq: ['$$c.isDeleted', false] },
+              },
+            },
+          },
+          bookmarksCount: { $size: { $ifNull: ['$bookmarks', []] } },
+          sharesCount: { $ifNull: ['$sharesCount', 0] },
+          viewsCount: { $ifNull: ['$views', 0] },
+          isLiked: { $in: [requestingUserId, { $ifNull: ['$likes', []] }] },
+          isBookmarked: { $in: [requestingUserId, { $ifNull: ['$bookmarks', []] }] },
+        },
+      },
+    ]);
   }
 }
 

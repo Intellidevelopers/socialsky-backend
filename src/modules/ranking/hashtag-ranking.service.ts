@@ -1,4 +1,4 @@
-﻿import { Types } from 'mongoose';
+import { Types } from 'mongoose';
 import Post from '../posts/posts.schema';
 import { Hashtag } from '../hashtags/hashtag.schema';
 import { RANKING_CONFIG } from './ranking.config';
@@ -63,9 +63,10 @@ export class HashtagRankingService {
 
     // Apply diversity controls
     const diversified = diversityService.enforceCreatorDiversity(scored);
+    const finalDiversified = diversityService.enforceHashtagDiversity(diversified);
 
     // Take requested page slice
-    const pageItems = diversified.slice(0, pageSize + 1);
+    const pageItems = finalDiversified.slice(0, pageSize + 1);
     const hasMore = pageItems.length > pageSize;
     const items = hasMore ? pageItems.slice(0, pageSize) : pageItems;
 

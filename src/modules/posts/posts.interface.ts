@@ -214,6 +214,7 @@ export interface IPopulatedPost {
   background: string | null;
   likesCount: number;
   commentsCount: number;
+  bookmarksCount: number;
   viewsCount: number;
   sharesCount?: number;
   totalWatchTimeSeconds?: number;

@@ -1,14 +1,6 @@
 import { Queue, JobsOptions } from 'bullmq';
-import IORedis from 'ioredis';
 import { env } from '../../config/env';
-
-const connection = new IORedis(env.REDIS_URI, {
-  maxRetriesPerRequest: null, // Required by BullMQ
-  retryStrategy(times) {
-    const delay = Math.min(times * 500, 2000);
-    return delay;
-  },
-}) as any;
+import { bullmqConnection } from './bullmq.connection';
 
 export type VideoProcessingJob = {
   postId: string;
@@ -40,21 +32,21 @@ export type PushNotificationJob = {
 };
 
 export class QueueService {
-  videoProcessing = new Queue(env.QUEUES.VIDEO_PROCESSING, { connection });
-  thumbnailGeneration = new Queue(env.QUEUES.THUMBNAIL_GENERATION, { connection });
-  analyticsProcessing = new Queue<AnalyticsViewJob>(env.QUEUES.ANALYTICS_PROCESSING, { connection });
-  notificationProcessing = new Queue<PushNotificationJob>(env.QUEUES.NOTIFICATION_PROCESSING, { connection });
-  feedRefresh = new Queue(env.QUEUES.FEED_REFRESH, { connection });
-  liveAnalytics = new Queue<LiveStreamJob>(env.QUEUES.LIVE_ANALYTICS, { connection });
-  liveCleanup = new Queue<LiveStreamJob>(env.QUEUES.LIVE_CLEANUP, { connection });
-  trendingHashtags = new Queue(env.QUEUES.TRENDING_HASHTAGS, { connection });
+  videoProcessing = new Queue(env.QUEUES.VIDEO_PROCESSING, { connection: bullmqConnection });
+  thumbnailGeneration = new Queue(env.QUEUES.THUMBNAIL_GENERATION, { connection: bullmqConnection });
+  analyticsProcessing = new Queue<AnalyticsViewJob>(env.QUEUES.ANALYTICS_PROCESSING, { connection: bullmqConnection });
+  notificationProcessing = new Queue<PushNotificationJob>(env.QUEUES.NOTIFICATION_PROCESSING, { connection: bullmqConnection });
+  feedRefresh = new Queue(env.QUEUES.FEED_REFRESH, { connection: bullmqConnection });
+  liveAnalytics = new Queue<LiveStreamJob>(env.QUEUES.LIVE_ANALYTICS, { connection: bullmqConnection });
+  liveCleanup = new Queue<LiveStreamJob>(env.QUEUES.LIVE_CLEANUP, { connection: bullmqConnection });
+  trendingHashtags = new Queue(env.QUEUES.TRENDING_HASHTAGS, { connection: bullmqConnection });
 
   async enqueuePushNotification(job: PushNotificationJob): Promise<void> {
     await this.notificationProcessing.add('send-push-notification', job, {
       attempts: 3,
       backoff: { type: 'exponential', delay: 3000 },
-      removeOnComplete: 500,
-      removeOnFail: 1000,
+      removeOnComplete: 100,
+      removeOnFail: 300,
     });
   }
 
@@ -103,8 +95,8 @@ export class QueueService {
       jobId,
       attempts: 3,
       backoff: { type: 'exponential', delay: 5000 },
-      removeOnComplete: 1000,
-      removeOnFail: 5000,
+      removeOnComplete: 50,
+      removeOnFail: 200,
     };
   }
 }

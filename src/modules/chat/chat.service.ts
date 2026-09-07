@@ -10,20 +10,38 @@ import cloudinary from '../../config/cloudinary';
 import { Chat, Message } from './chat.schema';
 import { SocketService } from '../../shared/services/socket.service';
 
-// In-memory online users fallback
-const onlineUsersInMemory = new Map<string, string>();
+const ONLINE_TTL_SECONDS = 180;
+
+interface InMemoryOnlineEntry {
+  socketId: string;
+  lastSeen: number;
+}
+
+const onlineUsersInMemory = new Map<string, InMemoryOnlineEntry>();
+
+const sweepInMemoryOrphans = () => {
+  const cutoff = Date.now() - 5 * 60 * 1000;
+  for (const [uid, entry] of onlineUsersInMemory) {
+    if (entry.lastSeen < cutoff) {
+      onlineUsersInMemory.delete(uid);
+    }
+  }
+};
 
 export class ChatService {
   // ── Online Status (Redis + In-Memory) ─────────────────────────────────────
 
+  private onlineKey(userId: string) {
+    return `online:${userId}`;
+  }
+
   async setUserOnline(userId: string, socketId: string) {
-    // Update in-memory
-    onlineUsersInMemory.set(userId, socketId);
-    
-    // Try Redis
+    const now = Date.now();
+    onlineUsersInMemory.set(userId, { socketId, lastSeen: now });
+
     if (redisClient.isOpen) {
       try {
-        await redisClient.hSet('online_users', userId, socketId);
+        await redisClient.set(this.onlineKey(userId), socketId, { EX: ONLINE_TTL_SECONDS });
       } catch (error) {
         logger.warn('Redis unavailable, online users stored in-memory only:', error);
       }
@@ -31,14 +49,26 @@ export class ChatService {
     SocketService.emitToAll('user_online', { userId });
   }
 
-  async setUserOffline(userId: string) {
-    // Update in-memory
-    onlineUsersInMemory.delete(userId);
-    
-    // Try Redis
+  async touchUserOnline(userId: string) {
+    const entry = onlineUsersInMemory.get(userId);
+    if (entry) {
+      entry.lastSeen = Date.now();
+    }
+
     if (redisClient.isOpen) {
       try {
-        await redisClient.hDel('online_users', userId);
+        await redisClient.expire(this.onlineKey(userId), ONLINE_TTL_SECONDS);
+      } catch {
+      }
+    }
+  }
+
+  async setUserOffline(userId: string) {
+    onlineUsersInMemory.delete(userId);
+
+    if (redisClient.isOpen) {
+      try {
+        await redisClient.del(this.onlineKey(userId));
       } catch (error) {
         logger.warn('Redis unavailable, online users in-memory only:', error);
       }
@@ -46,14 +76,36 @@ export class ChatService {
     SocketService.emitToAll('user_offline', { userId });
   }
 
-  async getOnlineUsers(userId: Types.ObjectId, limit = 50): Promise<any[]> {
-    let userIds: string[] = [];
-    const maxLimit = Math.min(Math.max(limit, 1), 100);
-    
-    // Try Redis first
+  async isUserOnline(userId: string): Promise<boolean> {
+    sweepInMemoryOrphans();
+    const inMemory = onlineUsersInMemory.get(userId);
+    if (inMemory) return true;
+
     if (redisClient.isOpen) {
       try {
-        userIds = await redisClient.hKeys('online_users');
+        const val = await redisClient.get(this.onlineKey(userId));
+        return !!val;
+      } catch {
+        return false;
+      }
+    }
+    return false;
+  }
+
+  async getOnlineUsers(userId: Types.ObjectId, limit = 50): Promise<any[]> {
+    sweepInMemoryOrphans();
+    let userIds: string[] = [];
+    const maxLimit = Math.min(Math.max(limit, 1), 100);
+
+    if (redisClient.isOpen) {
+      try {
+        const scanned: string[] = [];
+        for await (const key of redisClient.scanIterator({ MATCH: 'online:*', COUNT: 100 })) {
+          const uid = String(key).slice('online:'.length);
+          scanned.push(uid);
+          if (scanned.length >= 200) break;
+        }
+        userIds = scanned;
       } catch (error) {
         logger.warn('Redis unavailable, using in-memory online users:', error);
         userIds = Array.from(onlineUsersInMemory.keys());
@@ -61,10 +113,9 @@ export class ChatService {
     } else {
       userIds = Array.from(onlineUsersInMemory.keys());
     }
-    
+
     if (userIds.length === 0) return [];
-    
-    // Bounded fetch: prevent pulling tens of thousands of users into memory
+
     const boundedUserIds = userIds.slice(0, maxLimit);
     const users = await authRepository.findUsersByIds(boundedUserIds);
     return users.map(user => ({
@@ -73,6 +124,37 @@ export class ChatService {
       fullName: user.fullName,
       profilePhoto: user.profilePhoto,
     }));
+  }
+
+  async getOnlineStatuses(userIds: string[]): Promise<Map<string, boolean>> {
+    sweepInMemoryOrphans();
+    const result = new Map<string, boolean>();
+
+    for (const uid of userIds) {
+      result.set(uid, onlineUsersInMemory.has(uid));
+    }
+
+    if (redisClient.isOpen && userIds.length > 0) {
+      try {
+        const pipeline = redisClient.multi();
+        for (const uid of userIds) {
+          pipeline.get(this.onlineKey(uid));
+        }
+        const replies = await pipeline.exec();
+        if (replies) {
+          replies.forEach((r, idx) => {
+            const val = (r as unknown as Array<any>)[1];
+            if (val) {
+              result.set(userIds[idx], true);
+            }
+          });
+        }
+      } catch (err) {
+        logger.warn('Failed to batch fetch online statuses:', err);
+      }
+    }
+
+    return result;
   }
 
   // ── Helpers ────────────────────────────────────────────────────────────────

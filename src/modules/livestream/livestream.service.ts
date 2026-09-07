@@ -16,6 +16,7 @@ import { liveAnalyticsRepository } from '../live-analytics/live-analytics.reposi
 import { StartLiveDto, LiveQueryDto } from './livestream.types';
 
 const LIVE_ROOM_PREFIX = 'live:room:';
+const LIVE_REDIS_TTL = 60 * 60 * 48;
 const keys = {
   active: 'live:active',
   stream: (streamId: string) => `live:stream:${streamId}`,
@@ -92,6 +93,7 @@ export class LivestreamService {
     if (redisClient.isOpen) {
       try {
         await redisClient.sAdd(keys.active, streamId);
+        await redisClient.expire(keys.active, LIVE_REDIS_TTL);
         await redisClient.set(keys.stream(streamId), JSON.stringify(this.serializeStream(stream)), { EX: 60 * 60 * 24 });
         if (egressId) {
           await redisClient.set(keys.egress(streamId), egressId, { EX: 60 * 60 * 24 });
@@ -146,6 +148,8 @@ export class LivestreamService {
       try {
         await redisClient.sAdd(keys.viewers(streamId), userId);
         await redisClient.hSet(keys.participants(streamId), userId, new Date().toISOString());
+        await redisClient.expire(keys.viewers(streamId), LIVE_REDIS_TTL);
+        await redisClient.expire(keys.participants(streamId), LIVE_REDIS_TTL);
         const redisViewerCount = await redisClient.sCard(keys.viewers(streamId));
         viewerCount = redisViewerCount;
       } catch (error) {
@@ -282,6 +286,7 @@ export class LivestreamService {
     if (redisClient.isOpen) {
       try {
         likes = await redisClient.incrBy(keys.likes(streamId), likeIncrement);
+        await redisClient.expire(keys.likes(streamId), LIVE_REDIS_TTL);
       } catch (error) {
         logger.warn('Redis unavailable, using in-memory likes:', error);
       }

@@ -11,6 +11,7 @@ import { followService } from '../follow/follow.service';
 import { mentionService } from '../mentions/mention.service';
 import { hashtagService } from '../hashtags/hashtag.service';
 import { resolveMentionedUsers } from '../../shared/utils/social-text.util';
+import { chatService } from '../chat/chat.service';
 
 export class StoryService {
   async createStory(
@@ -141,14 +142,12 @@ export class StoryService {
     const targetUserIds = rawGroups.map(g => g.userId.toString());
     const onlineSet = new Set<string>();
 
-    if (targetUserIds.length > 0 && redisClient.isOpen) {
+    if (targetUserIds.length > 0) {
       try {
-        const statuses = await redisClient.hmGet('online_users', targetUserIds);
-        targetUserIds.forEach((id, index) => {
-          if (statuses[index]) {
-            onlineSet.add(id);
-          }
-        });
+        const statusMap = await chatService.getOnlineStatuses(targetUserIds);
+        for (const [uid, online] of statusMap) {
+          if (online) onlineSet.add(uid);
+        }
       } catch (err) {
         logger.warn('Failed to fetch online statuses for stories:', err);
       }

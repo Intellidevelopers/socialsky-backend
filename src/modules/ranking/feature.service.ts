@@ -1,4 +1,4 @@
-﻿import { RANKING_CONFIG } from './ranking.config';
+import { RANKING_CONFIG } from './ranking.config';
 import { RankingFeatures, ViewerContext } from './ranking.interface';
 
 export class FeatureService {
@@ -54,7 +54,11 @@ export class FeatureService {
     const isFollowed = context.followingIds.some(id => id.toString() === authorIdStr);
     const hasRecentlyWatchedAuthor = context.recentWatchedAuthorIds?.includes(authorIdStr) ?? false;
 
-    let relationshipScore = isFollowed ? 0.80 : 0.10;
+    // Explicit binary follow signal (spec #8)
+    const followScore = isFollowed ? 1.0 : 0.0;
+
+    // Graduated relationship affinity (0.0 - 1.0)
+    let relationshipScore = isFollowed ? 0.70 : 0.10;
     if (hasRecentlyWatchedAuthor) {
       relationshipScore = Math.min(relationshipScore + 0.20, 1.0);
     }
@@ -89,6 +93,7 @@ export class FeatureService {
       engagementRate,
       sharesScore,
       bookmarksScore,
+      followScore,
       relationshipScore,
       freshnessScore,
       interestScore,

@@ -8,6 +8,8 @@ import { Message, Chat } from '../chat/chat.schema';
 import { SocketService } from '../../shared/services/socket.service';
 import { sendPushNotification } from '../../shared/services/push-notification.service';
 import logger from '../../shared/logger';
+import { redisClient } from '../../config/redis';
+import { cacheKeys, cacheService } from '../../shared/services/cache.service';
 
 export class ShareService {
   async getSuggestedChats(userId: Types.ObjectId) {
@@ -113,7 +115,7 @@ export class ShareService {
         const recipient = await User.findById(recipientId);
         const sender = await User.findById(userId);
         if (recipient?.pushToken) {
-          sendPushNotification(recipient.pushToken, 
+          sendPushNotification(recipient.pushToken,
             `${sender?.fullName || 'Someone'} shared a ${type}`,
             message || `Check out this ${type}`,
             { type: 'share', targetId, shareType: type, chatId: chat._id.toString() }
@@ -127,13 +129,27 @@ export class ShareService {
       }
     }
 
+    if (type === 'post' || type === 'reel') {
+      const successfulShares = results.filter(r => r.success).length;
+      if (successfulShares > 0) {
+        try {
+          await Post.findByIdAndUpdate(targetObjectId, {
+            $inc: { sharesCount: successfulShares }
+          });
+          await cacheService.del([cacheKeys.stats(targetId)]);
+        } catch (err) {
+          logger.error(`Failed to increment sharesCount for ${type} ${targetId}:`, err);
+        }
+      }
+    }
+
     return results;
   }
 
-  generateDeepLink(type: 'post' | 'reel' | 'profile', id: string) {
+  generateDeepLink(type: 'post' | 'reel' | 'profile', id: string, userId?: string) {
     const baseUrl = env.FRONTEND_URL || 'https://socialskyapp.vercel.app';
     let path = '';
-    
+
     switch (type) {
       case 'post':
         path = `/post/${id}`;
@@ -144,6 +160,23 @@ export class ShareService {
       case 'profile':
         path = `/u/${id}`;
         break;
+    }
+
+    if (userId && (type === 'post' || type === 'reel')) {
+      const dedupKey = `share:gen:${type}:${id}:${userId}`;
+      (async () => {
+        try {
+          if (redisClient.isOpen) {
+            const wasSet = await redisClient.set(dedupKey, '1', { NX: true, EX: 3600 });
+            if (wasSet) {
+              await Post.findByIdAndUpdate(new Types.ObjectId(id), { $inc: { sharesCount: 1 } });
+              await cacheService.del([cacheKeys.stats(id)]);
+            }
+          }
+        } catch (err) {
+          logger.error(`Failed to track deep link share count for ${type} ${id}:`, err);
+        }
+      })();
     }
 
     return `${baseUrl}${path}`;

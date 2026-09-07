@@ -287,7 +287,6 @@ const PostSchema = new Schema<IPost>(
         viewedAt: {
           type: Date,
           default: Date.now,
-          expires: '7d', // TTL: expire after 7 days
         },
       },
     ],

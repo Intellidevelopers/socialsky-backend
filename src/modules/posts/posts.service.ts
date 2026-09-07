@@ -145,6 +145,8 @@ export class PostService {
       background:    post.background || null,
       likesCount:    likes.length,
       commentsCount: comments.filter((c) => !c.isDeleted).length,
+      bookmarksCount: bookmarks.length,
+      sharesCount:   (post as any).sharesCount || 0,
       viewsCount:    post.views || 0,
       isLiked:       likes.map(String).includes(userId),
       isBookmarked:  bookmarks.map(String).includes(userId),
@@ -337,6 +339,7 @@ export class PostService {
     }
 
     await queueService.enqueueViewFlush(postId);
+    await cacheService.del([cacheKeys.stats(postId)]);
     const post = await postRepository.findById(new Types.ObjectId(postId));
     return (post?.views || 0) + 1;
   }
@@ -659,11 +662,8 @@ export class PostService {
     );
     if (!post) throw new Error('Post not found');
 
-    await cacheService.del([cacheKeys.post(postId)]);
-    await cacheService.delPattern(`ranking:*:${userId.toString()}:*`);
-    await cacheService.delPattern(`feed:v2:*:${userId.toString()}:*`);
+    await cacheService.del([cacheKeys.post(postId), cacheKeys.stats(postId)]);
 
-    // Trigger notification if the liker is not the post owner
     const postOwnerId = (post.user as any)._id || post.user;
     if (postOwnerId && postOwnerId.toString() !== userId.toString()) {
       await notificationService.createNotification({
@@ -674,9 +674,17 @@ export class PostService {
       });
     }
 
+    const likes = post.likes || [];
+    const bookmarks = post.bookmarks || [];
+    const comments = post.comments || [];
     return {
-      likesCount: post.likes.length,
+      likesCount: likes.length,
+      commentsCount: comments.filter((c) => !(c as any).isDeleted).length,
+      bookmarksCount: bookmarks.length,
+      sharesCount: (post as any).sharesCount || 0,
+      viewsCount: post.views || 0,
       isLiked: true,
+      isBookmarked: bookmarks.map(String).includes(userId.toString()),
     };
   }
 
@@ -687,13 +695,19 @@ export class PostService {
     );
     if (!post) throw new Error('Post not found');
 
-    await cacheService.del([cacheKeys.post(postId)]);
-    await cacheService.delPattern(`ranking:*:${userId.toString()}:*`);
-    await cacheService.delPattern(`feed:v2:*:${userId.toString()}:*`);
+    await cacheService.del([cacheKeys.post(postId), cacheKeys.stats(postId)]);
 
+    const likes = post.likes || [];
+    const bookmarks = post.bookmarks || [];
+    const comments = post.comments || [];
     return {
-      likesCount: post.likes.length,
+      likesCount: likes.length,
+      commentsCount: comments.filter((c) => !(c as any).isDeleted).length,
+      bookmarksCount: bookmarks.length,
+      sharesCount: (post as any).sharesCount || 0,
+      viewsCount: post.views || 0,
       isLiked: false,
+      isBookmarked: bookmarks.map(String).includes(userId.toString()),
     };
   }
 
@@ -706,11 +720,8 @@ export class PostService {
     );
     if (!post) throw new Error('Post not found');
 
-    await cacheService.del([cacheKeys.post(postId)]);
-    await cacheService.delPattern(`ranking:*:${userId.toString()}:*`);
-    await cacheService.delPattern(`feed:v2:*:${userId.toString()}:*`);
+    await cacheService.del([cacheKeys.post(postId), cacheKeys.stats(postId)]);
 
-    // Trigger notification if the bookmarker is not the post owner
     const postOwnerId = (post.user as any)._id || post.user;
     if (postOwnerId && postOwnerId.toString() !== userId.toString()) {
       await notificationService.createNotification({
@@ -721,7 +732,18 @@ export class PostService {
       });
     }
 
-    return { isBookmarked: true };
+    const likes = post.likes || [];
+    const bookmarks = post.bookmarks || [];
+    const comments = post.comments || [];
+    return {
+      likesCount: likes.length,
+      commentsCount: comments.filter((c) => !(c as any).isDeleted).length,
+      bookmarksCount: bookmarks.length,
+      sharesCount: (post as any).sharesCount || 0,
+      viewsCount: post.views || 0,
+      isLiked: likes.map(String).includes(userId.toString()),
+      isBookmarked: true,
+    };
   }
 
   async unbookmarkPost(postId: string, userId: Types.ObjectId) {
@@ -731,11 +753,20 @@ export class PostService {
     );
     if (!post) throw new Error('Post not found');
 
-    await cacheService.del([cacheKeys.post(postId)]);
-    await cacheService.delPattern(`ranking:*:${userId.toString()}:*`);
-    await cacheService.delPattern(`feed:v2:*:${userId.toString()}:*`);
+    await cacheService.del([cacheKeys.post(postId), cacheKeys.stats(postId)]);
 
-    return { isBookmarked: false };
+    const likes = post.likes || [];
+    const bookmarks = post.bookmarks || [];
+    const comments = post.comments || [];
+    return {
+      likesCount: likes.length,
+      commentsCount: comments.filter((c) => !(c as any).isDeleted).length,
+      bookmarksCount: bookmarks.length,
+      sharesCount: (post as any).sharesCount || 0,
+      viewsCount: post.views || 0,
+      isLiked: likes.map(String).includes(userId.toString()),
+      isBookmarked: false,
+    };
   }
 
   // ── Not Interested ─────────────────────────────────────────────────────────
@@ -746,10 +777,7 @@ export class PostService {
       userId
     );
     if (!success) throw new Error('Post not found or already marked as not interested');
-    
-    // Invalidate feed cache for this user
-    await cacheService.delPattern(`feed:v2:*:${userId.toString()}:*`);
-    
+
     return { success: true };
   }
 
@@ -820,8 +848,7 @@ export class PostService {
       });
     }
 
-    await cacheService.del([cacheKeys.post(postId)]);
-    await cacheService.delPattern(`ranking:*:${userId.toString()}:*`);
+    await cacheService.del([cacheKeys.post(postId), cacheKeys.stats(postId)]);
 
     return this.formatComment(newComment, userId);
   }
@@ -947,6 +974,8 @@ export class PostService {
 
     await Promise.all(notificationPromises);
 
+    await cacheService.del([cacheKeys.post(postId), cacheKeys.stats(postId)]);
+
     return this.formatReply(newReply, userId);
   }
 
@@ -964,8 +993,7 @@ export class PostService {
     );
     if (!post) throw new Error('Comment not found or not authorized');
 
-    await cacheService.del([cacheKeys.post(postId)]);
-    await cacheService.delPattern(`ranking:*:${userId.toString()}:*`);
+    await cacheService.del([cacheKeys.post(postId), cacheKeys.stats(postId)]);
   }
 
   async deleteReply(
@@ -982,8 +1010,7 @@ export class PostService {
     );
     if (!post) throw new Error('Reply not found or not authorized');
 
-    await cacheService.del([cacheKeys.post(postId)]);
-    await cacheService.delPattern(`ranking:*:${userId.toString()}:*`);
+    await cacheService.del([cacheKeys.post(postId), cacheKeys.stats(postId)]);
   }
 
   // ── Like / Unlike comment ──────────────────────────────────────────────────
@@ -1077,6 +1104,45 @@ export class PostService {
     const comment = post.comments.find((c) => c._id.toString() === commentId);
     const reply   = comment?.replies.find((r) => r._id.toString() === replyId);
     return { likesCount: reply?.likes.length ?? 0, isLiked: false };
+  }
+
+  // ── Stats Endpoint ──────────────────────────────────────────────────────────
+
+  async getPostStats(postId: string, requestingUserId: Types.ObjectId) {
+    return cacheService.getOrSet(
+      cacheKeys.stats(postId),
+      async () => {
+        const stats = await postRepository.getStatsById(
+          new Types.ObjectId(postId),
+          requestingUserId
+        );
+        if (!stats) throw new Error('Post not found');
+        return stats;
+      },
+      10
+    );
+  }
+
+  async getBatchStats(rawIds: string[], requestingUserId: Types.ObjectId) {
+    if (!rawIds || rawIds.length === 0) {
+      throw new Error('At least one post id is required');
+    }
+    if (rawIds.length > 50) {
+      throw new Error('Too many ids (max 50)');
+    }
+
+    const validObjectIds: Types.ObjectId[] = [];
+    for (const id of rawIds) {
+      try {
+        validObjectIds.push(new Types.ObjectId(id));
+      } catch {
+      }
+    }
+    if (validObjectIds.length === 0) {
+      return [];
+    }
+
+    return postRepository.getStatsByIds(validObjectIds, requestingUserId);
   }
 }
 

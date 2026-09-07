@@ -23,7 +23,13 @@ export class HashtagController {
 
   feed = async (req: Request, res: Response, next: NextFunction) => {
     try {
-      const data = await hashtagService.getFeed(String(req.params.tag), req.query.cursor as string | undefined, Number(req.query.limit) || 20);
+      const viewerId = new Types.ObjectId((req as any).user.id);
+      const data = await hashtagService.getFeed(
+        String(req.params.tag),
+        req.query.cursor as string | undefined,
+        Number(req.query.limit) || 20,
+        viewerId
+      );
       res.status(200).json({ status: 'success', data });
     } catch (error) {
       next(error);
