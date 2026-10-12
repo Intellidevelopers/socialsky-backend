@@ -135,19 +135,21 @@ export class NotificationService {
   }
 
   async getNotifications(recipientId: Types.ObjectId, query: NotificationQueryDto) {
-    const { notifications, total } = await notificationRepository.findByRecipient(recipientId, query);
+    const { notifications, total, pageInfo } = await notificationRepository.findByRecipient(recipientId, query);
     const page = Number(query.page) || 1;
-    const limit = Number(query.limit) || 20;
+    const totalForCompatibility = total ?? notifications.length + (pageInfo.hasNextPage ? 1 : 0);
 
     return {
       data: notifications,
       pagination: {
         page,
-        limit,
-        total,
-        totalPages: Math.ceil(total / limit) || 0,
-        hasNextPage: page < (Math.ceil(total / limit) || 0),
-        hasPrevPage: page > 1,
+        limit: pageInfo.limit,
+        total: totalForCompatibility,
+        totalPages: total === null ? (pageInfo.hasNextPage ? page + 1 : page) : Math.ceil(total / pageInfo.limit) || 0,
+        hasNextPage: pageInfo.hasNextPage,
+        hasPrevPage: pageInfo.hasPrevPage || page > 1,
+        cursor: query.cursor || null,
+        nextCursor: pageInfo.nextCursor,
       },
     };
   }

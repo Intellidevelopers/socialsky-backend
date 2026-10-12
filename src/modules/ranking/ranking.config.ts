@@ -71,6 +71,15 @@ export const RANKING_CONFIG = {
     maxHashtagShareInWindow: 0.35, // Max 35% of any 20-item window sharing a dominant hashtag
   },
 
+  // Feed-session and duplicate-suppression bounds.
+  // Keep these small and explicit so feed personalization never requires
+  // unbounded per-user state in MongoDB request paths.
+  feedSession: {
+    minTtlSeconds: 180,
+    recentWatchSuppressionLimit: 100,
+    recentCreatorAffinityLimit: 20,
+  },
+
   // Negative Feedback Penalties
   penalties: {
     notInterested: 0.40, // 40% score reduction for not interested signals

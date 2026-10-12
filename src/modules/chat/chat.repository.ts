@@ -2,6 +2,11 @@ import { Types } from 'mongoose';
 import { Chat, Message } from './chat.schema';
 import { IChat, IMessage } from './chat.interface';
 import { ChatQueryDto, MessageQueryDto } from './chat.types';
+import {
+  buildDescendingKeysetFilter,
+  decodeKeysetCursor,
+  encodeKeysetCursor,
+} from '../../shared/pagination/keyset-cursor';
 
 const USER_SELECT = '_id username fullName profilePhoto';
 
@@ -23,25 +28,27 @@ export class ChatRepository {
   }
 
   async getChats(userId: Types.ObjectId, query: ChatQueryDto) {
-    const page = Number(query.page) || 1;
-    const limit = Number(query.limit) || 20;
-    const skip = (page - 1) * limit;
-
-    const chats = await Chat.find({
+    const limit = Math.min(Math.max(Number(query.limit) || 20, 1), 50);
+    const cursor = decodeKeysetCursor(query.cursor);
+    const filter = {
       participants: userId,
       isDeleted: false,
       deletedFor: { $ne: userId },
-    })
+      ...buildDescendingKeysetFilter('updatedAt', cursor),
+    };
+
+    const rows = await Chat.find(filter)
       .populate('participants', USER_SELECT)
       .populate({
         path: 'lastMessage',
         match: { deletedFor: { $ne: userId } },
         populate: { path: 'sender', select: USER_SELECT },
       })
-      .sort({ updatedAt: -1 })
-      .skip(skip)
-      .limit(limit)
+      .sort({ updatedAt: -1, _id: -1 })
+      .limit(limit + 1)
       .lean();
+    const hasNextPage = rows.length > limit;
+    const chats = rows.slice(0, limit);
 
     // For each chat, if the globally lastMessage was deleted for THIS user,
     // find the next most recent message that IS visible to them.
@@ -54,7 +61,7 @@ export class ChatRepository {
             deletedFor: { $ne: userId },
           })
             .populate('sender', USER_SELECT)
-            .sort({ createdAt: -1 })
+            .sort({ createdAt: -1, _id: -1 })
             .lean();
           
           return { ...chat, lastMessage: actualLastMessage };
@@ -63,25 +70,29 @@ export class ChatRepository {
       })
     );
 
-    const total = await Chat.countDocuments({
+    const total = cursor ? null : await Chat.countDocuments({
       participants: userId,
       isDeleted: false,
       deletedFor: { $ne: userId },
     });
+    const nextCursor = hasNextPage && chats.length > 0
+      ? encodeKeysetCursor(chats[chats.length - 1], 'updatedAt')
+      : null;
 
-    return { chats: enrichedChats, total };
+    return { chats: enrichedChats, total, pageInfo: { limit, nextCursor, hasNextPage, hasPrevPage: !!cursor } };
   }
 
   async getMessages(chatId: Types.ObjectId, userId: Types.ObjectId, query: MessageQueryDto) {
-    const page = Number(query.page) || 1;
-    const limit = Number(query.limit) || 50;
-    const skip = (page - 1) * limit;
-
-    const messages = await Message.find({
+    const limit = Math.min(Math.max(Number(query.limit) || 50, 1), 100);
+    const cursor = decodeKeysetCursor(query.cursor);
+    const filter = {
       chat: chatId,
       isDeleted: false,
       deletedFor: { $ne: userId },
-    })
+      ...buildDescendingKeysetFilter('createdAt', cursor),
+    };
+
+    const rows = await Message.find(filter)
       .populate('sender', USER_SELECT)
       .populate({
         path: 'replyTo',
@@ -92,18 +103,22 @@ export class ChatRepository {
         path: 'forwardFrom.user',
         select: USER_SELECT,
       })
-      .sort({ createdAt: -1 })
-      .skip(skip)
-      .limit(limit)
+      .sort({ createdAt: -1, _id: -1 })
+      .limit(limit + 1)
       .lean();
+    const hasNextPage = rows.length > limit;
+    const messages = rows.slice(0, limit);
 
-    const total = await Message.countDocuments({
+    const total = cursor ? null : await Message.countDocuments({
       chat: chatId,
       isDeleted: false,
       deletedFor: { $ne: userId },
     });
+    const nextCursor = hasNextPage && messages.length > 0
+      ? encodeKeysetCursor(messages[messages.length - 1], 'createdAt')
+      : null;
 
-    return { messages, total };
+    return { messages, total, pageInfo: { limit, nextCursor, hasNextPage, hasPrevPage: !!cursor } };
   }
 
   async saveMessage(data: Partial<IMessage>): Promise<IMessage> {
@@ -177,7 +192,7 @@ export class ChatRepository {
       chat: chatId,
       isDeleted: false,
     })
-      .sort({ createdAt: -1 });
+      .sort({ createdAt: -1, _id: -1 });
 
     await Chat.findByIdAndUpdate(chatId, {
       $set: { lastMessage: nextLastMessage?._id || null }

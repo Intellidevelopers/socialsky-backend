@@ -31,8 +31,9 @@ const LiveStreamSchema = new Schema<ILiveStream>(
   { timestamps: true, toJSON: { virtuals: true }, toObject: { virtuals: true } }
 );
 
-LiveStreamSchema.index({ status: 1, createdAt: -1 });
-LiveStreamSchema.index({ category: 1, status: 1, createdAt: -1 });
+LiveStreamSchema.index({ status: 1, createdAt: -1, _id: -1 });
+LiveStreamSchema.index({ category: 1, status: 1, createdAt: -1, _id: -1 });
+LiveStreamSchema.index({ host: 1, status: 1, startedAt: -1, _id: -1 });
 LiveStreamSchema.index({ viewerCount: -1, status: 1 });
 
 export const LiveStream = mongoose.model<ILiveStream>('LiveStream', LiveStreamSchema);

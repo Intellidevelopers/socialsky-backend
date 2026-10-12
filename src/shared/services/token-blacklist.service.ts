@@ -1,54 +1,47 @@
-import { redisClient } from '../../config/redis';
-import logger from '../logger';
+import crypto from 'crypto';
+import mongoose, { Schema } from 'mongoose';
 
-interface BlacklistEntry {
-  expiresAt: number;
-}
+type TokenBlacklistRecord = {
+  tokenHash: string;
+  expiresAt: Date;
+  createdAt: Date;
+  updatedAt: Date;
+};
 
-const inMemoryBlacklist = new Map<string, BlacklistEntry>();
+const TokenBlacklistSchema = new Schema<TokenBlacklistRecord>(
+  {
+    tokenHash: { type: String, required: true, unique: true, index: true },
+    expiresAt: { type: Date, required: true },
+  },
+  { timestamps: true }
+);
+
+TokenBlacklistSchema.index({ expiresAt: 1 }, { expireAfterSeconds: 0 });
+
+const TokenBlacklist = mongoose.models.TokenBlacklist
+  || mongoose.model<TokenBlacklistRecord>('TokenBlacklist', TokenBlacklistSchema);
+
+const hashToken = (token: string) => crypto.createHash('sha256').update(token).digest('hex');
 
 export class TokenBlacklistService {
   static async add(token: string, ttlSeconds: number): Promise<void> {
-    const key = `blacklist:${token}`;
-    const expiresAt = Date.now() + ttlSeconds * 1000;
-
-    // Store in in-memory
-    inMemoryBlacklist.set(key, { expiresAt });
-
-    // Try Redis
-    if (redisClient.isOpen) {
-      try {
-        await redisClient.set(key, 'true', { EX: ttlSeconds });
-      } catch (error) {
-        logger.warn('Redis unavailable, token blacklist stored in-memory only:', error);
-      }
-    }
+    await TokenBlacklist.updateOne(
+      { tokenHash: hashToken(token) },
+      {
+        $set: {
+          tokenHash: hashToken(token),
+          expiresAt: new Date(Date.now() + ttlSeconds * 1000),
+        },
+      },
+      { upsert: true }
+    );
   }
 
   static async has(token: string): Promise<boolean> {
-    const key = `blacklist:${token}`;
-    const now = Date.now();
-
-    // Check in-memory first
-    const inMemory = inMemoryBlacklist.get(key);
-    if (inMemory) {
-      if (inMemory.expiresAt > now) {
-        return true;
-      }
-      // Clean up expired entry
-      inMemoryBlacklist.delete(key);
-    }
-
-    // Check Redis
-    if (redisClient.isOpen) {
-      try {
-        const result = await redisClient.get(key);
-        return !!result;
-      } catch (error) {
-        logger.warn('Redis unavailable, skipping Redis token blacklist check:', error);
-      }
-    }
-
-    return false;
+    const record = await TokenBlacklist.findOne({
+      tokenHash: hashToken(token),
+      expiresAt: { $gt: new Date() },
+    }).select('_id').lean();
+    return Boolean(record);
   }
 }

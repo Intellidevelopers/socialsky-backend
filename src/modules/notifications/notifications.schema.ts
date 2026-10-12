@@ -63,8 +63,8 @@ const notificationSchema = new Schema<INotification>(
 );
 
 // Index for fetching notifications for a user sorted by date
-notificationSchema.index({ recipient: 1, createdAt: -1 });
-notificationSchema.index({ recipient: 1, isRead: 1, createdAt: -1 });
+notificationSchema.index({ recipient: 1, createdAt: -1, _id: -1 });
+notificationSchema.index({ recipient: 1, isRead: 1, createdAt: -1, _id: -1 });
 notificationSchema.index({ recipient: 1, sender: 1, type: 1, post: 1, createdAt: -1 });
 
 export const Notification = mongoose.model<INotification>('Notification', notificationSchema);

@@ -10,6 +10,7 @@ export class NotificationController {
       const query: NotificationQueryDto = {
         page: req.query.page ? Number(req.query.page) : 1,
         limit: req.query.limit ? Number(req.query.limit) : 20,
+        cursor: req.query.cursor ? String(req.query.cursor) : undefined,
       };
 
       const result = await notificationService.getNotifications(userId, query);

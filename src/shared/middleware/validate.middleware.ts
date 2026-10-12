@@ -1,5 +1,6 @@
 import { Request, Response, NextFunction } from 'express';
 import { validationResult, ValidationChain } from 'express-validator';
+import { ValidationError } from '../errors/app-error';
 
 export const validate = (validations: ValidationChain[]) => {
   return async (req: Request, res: Response, next: NextFunction) => {
@@ -10,10 +11,6 @@ export const validate = (validations: ValidationChain[]) => {
       return next();
     }
 
-    return res.status(400).json({
-      status: 'error',
-      message: 'Validation failed',
-      errors: errors.array(),
-    });
+    return next(new ValidationError('Validation failed', errors.array()));
   };
 };

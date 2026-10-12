@@ -24,6 +24,19 @@ export interface CreatePostDto {
   background?: string;
 }
 
+export interface CompleteSignedUploadDto extends CreatePostDto {
+  storageKey: string;
+  fileName: string;
+  contentType: string;
+  duration?: number;
+  thumbnailUrl?: string;
+  thumbnails?: {
+    small?: string;
+    medium?: string;
+    large?: string;
+  };
+}
+
 // ── Update Post DTO ────────────────────────────────────────────────────────────
 export interface UpdatePostDto {
   text?: string;

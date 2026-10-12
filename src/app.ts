@@ -1,17 +1,22 @@
-import express, { Application, Request, Response, NextFunction } from 'express';
+import express, { Application, Request, Response } from 'express';
 import cors from 'cors';
 import helmet from 'helmet';
-import morgan from 'morgan';
 import mongoose from 'mongoose';
 import routes from './routes';
-import { redisClient } from './config/redis';
+import { requestContextMiddleware } from './shared/middleware/request-context.middleware';
+import { responseEnvelopeMiddleware } from './shared/middleware/response-envelope.middleware';
+import { errorHandler } from './shared/middleware/error.middleware';
+import { sendSuccess } from './shared/responses/api-response';
+import { getOperationsMetricsSnapshot } from './shared/metrics/operations.metrics';
+import { renderPrometheusMetrics } from './shared/metrics/prometheus-exporter';
 
 const app: Application = express();
 
 // Middlewares
 app.use(helmet());
 app.use(cors());
-app.use(morgan('dev'));
+app.use(requestContextMiddleware);
+app.use(responseEnvelopeMiddleware);
 
 // Limit JSON and urlencoded body size to prevent memory exhaustion DoS attacks.
 // File uploads (images, videos) stream through Multer or direct Cloudflare R2 / Cloudinary presigned URLs.
@@ -24,40 +29,32 @@ app.use('/api/v1', routes);
 // Health & Readiness Check
 app.get('/health', (req: Request, res: Response) => {
   const isDbReady = mongoose.connection.readyState === 1;
-  const isRedisReady = redisClient.isOpen;
 
   const isHealthy = isDbReady;
   const statusCode = isHealthy ? 200 : 503;
 
-  res.status(statusCode).json({
+  sendSuccess(res, {
     status: isHealthy ? 'UP' : 'DEGRADED',
     timestamp: new Date().toISOString(),
     services: {
       database: isDbReady ? 'connected' : 'disconnected',
-      redis: isRedisReady ? 'connected' : 'disconnected',
     },
-  });
+  }, { statusCode });
+});
+
+app.get('/health/metrics', async (req: Request, res: Response) => {
+  const metrics = await getOperationsMetricsSnapshot();
+  sendSuccess(res, metrics);
+});
+
+app.get('/metrics', async (req: Request, res: Response) => {
+  const metrics = await getOperationsMetricsSnapshot();
+  res
+    .type('text/plain; version=0.0.4; charset=utf-8')
+    .send(renderPrometheusMetrics(metrics));
 });
 
 // Error handling middleware
-app.use((err: any, req: Request, res: Response, next: NextFunction) => {
-  if (err?.message === 'Request aborted' || req.destroyed) {
-    // Client or reverse proxy disconnected before upload finished
-    console.warn(`[Client Aborted]: Upload was aborted (${req.method} ${req.originalUrl})`);
-    return;
-  }
-
-  const statusCode = err.statusCode || 500;
-  
-  if (statusCode === 500) {
-    console.error('[Internal Server Error]:', err);
-  }
-
-  res.status(statusCode).json({
-    status: 'error',
-    statusCode,
-    message: err.message || 'Internal Server Error',
-  });
-});
+app.use(errorHandler);
 
 export default app;

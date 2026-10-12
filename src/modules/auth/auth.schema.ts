@@ -1,6 +1,7 @@
 import mongoose, { Schema } from 'mongoose';
 import bcrypt from 'bcrypt';
 import { IUser, IPrivacySettings, IPasswordSecurity, IDevice, IWatchHistoryItem, IContentPreferences, INotificationsSettings } from './auth.interface';
+import { normalizeSearchText } from '../../shared/search/search-normalize';
 
 const SALT_ROUNDS = 10;
 
@@ -72,6 +73,8 @@ const userSchema = new Schema<IUser>(
   {
     fullName: { type: String, default: null },
     username: { type: String, unique: true, sparse: true },
+    searchFullName: { type: String, default: '', index: true },
+    searchUsername: { type: String, default: '', index: true },
     email: { type: String, required: true, unique: true },
     password: { type: String, required: true },
     isEmailVerified: { type: Boolean, default: false },
@@ -103,6 +106,9 @@ const userSchema = new Schema<IUser>(
 
 // Pre-save hook to hash password
 userSchema.pre('save', async function () {
+  this.searchFullName = normalizeSearchText(this.fullName);
+  this.searchUsername = normalizeSearchText(this.username);
+
   if (!this.isModified('password')) return;
   try {
     const salt = await bcrypt.genSalt(SALT_ROUNDS);
@@ -111,5 +117,9 @@ userSchema.pre('save', async function () {
     throw error;
   }
 });
+
+userSchema.index({ searchUsername: 1, _id: 1 });
+userSchema.index({ searchFullName: 1, _id: 1 });
+userSchema.index({ isVerified: 1, followersCount: -1, _id: -1 });
 
 export const User = mongoose.model<IUser>('User', userSchema);

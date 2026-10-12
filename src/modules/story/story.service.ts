@@ -3,7 +3,6 @@ import { storyRepository } from './story.repository';
 import { CreateStoryDto } from './story.types';
 import { IStory, IStoryGroup } from './story.interface';
 import cloudinary from '../../config/cloudinary';
-import { redisClient } from '../../config/redis';
 import logger from '../../shared/logger';
 import { User } from '../auth/auth.schema';
 import { sendPushNotification } from '../../shared/services/push-notification.service';

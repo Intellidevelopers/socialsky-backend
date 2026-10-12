@@ -6,6 +6,7 @@ export interface IRecentSearch extends Document {
   _id: Types.ObjectId;
   userId: Types.ObjectId;
   query: string;
+  normalizedQuery?: string;
   targetType: SearchTargetType;
   targetId?: Types.ObjectId | null;
   createdAt: Date;

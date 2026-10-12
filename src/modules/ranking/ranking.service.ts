@@ -1,14 +1,32 @@
+import crypto from 'crypto';
 import { Types } from 'mongoose';
 import { Follow } from '../follow/follow.schema';
 import { User } from '../auth/auth.schema';
+import Post from '../posts/posts.schema';
+import { buildMediaContract } from '../posts/media-contract';
 import { RANKING_CONFIG } from './ranking.config';
 import { candidateService } from './candidate.service';
 import { featureService } from './feature.service';
 import { scoringService } from './scoring.service';
 import { diversityService } from './diversity.service';
 import { ViewerContext, RankedResponse, RankingQueryOptions } from './ranking.interface';
-import { cacheService } from '../../shared/services/cache.service';
+import { cacheKeys, cacheService } from '../../shared/services/cache.service';
 import logger from '../../shared/logger';
+
+type FeedType = 'for-you' | 'following';
+
+interface FeedSession {
+  feedType: FeedType;
+  seed: number;
+  postIds: string[];
+  createdAt: string;
+}
+
+interface ParsedCursor {
+  seed: number;
+  index: number;
+  sessionId?: string;
+}
 
 export class RankingService {
   /**
@@ -25,10 +43,12 @@ export class RankingService {
   ): Promise<RankedResponse> {
     const limit = Math.min(Number(query.limit) || 12, 30);
     const includeDebug = query.includeDebug === true;
-    const { seed, offset } = this.parseCursor(query.cursor, query.seed);
+    const cursorState = this.parseCursor(query.cursor, query.seed, 'for-you');
+    const { seed } = cursorState;
     const isAnonymous = !userId;
     const cacheUserId = isAnonymous ? 'anonymous' : userId!.toString();
-    const cacheKey = `ranking:foryou:${cacheUserId}:${seed}:${offset}:${limit}`;
+    const cacheVersion = await cacheService.getNamespaceVersion('feed', cacheUserId);
+    const cacheKey = `ranking:foryou:v${cacheVersion}:${cacheUserId}:${query.cursor || `seed:${seed}`}:${limit}`;
 
     if (!includeDebug) {
       const cached = await cacheService.getJson(cacheKey);
@@ -38,12 +58,28 @@ export class RankingService {
     // Build viewer context (anonymous users get empty context → global popularity ranking
     const viewerContext = await this.buildViewerContext(userId);
 
+    if (!includeDebug && cursorState.sessionId) {
+      const sessionPage = await this.getFeedSessionPage(
+        'for-you',
+        cacheUserId,
+        cursorState,
+        userId,
+        viewerContext,
+        limit
+      );
+      if (sessionPage) {
+        await cacheService.setJson(cacheKey, sessionPage, RANKING_CONFIG.cacheTtl.forYou);
+        return sessionPage;
+      }
+    }
+
     // 1. Bounded Candidate Generation (partitioned: fresh 50%, popular 30%, interest 20%)
     const candidates = await candidateService.getForYouCandidates(
       userId,
       viewerContext.interests,
       viewerContext.followingIds,
       viewerContext.blockedUserIds,
+      viewerContext.recentWatchedPostIds || [],
       RANKING_CONFIG.candidateLimits.forYou
     );
 
@@ -89,31 +125,28 @@ export class RankingService {
       slot++;
     }
 
-    // 5. Apply cursor offset for pagination stability
-    const cursorOffset = offset;
-    const pageCandidates = merged.slice(cursorOffset);
-
-    // 6. Creator & media-type diversity controls
-    const diversified = diversityService.enforceCreatorDiversity(pageCandidates);
+    // 5. Creator & media-type diversity controls across the whole ranked session
+    const diversified = diversityService.enforceCreatorDiversity(merged);
     const hashtagDiversified = diversityService.enforceHashtagDiversity(diversified);
-    const finalList = diversityService.enforceMediaTypeDiversity(hashtagDiversified);
+    const finalList = this.deduplicateRankedCandidates(
+      diversityService.enforceMediaTypeDiversity(hashtagDiversified)
+    );
 
-    // 7. Paginate
-    const pageItems = finalList.slice(0, limit + 1);
-    const hasMore = pageItems.length > limit;
-    const items = hasMore ? pageItems.slice(0, limit) : pageItems;
-
-    const nextCursor = hasMore ? this.buildCursor(seed, cursorOffset + limit) : null;
-
-    const responseItems = items.map(c => {
-      const formatted = this.formatRankedPost(c.post, userId);
-      if (includeDebug && c.debugDetails) {
-        return { ...formatted, _rankingDebug: c.debugDetails };
-      }
-      return formatted;
-    });
-
-    const result: RankedResponse = { items: responseItems, nextCursor, hasMore };
+    // 6. Persist ranked IDs in a short-lived feed session and paginate by index.
+    // If a v2 session cursor expired before continuation, start the rebuilt,
+    // recent-watch-suppressed list at zero rather than applying a stale index
+    // to a different candidate set.
+    const pageStartIndex = cursorState.sessionId ? 0 : cursorState.index;
+    const result = await this.paginateRankedCandidates(
+      'for-you',
+      cacheUserId,
+      seed,
+      pageStartIndex,
+      limit,
+      finalList,
+      userId,
+      includeDebug
+    );
 
     if (!includeDebug) {
       await cacheService.setJson(cacheKey, result, RANKING_CONFIG.cacheTtl.forYou);
@@ -133,9 +166,11 @@ export class RankingService {
   ): Promise<RankedResponse> {
     const limit = Math.min(Number(query.limit) || 12, 30);
     const includeDebug = query.includeDebug === true;
-    const { seed, offset } = this.parseCursor(query.cursor, query.seed);
+    const cursorState = this.parseCursor(query.cursor, query.seed, 'following');
+    const { seed } = cursorState;
     const cacheUserId = userId ? userId.toString() : 'anonymous';
-    const cacheKey = `ranking:following:${cacheUserId}:${seed}:${offset}:${limit}`;
+    const cacheVersion = await cacheService.getNamespaceVersion('feed', cacheUserId);
+    const cacheKey = `ranking:following:v${cacheVersion}:${cacheUserId}:${query.cursor || `seed:${seed}`}:${limit}`;
 
     // Anonymous users have no Following list
     if (!userId) {
@@ -153,11 +188,27 @@ export class RankingService {
       return { items: [], nextCursor: null, hasMore: false };
     }
 
+    if (!includeDebug && cursorState.sessionId) {
+      const sessionPage = await this.getFeedSessionPage(
+        'following',
+        cacheUserId,
+        cursorState,
+        userId,
+        viewerContext,
+        limit
+      );
+      if (sessionPage) {
+        await cacheService.setJson(cacheKey, sessionPage, RANKING_CONFIG.cacheTtl.following);
+        return sessionPage;
+      }
+    }
+
     // 1. Bounded following candidates
     const candidates = await candidateService.getFollowingCandidates(
       userId,
       viewerContext.followingIds,
       viewerContext.blockedUserIds,
+      viewerContext.recentWatchedPostIds || [],
       RANKING_CONFIG.candidateLimits.following
     );
 
@@ -174,29 +225,24 @@ export class RankingService {
     // 3. Sort
     scored.sort((a, b) => b.finalScore - a.finalScore);
 
-    // 4. Cursor offset
-    const pageCandidates = scored.slice(offset);
+    // 4. Diversity (creator saturation still matters even in following feed)
+    const diversified = diversityService.enforceCreatorDiversity(scored);
+    const hashtagDiversified = this.deduplicateRankedCandidates(
+      diversityService.enforceHashtagDiversity(diversified)
+    );
 
-    // 5. Diversity (creator saturation still matters even in following feed)
-    const diversified = diversityService.enforceCreatorDiversity(pageCandidates);
-    const hashtagDiversified = diversityService.enforceHashtagDiversity(diversified);
-
-    // 6. Paginate
-    const pageItems = hashtagDiversified.slice(0, limit + 1);
-    const hasMore = pageItems.length > limit;
-    const items = hasMore ? pageItems.slice(0, limit) : pageItems;
-
-    const nextCursor = hasMore ? this.buildCursor(seed, offset + limit) : null;
-
-    const responseItems = items.map(c => {
-      const formatted = this.formatRankedPost(c.post, userId);
-      if (includeDebug && c.debugDetails) {
-        return { ...formatted, _rankingDebug: c.debugDetails };
-      }
-      return formatted;
-    });
-
-    const result: RankedResponse = { items: responseItems, nextCursor, hasMore };
+    // 5. Persist ranked IDs in a short-lived feed session and paginate by index.
+    const pageStartIndex = cursorState.sessionId ? 0 : cursorState.index;
+    const result = await this.paginateRankedCandidates(
+      'following',
+      cacheUserId,
+      seed,
+      pageStartIndex,
+      limit,
+      hashtagDiversified,
+      userId,
+      includeDebug
+    );
 
     if (!includeDebug) {
       await cacheService.setJson(cacheKey, result, RANKING_CONFIG.cacheTtl.following);
@@ -216,6 +262,7 @@ export class RankingService {
       interests: [],
       followingIds: [],
       blockedUserIds: [],
+      recentWatchedPostIds: [],
       recentWatchedAuthorIds: [],
     };
 
@@ -231,19 +278,24 @@ export class RankingService {
       const interests: string[] = (userDoc as any)?.interests || [];
       const blockedUserIds: Types.ObjectId[] = (userDoc as any)?.blockedUsers || [];
 
-      // Build recently-watched author IDs from watch history (last 20)
+      // Build recently watched post IDs from newest watch-history entries.
+      // WatchHistoryRepository inserts newest entries at position 0.
       const watchHistory = (userDoc as any)?.watchHistory || [];
       const recentWatchedPostIds: string[] = watchHistory
-        .slice(-20)
+        .slice(0, RANKING_CONFIG.feedSession.recentWatchSuppressionLimit)
         .map((w: any) => w.postId?.toString())
         .filter(Boolean);
+      const recentWatchedAuthorIds = await this.resolveRecentWatchedAuthorIds(
+        recentWatchedPostIds.slice(0, RANKING_CONFIG.feedSession.recentCreatorAffinityLimit)
+      );
 
       return {
         userId,
         interests,
         followingIds,
         blockedUserIds,
-        recentWatchedAuthorIds: recentWatchedPostIds,
+        recentWatchedPostIds,
+        recentWatchedAuthorIds,
       };
     } catch (err) {
       logger.warn(`[RankingService] buildViewerContext failed for ${userId?.toString() ?? 'anonymous'}, using empty context:`, err);
@@ -251,23 +303,192 @@ export class RankingService {
     }
   }
 
-  private parseCursor(
-    cursor?: string,
-    seed?: number
-  ): { seed: number; offset: number } {
-    if (!cursor) {
-      return { seed: seed ?? Math.floor(Math.random() * 1000000), offset: 0 };
+  private async getFeedSessionPage(
+    feedType: FeedType,
+    cacheUserId: string,
+    cursorState: ParsedCursor,
+    userId: Types.ObjectId | null | undefined,
+    viewerContext: ViewerContext,
+    limit: number
+  ): Promise<RankedResponse | null> {
+    if (!cursorState.sessionId) return null;
+
+    const session = await cacheService.getJson<FeedSession>(
+      this.getFeedSessionKey(feedType, cacheUserId, cursorState.sessionId)
+    );
+    if (!session || session.feedType !== feedType) return null;
+
+    const pageIds = session.postIds.slice(cursorState.index, cursorState.index + limit + 1);
+    const candidates = await candidateService.getCandidatesByIds(
+      pageIds,
+      userId,
+      viewerContext.followingIds,
+      viewerContext.blockedUserIds
+    );
+
+    const pageItems = candidates.slice(0, limit);
+    const hasMore = session.postIds.length > cursorState.index + limit;
+    const nextCursor = hasMore
+      ? this.buildSessionCursor(feedType, cursorState.sessionId, session.seed, cursorState.index + limit)
+      : null;
+
+    return {
+      items: pageItems.map((post) => this.formatRankedPost(post, userId)),
+      nextCursor,
+      hasMore,
+    };
+  }
+
+  private async paginateRankedCandidates(
+    feedType: FeedType,
+    cacheUserId: string,
+    seed: number,
+    startIndex: number,
+    limit: number,
+    candidates: any[],
+    userId: Types.ObjectId | null | undefined,
+    includeDebug: boolean
+  ): Promise<RankedResponse> {
+    const pageItems = candidates.slice(startIndex, startIndex + limit + 1);
+    const hasMore = pageItems.length > limit;
+    const items = hasMore ? pageItems.slice(0, limit) : pageItems;
+
+    let nextCursor: string | null = null;
+    if (hasMore) {
+      if (includeDebug) {
+        nextCursor = this.buildLegacyCursor(seed, startIndex + limit);
+      } else {
+        const sessionId = crypto.randomUUID();
+        await this.storeFeedSession(
+          feedType,
+          cacheUserId,
+          sessionId,
+          seed,
+          candidates.map((candidate) => candidate.post._id.toString())
+        );
+        nextCursor = this.buildSessionCursor(feedType, sessionId, seed, startIndex + limit);
+      }
     }
+
+    const responseItems = items.map(c => {
+      const formatted = this.formatRankedPost(c.post, userId);
+      if (includeDebug && c.debugDetails) {
+        return { ...formatted, _rankingDebug: c.debugDetails };
+      }
+      return formatted;
+    });
+
+    return { items: responseItems, nextCursor, hasMore };
+  }
+
+  private async storeFeedSession(
+    feedType: FeedType,
+    cacheUserId: string,
+    sessionId: string,
+    seed: number,
+    postIds: string[]
+  ) {
+    const session: FeedSession = {
+      feedType,
+      seed,
+      postIds,
+      createdAt: new Date().toISOString(),
+    };
+
+    await cacheService.setJson(
+      this.getFeedSessionKey(feedType, cacheUserId, sessionId),
+      session,
+      this.getFeedSessionTtl(feedType)
+    );
+  }
+
+  private getFeedSessionKey(feedType: FeedType, cacheUserId: string, sessionId: string) {
+    return cacheKeys.feedSession(feedType, cacheUserId, sessionId);
+  }
+
+  private getFeedSessionTtl(feedType: FeedType) {
+    const ttl = feedType === 'for-you' ? RANKING_CONFIG.cacheTtl.forYou : RANKING_CONFIG.cacheTtl.following;
+    return Math.max(ttl, RANKING_CONFIG.feedSession.minTtlSeconds);
+  }
+
+  private async resolveRecentWatchedAuthorIds(postIds: string[]): Promise<string[]> {
+    const objectIds = [...new Set(postIds)]
+      .filter((id) => Types.ObjectId.isValid(id))
+      .map((id) => new Types.ObjectId(id));
+
+    if (objectIds.length === 0) return [];
+
+    const posts = await Post.find({ _id: { $in: objectIds } })
+      .select('user')
+      .lean();
+
+    return [...new Set(
+      posts
+        .map((post: any) => (post.user?._id || post.user)?.toString())
+        .filter(Boolean)
+    )];
+  }
+
+  private deduplicateRankedCandidates<T extends { post: any }>(candidates: T[]): T[] {
+    const seen = new Set<string>();
+    const result: T[] = [];
+
+    for (const candidate of candidates) {
+      const id = candidate.post?._id?.toString();
+      if (!id || seen.has(id)) continue;
+      seen.add(id);
+      result.push(candidate);
+    }
+
+    return result;
+  }
+
+  private parseCursor(cursor: string | undefined, seed: number | undefined, feedType: FeedType): ParsedCursor {
+    const fallbackSeed = seed ?? Math.floor(Math.random() * 1000000);
+    if (!cursor) {
+      return { seed: fallbackSeed, index: 0 };
+    }
+
     try {
       const decoded = Buffer.from(cursor, 'base64').toString('utf-8');
-      const [s, o] = decoded.split(':').map(Number);
-      return { seed: s, offset: o };
+
+      try {
+        const payload = JSON.parse(decoded);
+        if (
+          payload?.v === 2 &&
+          payload?.t === feedType &&
+          typeof payload.sid === 'string' &&
+          Number.isFinite(Number(payload.i)) &&
+          Number.isFinite(Number(payload.s))
+        ) {
+          return {
+            seed: Number(payload.s),
+            index: Math.max(0, Number(payload.i)),
+            sessionId: payload.sid,
+          };
+        }
+      } catch {
+        // Fall through to legacy seed:offset parsing.
+      }
+
+      const [cursorSeed, offset] = decoded.split(':').map(Number);
+      return {
+        seed: Number.isFinite(cursorSeed) ? cursorSeed : fallbackSeed,
+        index: Number.isFinite(offset) ? Math.max(0, offset) : 0,
+      };
     } catch {
-      return { seed: seed ?? Math.floor(Math.random() * 1000000), offset: 0 };
+      return { seed: fallbackSeed, index: 0 };
     }
   }
 
-  private buildCursor(seed: number, offset: number): string {
+  private buildSessionCursor(feedType: FeedType, sessionId: string, seed: number, index: number): string {
+    return Buffer.from(
+      JSON.stringify({ v: 2, t: feedType, sid: sessionId, s: seed, i: index }),
+      'utf-8'
+    ).toString('base64');
+  }
+
+  private buildLegacyCursor(seed: number, offset: number): string {
     return Buffer.from(`${seed}:${offset}`, 'utf-8').toString('base64');
   }
 
@@ -282,11 +503,14 @@ export class RankingService {
     const commentsCount = comments.filter((c: any) => !c?.isDeleted).length;
     const isLiked = userIdStr ? likes.some((id: any) => (id?._id || id)?.toString() === userIdStr) : false;
     const isBookmarked = userIdStr ? bookmarks.some((id: any) => (id?._id || id)?.toString() === userIdStr) : false;
+    const mediaAsset = buildMediaContract(post);
 
     const { likes: _l, bookmarks: _b, comments: _c, notInterestedBy: _n, viewedBy: _v, ...rest } = post;
 
     return {
       ...rest,
+      mediaAsset,
+      thumbnail: mediaAsset.thumbnailUrl,
       likesCount,
       commentsCount,
       bookmarksCount,

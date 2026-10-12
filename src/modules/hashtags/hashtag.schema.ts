@@ -21,6 +21,8 @@ const hashtagSchema = new Schema<IHashtag>(
 
 hashtagSchema.index({ tag: 1 }, { unique: true });
 hashtagSchema.index({ slug: 1 }, { unique: true });
+hashtagSchema.index({ tag: 1, engagementScore: -1, followersCount: -1 });
+hashtagSchema.index({ slug: 1, engagementScore: -1, followersCount: -1 });
 hashtagSchema.index({ engagementScore: -1, updatedAt: -1 });
 hashtagSchema.index({ isTrending: 1, engagementScore: -1 });
 

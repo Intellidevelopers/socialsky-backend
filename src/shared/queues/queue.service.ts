@@ -1,103 +1,127 @@
-import { Queue, JobsOptions } from 'bullmq';
 import { env } from '../../config/env';
-import { bullmqConnection } from './bullmq.connection';
+import {
+  JOB_PRIORITIES,
+  JOB_QUEUES,
+  JOB_TYPES,
+} from '../../jobs/constants/job-types';
+import { jobService } from '../../jobs/services/job.service';
+import {
+  AnalyticsViewPayload,
+  LiveStreamPayload,
+  PushNotificationPayload,
+  VideoProcessingPayload,
+} from '../../jobs/types/job.types';
 
-export type VideoProcessingJob = {
-  postId: string;
-  userId: string;
-  sourceKey: string;
-  sourceUrl: string;
-  originalName: string;
-  contentType: string;
-  isReel: boolean;
-  soundUrl?: string | null;
-  soundVolume?: number;
-  originalAudioVolume?: number;
-  textOverlays?: any[];
-};
+export type VideoProcessingJob = VideoProcessingPayload;
+export type AnalyticsViewJob = AnalyticsViewPayload;
+export type LiveStreamJob = LiveStreamPayload;
+export type PushNotificationJob = PushNotificationPayload;
 
-export type AnalyticsViewJob = {
-  postId: string;
-};
-
-export type LiveStreamJob = {
-  streamId: string;
-};
-
-export type PushNotificationJob = {
-  pushTokens: string[];
-  title: string;
-  body: string;
-  data?: Record<string, any>;
-};
+const viewFlushDedupeWindowMs = 5000;
 
 export class QueueService {
-  videoProcessing = new Queue(env.QUEUES.VIDEO_PROCESSING, { connection: bullmqConnection });
-  thumbnailGeneration = new Queue(env.QUEUES.THUMBNAIL_GENERATION, { connection: bullmqConnection });
-  analyticsProcessing = new Queue<AnalyticsViewJob>(env.QUEUES.ANALYTICS_PROCESSING, { connection: bullmqConnection });
-  notificationProcessing = new Queue<PushNotificationJob>(env.QUEUES.NOTIFICATION_PROCESSING, { connection: bullmqConnection });
-  feedRefresh = new Queue(env.QUEUES.FEED_REFRESH, { connection: bullmqConnection });
-  liveAnalytics = new Queue<LiveStreamJob>(env.QUEUES.LIVE_ANALYTICS, { connection: bullmqConnection });
-  liveCleanup = new Queue<LiveStreamJob>(env.QUEUES.LIVE_CLEANUP, { connection: bullmqConnection });
-  trendingHashtags = new Queue(env.QUEUES.TRENDING_HASHTAGS, { connection: bullmqConnection });
-
   async enqueuePushNotification(job: PushNotificationJob): Promise<void> {
-    await this.notificationProcessing.add('send-push-notification', job, {
-      attempts: 3,
-      backoff: { type: 'exponential', delay: 3000 },
-      removeOnComplete: 100,
-      removeOnFail: 300,
+    await jobService.enqueue(JOB_TYPES.SEND_PUSH_NOTIFICATION, job, {
+      queue: env.QUEUES.NOTIFICATION_PROCESSING,
+      priority: JOB_PRIORITIES.HIGH,
+      maxAttempts: 3,
     });
   }
 
   async enqueueVideoProcessing(job: VideoProcessingJob): Promise<void> {
-    await this.videoProcessing.add('transcode-hls', job, this.defaultJobOptions(job.postId));
+    await jobService.enqueue(JOB_TYPES.TRANSCODE_HLS, job, {
+      queue: env.QUEUES.VIDEO_PROCESSING,
+      priority: JOB_PRIORITIES.NORMAL,
+      maxAttempts: env.JOBS.MEDIA_MAX_ATTEMPTS,
+      dedupeKey: `video:${job.postId}`,
+      metadata: {
+        postId: job.postId,
+        userId: job.userId,
+        sourceKey: job.sourceKey,
+      },
+    });
   }
 
   async enqueueViewFlush(postId: string): Promise<void> {
-    await this.analyticsProcessing.add('flush-video-views', { postId }, this.defaultJobOptions(postId));
+    const windowKey = Math.floor(Date.now() / viewFlushDedupeWindowMs);
+    await jobService.enqueue(JOB_TYPES.FLUSH_VIDEO_VIEWS, { postId }, {
+      queue: env.QUEUES.ANALYTICS_PROCESSING,
+      priority: JOB_PRIORITIES.NORMAL,
+      delayMs: viewFlushDedupeWindowMs,
+      dedupeKey: `views:${postId}:${windowKey}`,
+      metadata: {
+        postId,
+        windowMs: viewFlushDedupeWindowMs,
+      },
+    });
   }
 
   async scheduleGlobalFeedRefresh(): Promise<void> {
-    // Clean up all existing repeatable jobs for this queue to eliminate useless Redis scheduling
-    try {
-      const existingJobs = await this.feedRefresh.getRepeatableJobs();
-      for (const job of existingJobs) {
-        await this.feedRefresh.removeRepeatableByKey(job.key);
-      }
-    } catch {
-      // Ignore cleanup error if queue is not connected
-    }
+    // Feed refresh has no active handler in the current codebase.
+    // Keep the method for compatibility with existing callsites.
   }
 
   async scheduleTrendingHashtagsRefresh(): Promise<void> {
-    const repeat = { pattern: '0 */15 * * * *' }; // Every 15 minutes
-    
-    // Clean up existing jobs
-    const existingJobs = await this.trendingHashtags.getRepeatableJobs();
-    for (const job of existingJobs) {
-      await this.trendingHashtags.removeRepeatableByKey(job.key);
-    }
-    
-    await this.trendingHashtags.add('recompute-trending-hashtags', {}, { repeat, removeOnComplete: true });
+    const slot = Math.floor(Date.now() / (15 * 60 * 1000)) * 15 * 60 * 1000;
+    await jobService.enqueue(JOB_TYPES.RECOMPUTE_TRENDING_HASHTAGS, {}, {
+      queue: env.QUEUES.TRENDING_HASHTAGS,
+      priority: JOB_PRIORITIES.LOW,
+      dedupeKey: `recurring:${JOB_TYPES.RECOMPUTE_TRENDING_HASHTAGS}:${slot}`,
+      availableAt: new Date(slot),
+      metadata: {
+        recurring: true,
+        intervalMs: 15 * 60 * 1000,
+      },
+    });
   }
 
-  async enqueueLiveAnalytics(streamId: string): Promise<void> {
-    await this.liveAnalytics.add('flush-live-analytics', { streamId }, this.defaultJobOptions(streamId));
+  async enqueueLiveAnalytics(streamId: string, jobId = streamId, delayMs = 0): Promise<void> {
+    await jobService.enqueue(JOB_TYPES.FLUSH_LIVE_ANALYTICS, { streamId }, {
+      queue: env.QUEUES.LIVE_ANALYTICS,
+      priority: JOB_PRIORITIES.NORMAL,
+      delayMs,
+      dedupeKey: `live-analytics:${jobId}`,
+      metadata: {
+        streamId,
+      },
+    });
   }
 
   async enqueueLiveCleanup(streamId: string): Promise<void> {
-    await this.liveCleanup.add('cleanup-live-state', { streamId }, this.defaultJobOptions(streamId));
+    await jobService.enqueue(JOB_TYPES.CLEANUP_LIVE_STATE, { streamId }, {
+      queue: env.QUEUES.LIVE_CLEANUP,
+      priority: JOB_PRIORITIES.LOW,
+      dedupeKey: `live-cleanup:${streamId}`,
+      metadata: {
+        streamId,
+      },
+    });
   }
 
-  private defaultJobOptions(jobId: string): JobsOptions {
-    return {
-      jobId,
-      attempts: 3,
-      backoff: { type: 'exponential', delay: 5000 },
-      removeOnComplete: 50,
-      removeOnFail: 200,
-    };
+  async getMetrics() {
+    const metrics = await jobService.getMetrics();
+
+    for (const queue of Object.values(JOB_QUEUES)) {
+      if (!metrics[queue]) {
+        metrics[queue] = {
+          pending: 0,
+          processing: 0,
+          completed: 0,
+          failed: 0,
+          dead: 0,
+          waiting: 0,
+          active: 0,
+          delayed: 0,
+          paused: 0,
+          repeatable: 0,
+          oldestWaitingAgeMs: null,
+          oldestActiveAgeMs: null,
+          latestFailed: null,
+        };
+      }
+    }
+
+    return metrics;
   }
 }
 

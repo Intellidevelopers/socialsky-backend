@@ -12,6 +12,7 @@ import {
   UpdatePostDto,
   FeedQueryDto,
   PaginatedResult,
+  CompleteSignedUploadDto,
 } from './posts.types';
 import { rankingService } from '../ranking/ranking.service';
 import { soundService } from '../sounds/sound.service';
@@ -34,6 +35,18 @@ import { queueService } from '../../shared/queues/queue.service';
 import { env } from '../../config/env';
 import { SocketService } from '../../shared/services/socket.service';
 import { getVideoDuration, extractVideoThumbnail, trimVideoToMaxDuration, REEL_MAX_SECONDS } from '../../shared/services/video.service';
+import { buildMediaContract } from './media-contract';
+import { ValidationError } from '../../shared/errors/app-error';
+
+const MIN_MEANINGFUL_VIEW_MS = 2000;
+
+type ViewSignalInput = {
+  watchDurationMs?: number;
+  visibleMs?: number;
+  completed?: boolean;
+  source?: string;
+  sessionId?: string;
+};
 
 const uploadToCloudinary = (fileBuffer: Buffer, options: any): Promise<any> => {
   return new Promise((resolve, reject) => {
@@ -101,23 +114,7 @@ export class PostService {
     const likes = post.likes || [];
     const bookmarks = post.bookmarks || [];
     const comments = post.comments || [];
-
-    // Calculate thumbnail using same logic as the virtual
-    let thumbnail: string | null = null;
-    if (post.mediaThumbnail) {
-      thumbnail = post.mediaThumbnail;
-    } else if (post.thumbnails && post.thumbnails.medium) {
-      thumbnail = post.thumbnails.medium;
-    } else if (post.media && post.media.length > 0) {
-      const firstMedia = post.media[0];
-      if (firstMedia.thumbnail) {
-        thumbnail = firstMedia.thumbnail;
-      } else if (firstMedia.url) {
-        thumbnail = firstMedia.url;
-      }
-    } else if (post.mediaUrl) {
-      thumbnail = post.mediaUrl;
-    }
+    const mediaAsset = buildMediaContract(post);
 
     return {
       _id:           post._id,
@@ -131,6 +128,7 @@ export class PostService {
       mediaDuration: post.mediaDuration,
       mediaProcessingStatus: post.mediaProcessingStatus || 'none',
       mediaVariants: post.mediaVariants || [],
+      mediaAsset,
       thumbnails:    post.thumbnails || {},
       media:         post.media || [],
       previewUrl:    post.previewUrl || null,
@@ -150,7 +148,7 @@ export class PostService {
       viewsCount:    post.views || 0,
       isLiked:       likes.map(String).includes(userId),
       isBookmarked:  bookmarks.map(String).includes(userId),
-      thumbnail,
+      thumbnail: mediaAsset.thumbnailUrl,
       createdAt:     post.createdAt,
       updatedAt:     post.updatedAt,
     };
@@ -190,6 +188,32 @@ export class PostService {
       mentionedUser: reply.mentionedUser as unknown as IPopulatedUser | null,
       replyId:       reply.replyId || null,
       createdAt:     reply.createdAt,
+    };
+  }
+
+  private buildInteractionSummary(post: IPost, userId: Types.ObjectId, overrides: {
+    isLiked?: boolean;
+    isBookmarked?: boolean;
+    changed?: boolean;
+  } = {}) {
+    const likes = post.likes || [];
+    const bookmarks = post.bookmarks || [];
+    const comments = post.comments || [];
+    const isLiked = overrides.isLiked ?? likes.map(String).includes(userId.toString());
+    const isBookmarked = overrides.isBookmarked ?? bookmarks.map(String).includes(userId.toString());
+
+    return {
+      liked: isLiked,
+      likeCount: likes.length,
+      isLiked,
+      likesCount: likes.length,
+      commentsCount: comments.filter((c) => !(c as any).isDeleted).length,
+      bookmarked: isBookmarked,
+      bookmarkCount: bookmarks.length,
+      bookmarksCount: bookmarks.length,
+      sharesCount: (post as any).sharesCount || 0,
+      viewsCount: post.views || 0,
+      changed: overrides.changed ?? true,
     };
   }
 
@@ -315,9 +339,6 @@ export class PostService {
   ): Promise<{ post: IPopulatedPost; comments: IPopulatedComment[] }> {
     const postObjectId = new Types.ObjectId(postId);
 
-    this.incrementViews(postId, requestingUserId).catch(err =>
-      logger.error(`Failed to enqueue view for post ${postId}:`, err)
-    );
     const post = await postRepository.findById(postObjectId);
     if (!post) throw new Error('Post not found');
 
@@ -331,17 +352,23 @@ export class PostService {
     return result;
   }
 
-  async incrementViews(postId: string, userId: Types.ObjectId): Promise<number> {
-    const accepted = await cacheService.incrementUniqueView(postId, userId.toString());
-    if (!accepted) {
-      const post = await postRepository.findById(new Types.ObjectId(postId));
-      return post?.views || 0;
+  async incrementViews(postId: string, userId: Types.ObjectId, signal: ViewSignalInput = {}): Promise<number> {
+    const viewDurationMs = Math.max(
+      Number(signal.watchDurationMs) || 0,
+      Number(signal.visibleMs) || 0
+    );
+    const isMeaningfulView = Boolean(signal.completed) || viewDurationMs >= MIN_MEANINGFUL_VIEW_MS;
+    if (!isMeaningfulView) {
+      return postRepository.getViewCount(new Types.ObjectId(postId));
     }
 
-    await queueService.enqueueViewFlush(postId);
+    const accepted = await cacheService.incrementUniqueView(postId, userId.toString());
+    if (!accepted) {
+      return postRepository.getViewCount(new Types.ObjectId(postId));
+    }
+
     await cacheService.del([cacheKeys.stats(postId)]);
-    const post = await postRepository.findById(new Types.ObjectId(postId));
-    return (post?.views || 0) + 1;
+    return postRepository.incrementViewsBy(new Types.ObjectId(postId), 1);
   }
 
   async createSignedUpload(userId: Types.ObjectId, input: {
@@ -356,6 +383,134 @@ export class PostService {
       contentType: input.contentType,
       cacheControl: env.CDN.ASSET_CACHE_CONTROL,
     });
+  }
+
+  async completeSignedUpload(
+    userId: Types.ObjectId,
+    dto: CompleteSignedUploadDto
+  ): Promise<IPopulatedPost> {
+    const {
+      storageKey,
+      fileName,
+      contentType,
+      mediaType,
+      text,
+      visibility = 'public',
+      allowComments = true,
+      background,
+      soundId,
+      audioSettings,
+      textOverlays,
+      textTemplateId,
+      duration,
+      thumbnailUrl,
+      thumbnails,
+    } = dto;
+
+    const expectedPrefix = mediaType === 'video'
+      ? `uploads/${userId.toString()}/videos/`
+      : `uploads/${userId.toString()}/images/`;
+    if (!storageKey.startsWith(expectedPrefix)) {
+      throw new ValidationError('storageKey is outside the signed upload scope');
+    }
+
+    await storageService.assertObjectExists(storageKey);
+
+    let linkedSound: any = null;
+    if (soundId) {
+      linkedSound = await soundService.getSoundById(soundId);
+      if (linkedSound) {
+        soundService.incrementUsage(soundId).catch((err) =>
+          logger.warn(`Failed to increment sound usage for ${soundId}:`, err)
+        );
+      }
+    }
+
+    const publicUrl = storageService.publicUrl(storageKey);
+    const isVideo = mediaType === 'video';
+    const processingStatus = isVideo ? 'queued' : 'ready';
+    const normalizedThumbnails = thumbnails || (thumbnailUrl ? {
+      small: thumbnailUrl,
+      medium: thumbnailUrl,
+      large: thumbnailUrl,
+    } : {});
+    const mediaItems: IMedia[] = [{
+      url: publicUrl,
+      playbackUrl: isVideo ? publicUrl : null,
+      thumbnail: thumbnailUrl || undefined,
+      duration: typeof duration === 'number' ? duration : undefined,
+      storageKey,
+      processingStatus,
+      thumbnails: normalizedThumbnails,
+      originalUrl: isVideo ? publicUrl : undefined,
+    }];
+
+    const hashtags = await hashtagService.syncText(text || '', 'reel');
+    const mentionedUsers = await resolveMentionedUsers(text || '', userId);
+    const mentionIds = mentionedUsers.map(m => m._id);
+
+    const post = await postRepository.create({
+      user: userId,
+      text: text || '',
+      hashtags,
+      mentions: mentionIds,
+      mediaType,
+      mediaUrl: publicUrl,
+      originalMediaUrl: isVideo ? publicUrl : null,
+      playbackUrl: isVideo ? publicUrl : null,
+      mediaThumbnail: thumbnailUrl || null,
+      mediaDuration: typeof duration === 'number' ? duration : null,
+      mediaProcessingStatus: processingStatus,
+      storageKey,
+      playbackKey: null,
+      mediaVariants: [],
+      thumbnails: normalizedThumbnails,
+      media: mediaItems,
+      isReel: true,
+      sound: linkedSound ? linkedSound._id : null,
+      audioSettings: audioSettings || { originalAudioVolume: 1, soundVolume: 1 },
+      textOverlays: textOverlays || [],
+      textTemplateId: textTemplateId || null,
+      visibility,
+      allowComments,
+      background,
+    });
+
+    if (isVideo) {
+      await queueService.enqueueVideoProcessing({
+        postId: post._id.toString(),
+        userId: userId.toString(),
+        sourceKey: storageKey,
+        sourceUrl: publicUrl,
+        originalName: fileName,
+        contentType,
+        isReel: true,
+        soundUrl: linkedSound?.audioUrl || null,
+        soundVolume: audioSettings?.soundVolume ?? 1.0,
+        originalAudioVolume: audioSettings?.originalAudioVolume ?? 1.0,
+        textOverlays: textOverlays || [],
+      });
+    }
+
+    if (mentionedUsers.length > 0) {
+      await mentionService.createMentions({
+        text: text || '',
+        actorId: userId,
+        sourceType: 'reel',
+        sourceId: post._id,
+        postId: post._id,
+      });
+    }
+
+    const populated = await postRepository.findById(post._id as Types.ObjectId);
+    if (!populated) throw new Error('Failed to create post from signed upload');
+    const formattedPost = this.formatPost(populated, userId);
+
+    await cacheService.bumpNamespaceVersion('feed', userId.toString());
+
+    SocketService.emitToAll('reel:created', formattedPost);
+
+    return formattedPost;
   }
 
   // ── Create post ────────────────────────────────────────────────────────────
@@ -585,13 +740,10 @@ export class PostService {
 
     const formattedPost = this.formatPost(populated, userId);
 
-    // Invalidate only the creator's own feed cache (2 Redis commands).
-    // Followers' cached feeds expire naturally via their TTL — the socket event
-    // below notifies them in real-time, so UI stays current without Redis SCAN per follower.
-    await Promise.all([
-      cacheService.delPattern(`feed:v2:*:${userId.toString()}:*`),
-      cacheService.delPattern(`feed:v2:global:*:${userId.toString()}:*`)
-    ]);
+    // Move the creator's feed cache to a fresh namespace instead of scanning
+    // and deleting feed keys in the request path. Followers' cached feeds still
+    // expire naturally via short TTLs, and socket events notify active clients.
+    await cacheService.bumpNamespaceVersion('feed', userId.toString());
 
     // Get followers for socket emission and push notifications
     const followerIds = await followRepository.getFollowerIds(userId);
@@ -656,7 +808,7 @@ export class PostService {
   // ── Like / Unlike post ─────────────────────────────────────────────────────
 
   async likePost(postId: string, userId: Types.ObjectId) {
-    const post = await postRepository.likePost(
+    const { post, changed } = await postRepository.likePost(
       new Types.ObjectId(postId),
       userId
     );
@@ -665,7 +817,7 @@ export class PostService {
     await cacheService.del([cacheKeys.post(postId), cacheKeys.stats(postId)]);
 
     const postOwnerId = (post.user as any)._id || post.user;
-    if (postOwnerId && postOwnerId.toString() !== userId.toString()) {
+    if (changed && postOwnerId && postOwnerId.toString() !== userId.toString()) {
       await notificationService.createNotification({
         recipient: postOwnerId as Types.ObjectId,
         sender: userId,
@@ -674,22 +826,11 @@ export class PostService {
       });
     }
 
-    const likes = post.likes || [];
-    const bookmarks = post.bookmarks || [];
-    const comments = post.comments || [];
-    return {
-      likesCount: likes.length,
-      commentsCount: comments.filter((c) => !(c as any).isDeleted).length,
-      bookmarksCount: bookmarks.length,
-      sharesCount: (post as any).sharesCount || 0,
-      viewsCount: post.views || 0,
-      isLiked: true,
-      isBookmarked: bookmarks.map(String).includes(userId.toString()),
-    };
+    return this.buildInteractionSummary(post, userId, { isLiked: true, changed });
   }
 
   async unlikePost(postId: string, userId: Types.ObjectId) {
-    const post = await postRepository.unlikePost(
+    const { post, changed } = await postRepository.unlikePost(
       new Types.ObjectId(postId),
       userId
     );
@@ -697,24 +838,13 @@ export class PostService {
 
     await cacheService.del([cacheKeys.post(postId), cacheKeys.stats(postId)]);
 
-    const likes = post.likes || [];
-    const bookmarks = post.bookmarks || [];
-    const comments = post.comments || [];
-    return {
-      likesCount: likes.length,
-      commentsCount: comments.filter((c) => !(c as any).isDeleted).length,
-      bookmarksCount: bookmarks.length,
-      sharesCount: (post as any).sharesCount || 0,
-      viewsCount: post.views || 0,
-      isLiked: false,
-      isBookmarked: bookmarks.map(String).includes(userId.toString()),
-    };
+    return this.buildInteractionSummary(post, userId, { isLiked: false, changed });
   }
 
   // ── Bookmark / Unbookmark ──────────────────────────────────────────────────
 
   async bookmarkPost(postId: string, userId: Types.ObjectId) {
-    const post = await postRepository.bookmarkPost(
+    const { post, changed } = await postRepository.bookmarkPost(
       new Types.ObjectId(postId),
       userId
     );
@@ -723,7 +853,7 @@ export class PostService {
     await cacheService.del([cacheKeys.post(postId), cacheKeys.stats(postId)]);
 
     const postOwnerId = (post.user as any)._id || post.user;
-    if (postOwnerId && postOwnerId.toString() !== userId.toString()) {
+    if (changed && postOwnerId && postOwnerId.toString() !== userId.toString()) {
       await notificationService.createNotification({
         recipient: postOwnerId as Types.ObjectId,
         sender: userId,
@@ -732,22 +862,11 @@ export class PostService {
       });
     }
 
-    const likes = post.likes || [];
-    const bookmarks = post.bookmarks || [];
-    const comments = post.comments || [];
-    return {
-      likesCount: likes.length,
-      commentsCount: comments.filter((c) => !(c as any).isDeleted).length,
-      bookmarksCount: bookmarks.length,
-      sharesCount: (post as any).sharesCount || 0,
-      viewsCount: post.views || 0,
-      isLiked: likes.map(String).includes(userId.toString()),
-      isBookmarked: true,
-    };
+    return this.buildInteractionSummary(post, userId, { isBookmarked: true, changed });
   }
 
   async unbookmarkPost(postId: string, userId: Types.ObjectId) {
-    const post = await postRepository.unbookmarkPost(
+    const { post, changed } = await postRepository.unbookmarkPost(
       new Types.ObjectId(postId),
       userId
     );
@@ -755,18 +874,7 @@ export class PostService {
 
     await cacheService.del([cacheKeys.post(postId), cacheKeys.stats(postId)]);
 
-    const likes = post.likes || [];
-    const bookmarks = post.bookmarks || [];
-    const comments = post.comments || [];
-    return {
-      likesCount: likes.length,
-      commentsCount: comments.filter((c) => !(c as any).isDeleted).length,
-      bookmarksCount: bookmarks.length,
-      sharesCount: (post as any).sharesCount || 0,
-      viewsCount: post.views || 0,
-      isLiked: likes.map(String).includes(userId.toString()),
-      isBookmarked: false,
-    };
+    return this.buildInteractionSummary(post, userId, { isBookmarked: false, changed });
   }
 
   // ── Not Interested ─────────────────────────────────────────────────────────

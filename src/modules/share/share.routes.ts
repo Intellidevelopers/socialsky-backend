@@ -8,28 +8,36 @@ const router = Router();
 
 router.use(authenticate);
 
+const shareTargetValidation = [
+  body('type').isIn(['post', 'reel', 'profile']).withMessage('Invalid share type'),
+  body('targetId').isMongoId().withMessage('Invalid target ID'),
+  body('channel').optional().isIn(['chat', 'copy_link', 'external']).withMessage('Invalid share channel'),
+];
+
 router.get('/suggested-chats', shareController.getSuggestedChats);
+
+router.post('/intent', validate(shareTargetValidation), shareController.trackIntent);
+
+router.post('/completed', validate(shareTargetValidation), shareController.trackCompleted);
 
 router.post(
   '/chat',
-  [
+  validate([
     body('type').isIn(['post', 'reel', 'profile']).withMessage('Invalid share type'),
     body('targetId').isMongoId().withMessage('Invalid target ID'),
     body('chatIds').isArray({ min: 1 }).withMessage('At least one chat ID is required'),
     body('chatIds.*').isMongoId().withMessage('Invalid chat ID in list'),
     body('message').optional().isString().isLength({ max: 500 }),
-  ],
-  validate([]), // validate middleware handles the check
+  ]),
   shareController.shareToChat
 );
 
 router.get(
   '/link/:type/:id',
-  [
+  validate([
     param('type').isIn(['post', 'reel', 'profile']).withMessage('Invalid type'),
     param('id').isMongoId().withMessage('Invalid ID'),
-  ],
-  validate([]),
+  ]),
   shareController.generateLink
 );
 

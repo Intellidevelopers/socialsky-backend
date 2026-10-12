@@ -31,6 +31,7 @@ export interface ViewerContext {
   interests: string[];
   followingIds: Types.ObjectId[];
   blockedUserIds: Types.ObjectId[];
+  recentWatchedPostIds?: string[];
   recentWatchedAuthorIds?: string[];
 }
 

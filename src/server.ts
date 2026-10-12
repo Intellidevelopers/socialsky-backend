@@ -2,11 +2,9 @@ import http from 'http';
 import app from './app';
 import { env } from './config/env';
 import { connectDatabase, disconnectDatabase } from './config/database';
-import { connectRedis, disconnectRedis } from './config/redis';
-import { initSocket, io } from './config/socket';
+import { closeSocketAdapter, initSocket, io } from './config/socket';
 import logger from './shared/logger';
-import { queueService } from './shared/queues/queue.service';
-import { startWorkers, stopWorkers } from './shared/workers';
+import { installMongoQueryMetrics } from './shared/metrics/mongo.metrics';
 
 const server = http.createServer(app);
 server.requestTimeout = 15 * 60 * 1000; // 15 minutes for large video uploads
@@ -16,28 +14,15 @@ let isShuttingDown = false;
 
 const startServer = async () => {
   try {
+    installMongoQueryMetrics();
+
     // Connect to Database
     await connectDatabase();
 
-    // Connect to Redis
-    await connectRedis();
-
     // Initialize Socket.io
-    initSocket(server);
+    await initSocket(server);
 
-    if (env.QUEUES.ENABLE_WORKERS) {
-      logger.info('Background workers enabled; starting workers...');
-      try {
-        await startWorkers();
-        await queueService.scheduleTrendingHashtagsRefresh();
-        logger.info('Background worker repeat jobs scheduled');
-      } catch (error) {
-        logger.error('Failed to start background workers:', error);
-        // Continue server startup even if workers fail - important for uptime
-      }
-    } else {
-      logger.info('Background workers disabled by ENABLE_QUEUE_WORKERS=false');
-    }
+    logger.info('Background jobs are MongoDB-backed. Run `npm run worker` in a separate process to process jobs.');
 
     const PORT = env.PORT || 8080;
 
@@ -81,17 +66,10 @@ const gracefulShutdown = async (signal: string) => {
           resolve();
         });
       });
+      await closeSocketAdapter();
     }
 
-    // 3. Stop background workers cleanly
-    if (env.QUEUES.ENABLE_WORKERS) {
-      await stopWorkers();
-    }
-
-    // 4. Disconnect Redis
-    await disconnectRedis();
-
-    // 5. Disconnect Database
+    // 3. Disconnect Database
     await disconnectDatabase();
 
     logger.info('Graceful shutdown completed successfully');

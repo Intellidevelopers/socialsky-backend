@@ -192,8 +192,14 @@ export class HashtagRankingService {
       );
     }
 
-    await cacheService.delPattern('hashtags:*');
-    await cacheService.delPattern('ranking:hashtag:*');
+    await cacheService.delPattern('hashtags:*', {
+      reason: 'hashtag-trending-recompute',
+      maxKeys: 5000,
+    });
+    await cacheService.delPattern('ranking:hashtag:*', {
+      reason: 'hashtag-ranking-recompute',
+      maxKeys: 5000,
+    });
     logger.info('[HashtagRankingService] Trend velocity recomputed');
   }
 }

@@ -1,21 +1,14 @@
-import { redisClient } from '../../config/redis';
+import crypto from 'crypto';
+import mongoose, { Schema, Types } from 'mongoose';
 import { env } from '../../config/env';
 import logger from '../logger';
 
 /**
- * CACHE POLICY — explicit per-feature TTLs.
+ * Local process cache policy.
  *
- * Feed / Ranking / Recommendations  → ENABLED  (expensive computation)
- * Post detail                        → ENABLED  (read-heavy, 60s TTL)
- * Hashtag search / trending / feed   → ENABLED  (slow-changing data)
- * Search autocomplete / trending     → ENABLED  (read-heavy, short TTL)
- * View deduplication                 → ENABLED  (correctness requirement)
- * Token blacklist                    → ENABLED  (security requirement)
- * Rate limiting                      → ENABLED  (targeted endpoints only)
- * Livestream real-time state         → ENABLED  (ephemeral coordination)
- * Online presence (chat/story)       → ENABLED  (real-time coordination)
- * Comments, likes, follows           → DISABLED (volatile, cheap DB queries)
- * Auth, settings, notifications      → DISABLED (cheap DB queries)
+ * Cache entries are an optimization only. Correctness paths such as OTPs,
+ * token revocation, rate limits, job state, and view dedupe are persisted
+ * in MongoDB so the backend does not depend on an external cache service.
  */
 export const CACHE_TTL = {
   /** Paginated feed pages — 120s staleness is acceptable for social feeds */
@@ -33,7 +26,7 @@ export const CACHE_TTL = {
   /** Trending search results — 300s */
   SEARCH_TRENDING: 300,
   /** View deduplication window — 24h */
-  VIEW_DEDUP: 86400,
+  VIEW_DEDUP: 24 * 60 * 60,
 } as const;
 
 export const cacheKeys = {
@@ -41,11 +34,42 @@ export const cacheKeys = {
     `feed:v2:${type}:${userId}:${cursor || 'start'}:${limit}:${reelsOnly ? 'reels' : 'posts'}`,
   globalFeed: (type: 'trending' | 'recommended' | 'new', userId: string, cursor: string | null, limit: number) =>
     `feed:v2:global:${type}:${userId}:${cursor || 'start'}:${limit}`,
-  post: (id: string) => `video:${id}`,
-  stats: (id: string) => `stats:${id}`,
-  viewDedup: (postId: string, userId: string) => `views:dedupe:${postId}:${userId}`,
-  viewDelta: (postId: string) => `views:delta:${postId}`,
+  feedSession: (feedType: string, userId: string, sessionId: string) =>
+    `feed:session:v1:${feedType}:${userId}:${sessionId}`,
+  post: (postId: string) => `video:${postId}`,
+  stats: (postId: string) => `stats:${postId}`,
 };
+
+type ViewDedupeRecord = {
+  post: Types.ObjectId;
+  user: Types.ObjectId;
+  expiresAt: Date;
+  createdAt: Date;
+  updatedAt: Date;
+};
+
+const ViewDedupeSchema = new Schema<ViewDedupeRecord>(
+  {
+    post: { type: Schema.Types.ObjectId, ref: 'Post', required: true },
+    user: { type: Schema.Types.ObjectId, ref: 'User', required: true },
+    expiresAt: { type: Date, required: true },
+  },
+  { timestamps: true }
+);
+
+ViewDedupeSchema.index({ post: 1, user: 1 }, { unique: true });
+ViewDedupeSchema.index({ expiresAt: 1 }, { expireAfterSeconds: 0 });
+
+const ViewDedupe = mongoose.models.ViewDedupe || mongoose.model<ViewDedupeRecord>('ViewDedupe', ViewDedupeSchema);
+
+const isDuplicateKeyError = (error: unknown) => (
+  typeof error === 'object'
+  && error !== null
+  && 'code' in error
+  && Number((error as { code?: unknown }).code) === 11000
+);
+
+const hashScope = (scope: string) => crypto.createHash('sha256').update(scope).digest('hex').slice(0, 16);
 
 // In-memory cache fallback
 interface InMemoryCacheEntry {
@@ -53,7 +77,7 @@ interface InMemoryCacheEntry {
   expiresAt: number;
 }
 const inMemoryCache = new Map<string, InMemoryCacheEntry>();
-const inMemoryViewDedup = new Map<string, number>();
+const inMemoryNamespaceVersions = new Map<string, number>();
 
 // In-flight promise map for cache stampede / single-flight protection
 const inFlightRequests = new Map<string, Promise<any>>();
@@ -65,6 +89,10 @@ export class CacheService {
     gets: 0,
     sets: 0,
     dels: 0,
+    patternDels: 0,
+    patternDelSkips: 0,
+    namespaceVersionGets: 0,
+    namespaceVersionBumps: 0,
     errors: 0,
   };
 
@@ -124,20 +152,6 @@ export class CacheService {
       inMemoryCache.delete(key);
     }
 
-    // Try Redis
-    if (redisClient.isOpen) {
-      try {
-        const value = await redisClient.get(key);
-        if (value) {
-          this.metrics.hits++;
-          return JSON.parse(value) as T;
-        }
-      } catch (error) {
-        this.metrics.errors++;
-        logger.error(`Redis get failed for ${key}:`, error);
-      }
-    }
-
     this.metrics.misses++;
     return null;
   }
@@ -150,15 +164,6 @@ export class CacheService {
     // Store in memory
     inMemoryCache.set(key, { value: stringValue, expiresAt });
 
-    // Try to store in Redis
-    if (redisClient.isOpen) {
-      try {
-        await redisClient.setEx(key, ttlSeconds, stringValue);
-      } catch (error) {
-        this.metrics.errors++;
-        logger.error(`Redis set failed for ${key}:`, error);
-      }
-    }
   }
 
   async del(keys: string[]): Promise<void> {
@@ -166,75 +171,67 @@ export class CacheService {
     // Delete from in-memory
     keys.forEach(key => inMemoryCache.delete(key));
 
-    // Try to delete from Redis
-    if (redisClient.isOpen && keys.length > 0) {
-      try {
-        await redisClient.del(keys);
-      } catch (error) {
-        this.metrics.errors++;
-        logger.error('Redis delete failed:', error);
-      }
-    }
   }
 
-  async delPattern(pattern: string): Promise<void> {
+  async delPattern(
+    pattern: string,
+    options: { reason: string; maxKeys?: number }
+  ): Promise<{ deleted: number; skipped: boolean; matched: number }> {
+    this.metrics.patternDels++;
+    const maxKeys = options.maxKeys ?? 1000;
+    let matched = 0;
+    let deleted = 0;
+
     // Delete from in-memory using pattern
     const inMemoryKeys = [...inMemoryCache.keys()];
-    inMemoryKeys.forEach(key => {
-      // Simple pattern matching: replace * with .* for regex
-      const regexPattern = new RegExp(pattern.replace(/\*/g, '.*'));
-      if (regexPattern.test(key)) {
-        inMemoryCache.delete(key);
+    const regexPattern = new RegExp(`^${pattern.replace(/[.+?^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '.*')}$`);
+    for (const key of inMemoryKeys) {
+      if (!regexPattern.test(key)) continue;
+      matched++;
+      if (matched > maxKeys) {
+        this.metrics.patternDelSkips++;
+        logger.warn('Cache pattern delete skipped because it exceeded maxKeys', {
+          pattern,
+          reason: options.reason,
+          maxKeys,
+        });
+        return { deleted, skipped: true, matched };
       }
-    });
-
-    // Try to delete from Redis
-    if (redisClient.isOpen) {
-      try {
-        const keys: string[] = [];
-        for await (const key of redisClient.scanIterator({ MATCH: pattern, COUNT: 100 })) {
-          keys.push(String(key));
-        }
-
-        if (keys.length > 0) {
-          await redisClient.del(keys);
-        }
-      } catch (error) {
-        logger.error(`Redis pattern delete failed for ${pattern}:`, error);
-      }
+      inMemoryCache.delete(key);
+      deleted++;
     }
+
+    return { deleted, skipped: false, matched: Math.max(matched, deleted) };
   }
 
-  async incrementUniqueView(postId: string, userId: string, ttlSeconds = 86400): Promise<boolean> {
-    const dedupeKey = cacheKeys.viewDedup(postId, userId);
-    const now = Date.now();
-    const ttlMs = ttlSeconds * 1000;
+  async getNamespaceVersion(namespace: string, scope: string): Promise<string> {
+    this.metrics.namespaceVersionGets++;
+    const key = `${namespace}:${hashScope(scope)}`;
+    return String(inMemoryNamespaceVersions.get(key) || 0);
+  }
 
-    // Check in-memory first
-    const lastViewTime = inMemoryViewDedup.get(dedupeKey);
-    if (lastViewTime && lastViewTime + ttlMs > now) {
-      return false;
+  async bumpNamespaceVersion(namespace: string, scope: string): Promise<string> {
+    this.metrics.namespaceVersionBumps++;
+    const key = `${namespace}:${hashScope(scope)}`;
+
+    const nextInMemoryVersion = (inMemoryNamespaceVersions.get(key) || 0) + 1;
+    inMemoryNamespaceVersions.set(key, nextInMemoryVersion);
+    return String(nextInMemoryVersion);
+  }
+
+  async incrementUniqueView(postId: string, userId: string, ttlSeconds = CACHE_TTL.VIEW_DEDUP): Promise<boolean> {
+    try {
+      await ViewDedupe.create({
+        post: new Types.ObjectId(postId),
+        user: new Types.ObjectId(userId),
+        expiresAt: new Date(Date.now() + ttlSeconds * 1000),
+      });
+      return true;
+    } catch (error) {
+      if (isDuplicateKeyError(error)) return false;
+      this.metrics.errors++;
+      throw error;
     }
-
-    // Update in-memory
-    inMemoryViewDedup.set(dedupeKey, now);
-
-    // Try Redis
-    if (redisClient.isOpen) {
-      try {
-        const wasSet = await redisClient.set(dedupeKey, '1', { NX: true, EX: ttlSeconds });
-        if (!wasSet) {
-          return false;
-        }
-        const deltaKey = cacheKeys.viewDelta(postId);
-        await redisClient.incr(deltaKey);
-        await redisClient.expire(deltaKey, ttlSeconds);
-      } catch (error) {
-        logger.error(`Redis unique view increment failed for post ${postId}:`, error);
-      }
-    }
-
-    return true;
   }
 }
 

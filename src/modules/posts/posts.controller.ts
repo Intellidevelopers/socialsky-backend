@@ -93,7 +93,11 @@ export class PostController {
   incrementViews = async (req: Request, res: Response, next: NextFunction) => {
     try {
       const userId = (req as any).user.id;
-      const viewsCount = await postService.incrementViews(req.params.id as string, new Types.ObjectId(userId));
+      const viewsCount = await postService.incrementViews(
+        req.params.id as string,
+        new Types.ObjectId(userId),
+        req.body
+      );
       res.status(200).json({
         status: 'success',
         message: 'Views incremented',
@@ -153,6 +157,21 @@ export class PostController {
       });
     } catch (err) {
       logger.error('Error in createSignedUpload:', err);
+      next(err);
+    }
+  };
+
+  completeSignedUpload = async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const userId = (req as any).user.id;
+      const post = await postService.completeSignedUpload(new Types.ObjectId(userId), req.body);
+      res.status(201).json({
+        status: 'success',
+        message: 'Signed upload completed',
+        data: { post }
+      });
+    } catch (err) {
+      logger.error('Error in completeSignedUpload:', err);
       next(err);
     }
   };

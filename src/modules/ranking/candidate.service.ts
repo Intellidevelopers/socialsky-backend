@@ -5,8 +5,9 @@ import { eligibilityService } from './eligibility.service';
 
 // Fields required by FeatureService and client presentation
 const CANDIDATE_PROJECTION =
-  '_id text mediaType mediaUrl playbackUrl mediaThumbnail mediaDuration ' +
-  'mediaProcessingStatus isReel sound audioSettings textOverlays textTemplateId ' +
+  '_id text mediaType mediaUrl originalMediaUrl playbackUrl playbackKey storageKey ' +
+  'mediaThumbnail mediaDuration mediaProcessingStatus mediaVariants thumbnails media previewUrl ' +
+  'isReel sound audioSettings textOverlays textTemplateId ' +
   'visibility allowComments background likes bookmarks notInterestedBy views ' +
   'totalWatchTimeSeconds completedViews sharesCount hashtags user comments createdAt updatedAt';
 
@@ -23,8 +24,10 @@ export class CandidateService {
     interests: string[] = [],
     followingIds: Types.ObjectId[] = [],
     blockedUserIds: Types.ObjectId[] = [],
+    excludedPostIds: string[] = [],
     limit: number = RANKING_CONFIG.candidateLimits.forYou
   ): Promise<any[]> {
+    const excludedObjectIds = this.toObjectIds(excludedPostIds);
     const baseMatch: Record<string, any> = {
       isDeleted: false,
       visibility: 'public', // Anonymous users only see public — no 'friends'
@@ -38,6 +41,10 @@ export class CandidateService {
 
     if (blockedUserIds.length > 0) {
       baseMatch.user = { $nin: blockedUserIds };
+    }
+
+    if (excludedObjectIds.length > 0) {
+      baseMatch._id = { $nin: excludedObjectIds };
     }
 
     // Partition candidate retrieval into 3 balanced streams:
@@ -103,6 +110,7 @@ export class CandidateService {
     viewerId: Types.ObjectId,
     followingIds: Types.ObjectId[],
     blockedUserIds: Types.ObjectId[] = [],
+    excludedPostIds: string[] = [],
     limit: number = RANKING_CONFIG.candidateLimits.following
   ): Promise<any[]> {
     if (followingIds.length === 0) return [];
@@ -113,12 +121,15 @@ export class CandidateService {
 
     if (allowedFollowing.length === 0) return [];
 
+    const excludedObjectIds = this.toObjectIds(excludedPostIds);
+
     const posts = await Post.find(
       {
         user: { $in: allowedFollowing },
         isDeleted: false,
         visibility: { $in: ['public', 'friends'] },
         mediaProcessingStatus: { $in: ['ready', 'none'] },
+        ...(excludedObjectIds.length > 0 ? { _id: { $nin: excludedObjectIds } } : {}),
       },
       CANDIDATE_PROJECTION
     )
@@ -131,6 +142,47 @@ export class CandidateService {
     return posts.filter(post =>
       eligibilityService.isPostEligible(post, viewerId, followingIds, blockedUserIds)
     );
+  }
+
+  /**
+   * Fetch a cached feed-session page by exact post IDs while preserving the
+   * precomputed ranking order from the first page request.
+   */
+  async getCandidatesByIds(
+    ids: string[],
+    viewerId: Types.ObjectId | null | undefined,
+    followingIds: Types.ObjectId[] = [],
+    blockedUserIds: Types.ObjectId[] = []
+  ): Promise<any[]> {
+    if (ids.length === 0) return [];
+
+    const objectIds = ids
+      .filter((id) => Types.ObjectId.isValid(id))
+      .map((id) => new Types.ObjectId(id));
+
+    if (objectIds.length === 0) return [];
+
+    const posts = await Post.find(
+      {
+        _id: { $in: objectIds },
+        isDeleted: false,
+        mediaProcessingStatus: { $in: ['ready', 'none'] },
+      },
+      CANDIDATE_PROJECTION
+    )
+      .populate('user', '_id username fullName profilePhoto')
+      .populate('sound', '_id title artist audioUrl duration')
+      .lean();
+
+    const byId = new Map(posts.map((post: any) => [post._id.toString(), post]));
+    return ids
+      .map((id) => byId.get(id))
+      .filter((post) => post && eligibilityService.isPostEligible(
+        post,
+        viewerId ?? undefined,
+        followingIds,
+        blockedUserIds
+      ));
   }
 
   /**
@@ -158,6 +210,12 @@ export class CandidateService {
       .lean();
 
     return posts.filter(post => eligibilityService.isPostEligible(post));
+  }
+
+  private toObjectIds(ids: string[]): Types.ObjectId[] {
+    return [...new Set(ids)]
+      .filter((id) => Types.ObjectId.isValid(id))
+      .map((id) => new Types.ObjectId(id));
   }
 }
 

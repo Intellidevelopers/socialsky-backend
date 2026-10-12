@@ -20,6 +20,7 @@ const ProfileViewSchema = new Schema<IProfileView>(
 );
 
 // Index for performance and throttling
+ProfileViewSchema.index({ profileOwner: 1, createdAt: -1, _id: -1 });
 ProfileViewSchema.index({ profileOwner: 1, viewer: 1, createdAt: -1 });
 
 export const ProfileView = mongoose.model<IProfileView>('ProfileView', ProfileViewSchema);

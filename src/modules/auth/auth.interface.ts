@@ -66,6 +66,8 @@ export interface IContentPreferences {
 export interface IUser extends Document {
   fullName?: string;
   username?: string;
+  searchFullName?: string;
+  searchUsername?: string;
   email: string;
   password: string;
   isEmailVerified: boolean;

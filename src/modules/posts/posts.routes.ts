@@ -9,8 +9,10 @@ import {
   createReplySchema,
   feedQuerySchema,
   signedUploadSchema,
+  completeSignedUploadSchema,
   globalFeedParamSchema,
   postIdParamSchema,
+  recordViewSchema,
   commentParamSchema,
   replyParamSchema,
   createReportSchema,
@@ -37,7 +39,7 @@ router.get('/global/:type', validate([...globalFeedParamSchema, ...feedQuerySche
 
 router.get('/:id', validate(postIdParamSchema), postController.getPost);
 
-router.post('/:id/view', validate(postIdParamSchema), postController.incrementViews);
+router.post('/:id/view', validate([...postIdParamSchema, ...recordViewSchema]), postController.incrementViews);
 
 router.get('/:id/comments/allowed', validate(postIdParamSchema), postController.checkCommentsAllowed);
 
@@ -45,6 +47,7 @@ router.get('/:id/comments/allowed', validate(postIdParamSchema), postController.
 router.post('/', postUpload.array('files', 10), validate(createPostSchema), postController.createPost);
 
 router.post('/uploads/signed-url', validate(signedUploadSchema), postController.createSignedUpload);
+router.post('/uploads/complete', validate(completeSignedUploadSchema), postController.completeSignedUpload);
 
 router.patch('/:id', validate([...postIdParamSchema, ...updatePostSchema]), postController.updatePost);
 

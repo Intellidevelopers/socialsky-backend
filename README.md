@@ -7,9 +7,9 @@ A scalable backend for SocialSky, a social media platform with real-time feature
 - **Framework**: Express.js
 - **Language**: TypeScript
 - **Database**: MongoDB with Mongoose ODM
-- **Caching**: Redis with ioredis
+- **Caching / ephemeral state**: MongoDB TTL collections plus process-local hot caches
 - **Real-time**: Socket.io
-- **Task Queue**: BullMQ with Redis
+- **Task Queue**: MongoDB jobs with Change Stream wakeups and atomic claiming
 - **Storage**: Cloudflare R2 (with Cloudinary fallback)
 - **Video Processing**: FFmpeg with fluent-ffmpeg
 - **Media Delivery**: HLS adaptive bitrate streaming
@@ -34,7 +34,6 @@ A scalable backend for SocialSky, a social media platform with real-time feature
 
 - Node.js 20+
 - MongoDB
-- Redis
 - FFmpeg and FFprobe
 - Cloudflare R2 account (or Cloudinary as fallback)
 - (Optional) LiveKit for live streaming
@@ -66,9 +65,6 @@ LOG_LEVEL=info
 
 # Database
 DB_URI=mongodb://localhost:27017/socialsky
-
-# Redis
-REDIS_URI=redis://localhost:6379
 
 # JWT
 JWT_SECRET=your-super-secret-jwt-key
@@ -142,7 +138,6 @@ src/
 │   ├── cloudinary.ts
 │   ├── database.ts
 │   ├── env.ts
-│   ├── redis.ts
 │   └── socket.ts
 ├── modules/
 │   ├── ads/

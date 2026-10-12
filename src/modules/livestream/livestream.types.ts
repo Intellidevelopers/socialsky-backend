@@ -27,7 +27,7 @@ export interface LiveLeaderboardEntry {
   rank: number;
 }
 
-export interface LiveRedisSnapshot {
+export interface LiveStateSnapshot {
   viewerCount: number;
   peakViewerCount: number;
   totalLikes: number;

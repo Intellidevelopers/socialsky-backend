@@ -9,7 +9,6 @@ export const env = {
   FRONTEND_URL: process.env.FRONTEND_URL || 'http://localhost:3000',
 
   DB_URI: process.env.DB_URI || '',
-  REDIS_URI: process.env.REDIS_URI?.startsWith('redis') ? process.env.REDIS_URI : `redis://${process.env.REDIS_URI || 'localhost:6379'}`,
   FEED_CACHE_TTL_SECONDS: parseInt(process.env.FEED_CACHE_TTL_SECONDS || '120', 10),
   METADATA_CACHE_TTL_SECONDS: parseInt(process.env.METADATA_CACHE_TTL_SECONDS || '300', 10),
 
@@ -63,7 +62,7 @@ export const env = {
   },
 
   QUEUES: {
-    ENABLE_WORKERS: process.env.ENABLE_QUEUE_WORKERS !== 'false',
+    ENABLE_WORKERS: (process.env.ENABLE_JOB_WORKERS ?? process.env.ENABLE_QUEUE_WORKERS) === 'true',
     VIDEO_PROCESSING: process.env.VIDEO_PROCESSING_QUEUE || 'video-processing',
     THUMBNAIL_GENERATION: process.env.THUMBNAIL_GENERATION_QUEUE || 'thumbnail-generation',
     ANALYTICS_PROCESSING: process.env.ANALYTICS_PROCESSING_QUEUE || 'analytics-processing',
@@ -72,6 +71,24 @@ export const env = {
     LIVE_ANALYTICS: process.env.LIVE_ANALYTICS_QUEUE || 'live-analytics',
     LIVE_CLEANUP: process.env.LIVE_CLEANUP_QUEUE || 'live-cleanup',
     TRENDING_HASHTAGS: process.env.TRENDING_HASHTAGS_QUEUE || 'trending-hashtags',
+  },
+
+  JOBS: {
+    SYSTEM: process.env.JOB_SYSTEM || 'mongodb',
+    CONCURRENCY: parseInt(process.env.JOB_CONCURRENCY || '10', 10),
+    MEDIA_CONCURRENCY: parseInt(process.env.JOB_MEDIA_CONCURRENCY || '1', 10),
+    ANALYTICS_CONCURRENCY: parseInt(process.env.JOB_ANALYTICS_CONCURRENCY || '5', 10),
+    NOTIFICATION_CONCURRENCY: parseInt(process.env.JOB_NOTIFICATION_CONCURRENCY || '20', 10),
+    CLEANUP_CONCURRENCY: parseInt(process.env.JOB_CLEANUP_CONCURRENCY || '3', 10),
+    LEASE_MS: parseInt(process.env.JOB_LEASE_MS || '120000', 10),
+    HEARTBEAT_MS: parseInt(process.env.JOB_HEARTBEAT_MS || '30000', 10),
+    RECOVERY_INTERVAL_MS: parseInt(process.env.JOB_RECOVERY_INTERVAL_MS || '5000', 10),
+    SCHEDULER_INTERVAL_MS: parseInt(process.env.JOB_SCHEDULER_INTERVAL_MS || '60000', 10),
+    MAX_ATTEMPTS: parseInt(process.env.JOB_MAX_ATTEMPTS || '3', 10),
+    MEDIA_MAX_ATTEMPTS: parseInt(process.env.JOB_MEDIA_MAX_ATTEMPTS || process.env.JOB_MAX_ATTEMPTS || '3', 10),
+    RETRY_BASE_DELAY_MS: parseInt(process.env.JOB_RETRY_BASE_DELAY_MS || '5000', 10),
+    RETRY_MAX_DELAY_MS: parseInt(process.env.JOB_RETRY_MAX_DELAY_MS || '60000', 10),
+    RETENTION_DAYS: parseInt(process.env.JOB_RETENTION_DAYS || '7', 10),
   },
 
   AI: {

@@ -12,11 +12,13 @@ export interface SendMessageDto {
 export interface ChatQueryDto {
   page?: number;
   limit?: number;
+  cursor?: string;
 }
 
 export interface MessageQueryDto {
   page?: number;
   limit?: number;
+  cursor?: string;
 }
 
 export interface ReactToMessageDto {

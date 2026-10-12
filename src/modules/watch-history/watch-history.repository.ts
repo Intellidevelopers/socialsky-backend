@@ -3,29 +3,10 @@ import Post from '../posts/posts.schema';
 import { IWatchHistoryItem } from '../auth/auth.interface';
 import { Types } from 'mongoose';
 import { WatchHistoryResponseItem } from './watch-history.types';
+import { buildMediaContract } from '../posts/media-contract';
 
 const formatWatchHistoryPost = (post: any) => {
-  // Calculate thumbnail using same logic as Post schema virtual
-  let thumbnail: string | null = null;
-  if (post.mediaThumbnail) {
-    thumbnail = post.mediaThumbnail;
-  } else if (post.thumbnails && post.thumbnails.medium) {
-    thumbnail = post.thumbnails.medium;
-  } else if (post.previewUrl) {
-    thumbnail = post.previewUrl;
-  } else if (post.media && post.media.length > 0) {
-    const firstMedia = post.media[0];
-    if (firstMedia.thumbnail) {
-      thumbnail = firstMedia.thumbnail;
-    } else if (firstMedia.thumbnails?.medium) {
-      thumbnail = firstMedia.thumbnails.medium;
-    } else if (firstMedia.url && post.mediaType !== 'video') {
-      // Only use video URL as fallback if it's an image
-      thumbnail = firstMedia.url;
-    }
-  } else if (post.mediaUrl && post.mediaType !== 'video') {
-    thumbnail = post.mediaUrl;
-  }
+  const mediaAsset = buildMediaContract(post);
 
   return {
     _id: post._id,
@@ -36,8 +17,9 @@ const formatWatchHistoryPost = (post: any) => {
     thumbnails: post.thumbnails || {},
     media: post.media || [],
     views: post.views || 0,
-    thumbnail,
+    thumbnail: mediaAsset.thumbnailUrl,
     previewUrl: post.previewUrl,
+    mediaAsset,
     text: post.text || '',
     background: post.background,
   };
@@ -59,7 +41,7 @@ export const getWatchHistory = async (
   
   // Fetch posts
   const posts = await Post.find({ _id: { $in: postIds } })
-    .select('_id mediaThumbnail mediaUrl media thumbnails views mediaType user previewUrl text background')
+    .select('_id mediaType mediaUrl originalMediaUrl playbackUrl playbackKey storageKey mediaThumbnail mediaDuration mediaProcessingStatus mediaVariants media thumbnails views user previewUrl text background')
     .populate('user', '_id fullName username profilePhoto');
   
   // Create map for quick lookup with formatted post

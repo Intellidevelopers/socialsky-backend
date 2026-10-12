@@ -10,8 +10,7 @@ import { scoringService } from '../ranking/scoring.service';
 import { diversityService } from '../ranking/diversity.service';
 import { ViewerContext } from '../ranking/ranking.interface';
 import { Follow } from '../follow/follow.schema';
-
-const escapeRegex = (value: string) => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+import { buildPrefixRange, normalizeSearchText, normalizeSearchToken } from '../../shared/search/search-normalize';
 
 const withHashtagCountAliases = (hashtag: any) => ({
   ...hashtag,
@@ -53,30 +52,45 @@ export class SearchService {
     if (shouldRecord) {
       await this.record(userId, q);
     }
-    const regex = new RegExp(escapeRegex(q), 'i');
     const pageSize = Math.min(limit, 25);
+    const normalized = normalizeSearchToken(q);
+    const prefixRange = buildPrefixRange(q);
+    const isHashtagQuery = q.startsWith('#');
+    const contentTerm = normalizeSearchText(q.replace(/^#/, ''));
+    const contentFilter = isHashtagQuery || !contentTerm
+      ? { hashtags: normalized }
+      : { $text: { $search: contentTerm } };
+    const userFilter = prefixRange
+      ? { $or: [{ searchUsername: prefixRange }, { searchFullName: prefixRange }] }
+      : {};
+    const hashtagFilter = prefixRange
+      ? { $or: [{ tag: prefixRange }, { slug: prefixRange }] }
+      : {};
 
     const viewerContext = await this.buildViewerContext(userId);
 
     const [users, posts, reels, stories, hashtags] = await Promise.all([
-      User.find({ $or: [{ username: regex }, { fullName: regex }] })
+      User.find(userFilter)
         .select('_id username fullName profilePhoto bio')
+        .sort({ searchUsername: 1, _id: 1 })
         .limit(pageSize)
         .lean(),
-      Post.find({ isDeleted: false, visibility: 'public', $or: [{ text: regex }, { hashtags: q.toLowerCase().replace(/^#/, '') }] })
+      Post.find({ isDeleted: false, visibility: 'public', ...contentFilter })
         .populate('user', '_id username fullName profilePhoto')
+        .sort(isHashtagQuery ? { views: -1, _id: -1 } : { score: { $meta: 'textScore' }, views: -1, _id: -1 })
         .limit(pageSize * 3)
         .lean(),
-      Post.find({ isDeleted: false, visibility: 'public', mediaType: 'video', $or: [{ text: regex }, { hashtags: q.toLowerCase().replace(/^#/, '') }] })
+      Post.find({ isDeleted: false, visibility: 'public', mediaType: 'video', ...contentFilter })
         .populate('user', '_id username fullName profilePhoto')
+        .sort(isHashtagQuery ? { views: -1, _id: -1 } : { score: { $meta: 'textScore' }, views: -1, _id: -1 })
         .limit(pageSize * 3)
         .lean(),
-      Story.find({ isDeleted: false, isArchived: false, expiresAt: { $gt: new Date() }, $or: [{ text: regex }, { hashtags: q.toLowerCase().replace(/^#/, '') }] })
+      Story.find({ isDeleted: false, isArchived: false, expiresAt: { $gt: new Date() }, ...contentFilter })
         .populate('user', '_id username fullName profilePhoto')
-        .sort({ _id: -1 })
+        .sort(isHashtagQuery ? { createdAt: -1, _id: -1 } : { score: { $meta: 'textScore' }, createdAt: -1, _id: -1 })
         .limit(pageSize)
         .lean(),
-      Hashtag.find({ $or: [{ tag: regex }, { slug: regex }] })
+      Hashtag.find(hashtagFilter)
         .sort({ engagementScore: -1, followersCount: -1 })
         .limit(pageSize)
         .lean(),
@@ -92,16 +106,27 @@ export class SearchService {
   }
 
   async autocomplete(userId: Types.ObjectId, query: string, limit = 8) {
-    const q = query.trim().toLowerCase();
-    const cacheKey = `search:autocomplete:${userId}:${q}:${limit}`;
+    const q = normalizeSearchToken(query);
+    const cacheVersion = await cacheService.getNamespaceVersion('search:autocomplete', userId.toString());
+    const cacheKey = `search:autocomplete:v${cacheVersion}:${userId}:${q}:${limit}`;
     const cached = await cacheService.getJson(cacheKey);
     if (cached) return cached;
 
-    const regex = new RegExp(`^${escapeRegex(q)}`, 'i');
+    const prefixRange = buildPrefixRange(q);
     const [users, hashtags, recent] = await Promise.all([
-      User.find(q ? { username: regex } : {}).select('_id username fullName profilePhoto').limit(limit).lean(),
-      Hashtag.find(q ? { tag: regex } : {}).sort({ engagementScore: -1 }).limit(limit).lean(),
-      RecentSearch.find({ userId, ...(q ? { query: regex } : {}) }).sort({ updatedAt: -1 }).limit(limit).lean(),
+      User.find(prefixRange ? { searchUsername: prefixRange } : {})
+        .select('_id username fullName profilePhoto')
+        .sort({ searchUsername: 1, _id: 1 })
+        .limit(limit)
+        .lean(),
+      Hashtag.find(prefixRange ? { tag: prefixRange } : {})
+        .sort({ engagementScore: -1, followersCount: -1 })
+        .limit(limit)
+        .lean(),
+      RecentSearch.find({ userId, ...(prefixRange ? { normalizedQuery: prefixRange } : {}) })
+        .sort({ updatedAt: -1 })
+        .limit(limit)
+        .lean(),
     ]);
 
     const result = { users, hashtags: hashtags.map(withHashtagCountAliases), recent };
@@ -158,13 +183,14 @@ export class SearchService {
 
   async clearRecent(userId: Types.ObjectId) {
     await RecentSearch.deleteMany({ userId });
-    await cacheService.delPattern(`search:autocomplete:${userId}:*`);
+    await cacheService.bumpNamespaceVersion('search:autocomplete', userId.toString());
   }
 
   async record(userId: Types.ObjectId, query: string) {
+    const normalizedQuery = normalizeSearchToken(query);
     await RecentSearch.findOneAndUpdate(
-      { userId, query: query.trim(), targetType: 'query', targetId: null },
-      { $set: { query: query.trim(), targetType: 'query', targetId: null } },
+      { userId, normalizedQuery, targetType: 'query', targetId: null },
+      { $set: { query: query.trim(), normalizedQuery, targetType: 'query', targetId: null } },
       { upsert: true, returnDocument: 'after' }
     );
     // Note: autocomplete cache is not cleared on every query record.

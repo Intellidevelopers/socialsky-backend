@@ -1,351 +1,15 @@
-import { Types, PipelineStage } from 'mongoose';
+import { Types } from 'mongoose';
 import Post from './posts.schema';
 import { IPost, IComment, IReply } from './posts.interface';
 import { FeedQueryDto } from './posts.types';
 import { HlsProcessingResult } from '../../shared/services/hls.service';
 import { cacheKeys, cacheService } from '../../shared/services/cache.service';
-import { Follow } from '../follow/follow.schema';
-import { User } from '../auth/auth.schema';
 
 // Fields to populate on the post owner and comment/reply authors
 const USER_SELECT = '_id username fullName profilePhoto';
-const FEED_CURSOR_PREFIX = 'feed';
-
-const parseFeedCursor = (cursor?: string) => {
-  if (!cursor) {
-    return {
-      seed: Math.floor(Math.random() * 1000000),
-      offset: 0,
-    };
-  }
-
-  const [prefix, rawSeed, rawOffset] = cursor.split(':');
-  if (prefix !== FEED_CURSOR_PREFIX) {
-    return {
-      seed: Math.floor(Math.random() * 1000000),
-      offset: 0,
-    };
-  }
-
-  const seed = Number(rawSeed);
-  const offset = Number(rawOffset);
-  return {
-    seed: Number.isFinite(seed) ? seed : Math.floor(Math.random() * 1000000),
-    offset: Number.isFinite(offset) && offset > 0 ? Math.floor(offset) : 0,
-  };
-};
-
-const buildFeedCursor = (seed: number, offset: number) => `${FEED_CURSOR_PREFIX}:${seed}:${offset}`;
-
-const seededRandomScore = (seed: number) => ({
-  $divide: [
-    {
-      $mod: [
-        { $add: [{ $toLong: '$createdAt' }, seed] },
-        997,
-      ],
-    },
-    997,
-  ],
-});
 
 export class PostRepository {
-  // ── Feed ───────────────────────────────────────────────────────────────────
-
-  async getFeed(
-    requestingUserId: Types.ObjectId,
-    query: FeedQueryDto
-  ) {
-    const limit = Number(query.limit) || 10;
-    const reelsOnly = String(query.reelsOnly) === 'true';
-    const { seed, offset } = parseFeedCursor(query.cursor);
-
-    // Step 1: Get user's following list and interests
-    const [followingDocs, currentUser] = await Promise.all([
-      Follow.find({ follower: requestingUserId }).select('following'),
-      User.findById(requestingUserId).select('interests')
-    ]);
-    const followingIds = followingDocs.map(f => f.following);
-    const userInterests = currentUser?.interests || [];
-
-    // Step 2: Build base filter (Unified Home content: Text, Image, Video)
-    const baseFilter: Record<string, unknown> = {
-      isDeleted: false,
-      visibility: { $in: ['public', 'friends'] },
-      notInterestedBy: { $ne: requestingUserId },
-      mediaProcessingStatus: { $in: ['ready', 'none'] },
-    };
-
-    if (reelsOnly) {
-      baseFilter.mediaType = 'video';
-      baseFilter.mediaProcessingStatus = 'ready';
-    }
-
-    // Step 3: Create aggregation pipeline that includes both viewed and unviewed posts
-    const pipeline: PipelineStage[] = [
-      { $match: baseFilter },
-      {
-        $addFields: {
-          // 1. Follow score: Boost posts from people the user follows
-          followScore: {
-            $cond: {
-              if: { $in: ['$user', followingIds as any] },
-              then: 50,
-              else: 10
-            }
-          },
-          // 2. Engagement score: Likes, views, comments, bookmarks
-          engagementScore: {
-            $add: [
-              { $multiply: [{ $size: { $ifNull: ['$likes', []] } }, 2] },
-              { $multiply: ['$views', 0.5] },
-              { $multiply: [{ $size: { $ifNull: ['$comments', []] } }, 3] },
-              { $multiply: [{ $size: { $ifNull: ['$bookmarks', []] } }, 4] }
-            ]
-          },
-          // 3. Recency score: Newer posts get higher score
-          recencyScore: {
-            $divide: [
-              1,
-              {
-                $add: [
-                  { $divide: [{ $subtract: [new Date(), '$createdAt'] }, 3600000] }, // Hours since creation
-                  1
-                ]
-              }
-            ]
-          },
-          // 4. Interest score: Match post hashtags with user interests
-          interestScore: {
-            $multiply: [
-              { $size: { $setIntersection: [{ $ifNull: ['$hashtags', []] }, userInterests] } },
-              15
-            ]
-          },
-          // 5. Viewed penalty: Penalize already viewed posts, but still include them
-          viewedPenalty: {
-            $cond: {
-              if: { $in: [requestingUserId, { $ifNull: ['$viewedBy', []] }] },
-              then: -20,
-              else: 0
-            }
-          },
-          // 6. Random factor: Add some randomness for variety
-          randomFactor: seededRandomScore(seed)
-        }
-      },
-      {
-        $addFields: {
-          totalScore: {
-            $add: [
-              '$followScore',
-              '$engagementScore',
-              { $multiply: ['$recencyScore', 100] },
-              '$interestScore',
-              '$viewedPenalty',
-              { $multiply: ['$randomFactor', 10] }
-            ]
-          }
-        }
-      },
-      { $sort: { totalScore: -1, _id: -1 } },
-      { $skip: offset },
-      { $limit: limit + 1 },
-      { $lookup: { from: 'users', localField: 'user', foreignField: '_id', as: 'user' } },
-      { $unwind: '$user' },
-      { $project: { followScore: 0, engagementScore: 0, recencyScore: 0, interestScore: 0, viewedPenalty: 0, randomFactor: 0, totalScore: 0 } }
-    ];
-
-    const posts = await Post.aggregate(pipeline);
-
-    // Project user fields correctly
-    const formattedPosts = posts.map(post => ({
-      ...post,
-      user: {
-        _id: post.user._id,
-        username: post.user.username,
-        fullName: post.user.fullName,
-        profilePhoto: post.user.profilePhoto
-      }
-    }));
-
-    const hasNextPage = formattedPosts.length > limit;
-    const paginatedPosts = hasNextPage ? formattedPosts.slice(0, -1) : formattedPosts;
-    const nextCursor = hasNextPage ? buildFeedCursor(seed, offset + paginatedPosts.length) : null;
-
-    const preloadVideos: any[] = [];
-    if (reelsOnly && paginatedPosts.length > 0) {
-      // For reels, preload next 2 videos
-      const preloadPipeline: PipelineStage[] = [
-        { $match: baseFilter },
-        {
-          $addFields: {
-            randomFactor: seededRandomScore(seed)
-          }
-        },
-        { $sort: { randomFactor: -1, _id: -1 } },
-        { $skip: offset + paginatedPosts.length },
-        { $limit: 2 },
-        { $lookup: { from: 'users', localField: 'user', foreignField: '_id', as: 'user' } },
-        { $unwind: '$user' }
-      ];
-      const preloadPosts = await Post.aggregate(preloadPipeline);
-      preloadVideos.push(...preloadPosts);
-    }
-
-    return {
-      posts: paginatedPosts,
-      nextCursor,
-      hasNextPage,
-      currentVideo: paginatedPosts[0] || null,
-      preloadVideos,
-    };
-  }
-
-  async getGlobalFeed(
-    requestingUserId: Types.ObjectId,
-    type: 'trending' | 'recommended' | 'new',
-    query: FeedQueryDto
-  ) {
-    const limit = Number(query.limit) || 20;
-    const { seed, offset } = parseFeedCursor(query.cursor);
-    const isDummyUser = requestingUserId.toString() === '000000000000000000000000';
-
-    // Step 1: Get user's following list and interests if not dummy
-    let followingIds: Types.ObjectId[] = [];
-    let userInterests: string[] = [];
-    if (!isDummyUser) {
-      const [followingDocs, currentUser] = await Promise.all([
-        Follow.find({ follower: requestingUserId }).select('following'),
-        User.findById(requestingUserId).select('interests')
-      ]);
-      followingIds = followingDocs.map(f => f.following);
-      userInterests = currentUser?.interests || [];
-    }
-
-    // Step 2: Build base filter
-    const baseFilter: Record<string, unknown> = {
-      isDeleted: false,
-      visibility: 'public',
-      isReel: true,
-      mediaType: 'video',
-      mediaProcessingStatus: 'ready'
-    };
-    if (!isDummyUser) {
-      baseFilter.notInterestedBy = { $ne: requestingUserId };
-    }
-    // Step 3: Use aggregation pipeline to calculate scores and sort
-    let sortStage: any;
-    if (type === 'new') {
-      sortStage = { _id: -1 };
-    } else if (type === 'trending') {
-      sortStage = { views: -1, _id: -1 };
-    } else {
-      // 'recommended' - use our smart scoring
-      sortStage = { totalScore: -1, _id: -1 };
-    }
-
-    const pipeline: PipelineStage[] = [
-      { $match: baseFilter },
-      {
-        $addFields: {
-          // 1. Follow score: Boost posts from people the user follows if not dummy
-          followScore: isDummyUser ? 10 : {
-            $cond: {
-              if: { $in: ['$user', followingIds as any] },
-              then: 50,
-              else: 10
-            }
-          },
-          // 2. Engagement score: Likes, views, comments, bookmarks
-          engagementScore: {
-            $add: [
-              { $multiply: [{ $size: { $ifNull: ['$likes', []] } }, 2] },
-              { $multiply: ['$views', 0.5] },
-              { $multiply: [{ $size: { $ifNull: ['$comments', []] } }, 3] },
-              { $multiply: [{ $size: { $ifNull: ['$bookmarks', []] } }, 4] }
-            ]
-          },
-          // 3. Recency score: Newer posts get higher score
-          recencyScore: {
-            $divide: [
-              1,
-              {
-                $add: [
-                  { $divide: [{ $subtract: [new Date(), '$createdAt'] }, 3600000] }, // Hours since creation
-                  1
-                ]
-              }
-            ]
-          },
-          // 4. Interest score: Match post hashtags with user interests if not dummy
-          interestScore: isDummyUser ? 0 : {
-            $multiply: [
-              { $size: { $setIntersection: [{ $ifNull: ['$hashtags', []] }, userInterests] } },
-              15
-            ]
-          },
-          // 5. Viewed penalty: Penalize already viewed posts if not dummy
-          viewedPenalty: isDummyUser ? 0 : {
-            $cond: {
-              if: { $in: [requestingUserId, { $ifNull: ['$viewedBy', []] }] },
-              then: -20,
-              else: 0
-            }
-          },
-          // 6. Random factor: Add some randomness for variety
-          randomFactor: seededRandomScore(seed)
-        }
-      },
-      {
-        $addFields: {
-          totalScore: {
-            $add: [
-              '$followScore',
-              '$engagementScore',
-              { $multiply: ['$recencyScore', 100] },
-              '$interestScore',
-              '$viewedPenalty',
-              { $multiply: ['$randomFactor', 10] }
-            ]
-          }
-        }
-      },
-      { $sort: sortStage },
-      { $skip: offset },
-      { $limit: limit + 1 },
-      { $lookup: { from: 'users', localField: 'user', foreignField: '_id', as: 'user' } },
-      { $unwind: '$user' },
-      { $project: { followScore: 0, engagementScore: 0, recencyScore: 0, interestScore: 0, viewedPenalty: 0, randomFactor: 0, totalScore: 0 } }
-    ];
-
-    const posts = await Post.aggregate(pipeline);
-
-    // Project user fields correctly
-    const formattedPosts = posts.map(post => ({
-      ...post,
-      user: {
-        _id: post.user._id,
-        username: post.user.username,
-        fullName: post.user.fullName,
-        profilePhoto: post.user.profilePhoto
-      }
-    }));
-
-    const hasNextPage = formattedPosts.length > limit;
-    const paginatedPosts = hasNextPage ? formattedPosts.slice(0, -1) : formattedPosts;
-    const nextCursor = hasNextPage ? buildFeedCursor(seed, offset + paginatedPosts.length) : null;
-
-    const preloadVideos: any[] = [];
-
-    return {
-      posts: paginatedPosts,
-      nextCursor,
-      hasNextPage,
-      currentVideo: paginatedPosts[0] || null,
-      preloadVideos,
-    };
-  }
+  // ── Post lists ─────────────────────────────────────────────────────────────
 
   async getUserPosts(
     userId: Types.ObjectId,
@@ -455,6 +119,11 @@ export class PostRepository {
       { returnDocument: 'after' }
     ).select('views');
 
+    return post?.views || 0;
+  }
+
+  async getViewCount(postId: Types.ObjectId): Promise<number> {
+    const post = await Post.findOne({ _id: postId, isDeleted: false }).select('views');
     return post?.views || 0;
   }
 
@@ -574,23 +243,35 @@ export class PostRepository {
   async likePost(
     postId: Types.ObjectId,
     userId: Types.ObjectId
-  ): Promise<IPost | null> {
-    return Post.findOneAndUpdate(
-      { _id: postId, isDeleted: false },
+  ): Promise<{ post: IPost | null; changed: boolean }> {
+    const post = await Post.findOneAndUpdate(
+      { _id: postId, isDeleted: false, likes: { $ne: userId } },
       { $addToSet: { likes: userId } },
       { returnDocument: 'after' }
     );
+    if (post) return { post, changed: true };
+
+    return {
+      post: await Post.findOne({ _id: postId, isDeleted: false }),
+      changed: false,
+    };
   }
 
   async unlikePost(
     postId: Types.ObjectId,
     userId: Types.ObjectId
-  ): Promise<IPost | null> {
-    return Post.findOneAndUpdate(
-      { _id: postId, isDeleted: false },
+  ): Promise<{ post: IPost | null; changed: boolean }> {
+    const post = await Post.findOneAndUpdate(
+      { _id: postId, isDeleted: false, likes: userId },
       { $pull: { likes: userId } },
       { returnDocument: 'after' }
     );
+    if (post) return { post, changed: true };
+
+    return {
+      post: await Post.findOne({ _id: postId, isDeleted: false }),
+      changed: false,
+    };
   }
 
   // ── Bookmark / Unbookmark ──────────────────────────────────────────────────
@@ -598,23 +279,35 @@ export class PostRepository {
   async bookmarkPost(
     postId: Types.ObjectId,
     userId: Types.ObjectId
-  ): Promise<IPost | null> {
-    return Post.findOneAndUpdate(
-      { _id: postId, isDeleted: false },
+  ): Promise<{ post: IPost | null; changed: boolean }> {
+    const post = await Post.findOneAndUpdate(
+      { _id: postId, isDeleted: false, bookmarks: { $ne: userId } },
       { $addToSet: { bookmarks: userId } },
       { returnDocument: 'after' }
     );
+    if (post) return { post, changed: true };
+
+    return {
+      post: await Post.findOne({ _id: postId, isDeleted: false }),
+      changed: false,
+    };
   }
 
   async unbookmarkPost(
     postId: Types.ObjectId,
     userId: Types.ObjectId
-  ): Promise<IPost | null> {
-    return Post.findOneAndUpdate(
-      { _id: postId, isDeleted: false },
+  ): Promise<{ post: IPost | null; changed: boolean }> {
+    const post = await Post.findOneAndUpdate(
+      { _id: postId, isDeleted: false, bookmarks: userId },
       { $pull: { bookmarks: userId } },
       { returnDocument: 'after' }
     );
+    if (post) return { post, changed: true };
+
+    return {
+      post: await Post.findOne({ _id: postId, isDeleted: false }),
+      changed: false,
+    };
   }
 
   // ── Not Interested ──────────────────────────────────────────────────────────

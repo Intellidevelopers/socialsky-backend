@@ -1,8 +1,13 @@
 import { User } from './auth.schema';
 import { RegisterDTO, UpdateProfileDTO } from './auth.types';
+import { normalizeSearchText } from '../../shared/search/search-normalize';
 
 export const createUser = async (userData: RegisterDTO) => {
-  const user = new User(userData);
+  const user = new User({
+    ...userData,
+    searchFullName: normalizeSearchText(userData.fullName),
+    searchUsername: normalizeSearchText(userData.username),
+  });
   return user.save();
 };
 
@@ -67,7 +72,15 @@ export const updatePassword = async (userId: string, password: string) => {
 };
 
 export const updateProfile = async (userId: string, profileData: UpdateProfileDTO) => {
-  return User.findByIdAndUpdate(userId, profileData, { returnDocument: 'after' });
+  const updateData: UpdateProfileDTO & { searchFullName?: string; searchUsername?: string } = { ...profileData };
+  if (Object.prototype.hasOwnProperty.call(profileData, 'fullName')) {
+    updateData.searchFullName = normalizeSearchText(profileData.fullName);
+  }
+  if (Object.prototype.hasOwnProperty.call(profileData, 'username')) {
+    updateData.searchUsername = normalizeSearchText(profileData.username);
+  }
+
+  return User.findByIdAndUpdate(userId, updateData, { returnDocument: 'after' });
 };
 
 export const findUsersByIds = async (ids: string[]) => {

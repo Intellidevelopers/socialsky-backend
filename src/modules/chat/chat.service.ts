@@ -4,13 +4,12 @@ import { SendMessageDto, ChatQueryDto, MessageQueryDto, ReactToMessageDto } from
 import { IMessage, IChat, IPopulatedChat, IPopulatedMessage, IPopulatedUser } from './chat.interface';
 import { sendPushNotification } from '../../shared/services/push-notification.service';
 import * as authRepository from '../auth/auth.repository';
-import { redisClient } from '../../config/redis';
 import logger from '../../shared/logger';
 import cloudinary from '../../config/cloudinary';
 import { Chat, Message } from './chat.schema';
 import { SocketService } from '../../shared/services/socket.service';
 
-const ONLINE_TTL_SECONDS = 180;
+const ONLINE_TTL_SECONDS = 3 * 60;
 
 interface InMemoryOnlineEntry {
   socketId: string;
@@ -29,23 +28,11 @@ const sweepInMemoryOrphans = () => {
 };
 
 export class ChatService {
-  // ── Online Status (Redis + In-Memory) ─────────────────────────────────────
-
-  private onlineKey(userId: string) {
-    return `online:${userId}`;
-  }
+  // ── Online Status (Socket process memory) ─────────────────────────────────
 
   async setUserOnline(userId: string, socketId: string) {
     const now = Date.now();
     onlineUsersInMemory.set(userId, { socketId, lastSeen: now });
-
-    if (redisClient.isOpen) {
-      try {
-        await redisClient.set(this.onlineKey(userId), socketId, { EX: ONLINE_TTL_SECONDS });
-      } catch (error) {
-        logger.warn('Redis unavailable, online users stored in-memory only:', error);
-      }
-    }
     SocketService.emitToAll('user_online', { userId });
   }
 
@@ -55,41 +42,17 @@ export class ChatService {
       entry.lastSeen = Date.now();
     }
 
-    if (redisClient.isOpen) {
-      try {
-        await redisClient.expire(this.onlineKey(userId), ONLINE_TTL_SECONDS);
-      } catch {
-      }
-    }
   }
 
   async setUserOffline(userId: string) {
     onlineUsersInMemory.delete(userId);
-
-    if (redisClient.isOpen) {
-      try {
-        await redisClient.del(this.onlineKey(userId));
-      } catch (error) {
-        logger.warn('Redis unavailable, online users in-memory only:', error);
-      }
-    }
     SocketService.emitToAll('user_offline', { userId });
   }
 
   async isUserOnline(userId: string): Promise<boolean> {
     sweepInMemoryOrphans();
     const inMemory = onlineUsersInMemory.get(userId);
-    if (inMemory) return true;
-
-    if (redisClient.isOpen) {
-      try {
-        const val = await redisClient.get(this.onlineKey(userId));
-        return !!val;
-      } catch {
-        return false;
-      }
-    }
-    return false;
+    return Boolean(inMemory);
   }
 
   async getOnlineUsers(userId: Types.ObjectId, limit = 50): Promise<any[]> {
@@ -97,22 +60,7 @@ export class ChatService {
     let userIds: string[] = [];
     const maxLimit = Math.min(Math.max(limit, 1), 100);
 
-    if (redisClient.isOpen) {
-      try {
-        const scanned: string[] = [];
-        for await (const key of redisClient.scanIterator({ MATCH: 'online:*', COUNT: 100 })) {
-          const uid = String(key).slice('online:'.length);
-          scanned.push(uid);
-          if (scanned.length >= 200) break;
-        }
-        userIds = scanned;
-      } catch (error) {
-        logger.warn('Redis unavailable, using in-memory online users:', error);
-        userIds = Array.from(onlineUsersInMemory.keys());
-      }
-    } else {
-      userIds = Array.from(onlineUsersInMemory.keys());
-    }
+    userIds = Array.from(onlineUsersInMemory.keys());
 
     if (userIds.length === 0) return [];
 
@@ -133,27 +81,6 @@ export class ChatService {
     for (const uid of userIds) {
       result.set(uid, onlineUsersInMemory.has(uid));
     }
-
-    if (redisClient.isOpen && userIds.length > 0) {
-      try {
-        const pipeline = redisClient.multi();
-        for (const uid of userIds) {
-          pipeline.get(this.onlineKey(uid));
-        }
-        const replies = await pipeline.exec();
-        if (replies) {
-          replies.forEach((r, idx) => {
-            const val = (r as unknown as Array<any>)[1];
-            if (val) {
-              result.set(userIds[idx], true);
-            }
-          });
-        }
-      } catch (err) {
-        logger.warn('Failed to batch fetch online statuses:', err);
-      }
-    }
-
     return result;
   }
 
@@ -213,7 +140,7 @@ export class ChatService {
   // ── Chat Operations ────────────────────────────────────────────────────────
 
   async getChats(userId: Types.ObjectId, query: ChatQueryDto) {
-    const { chats, total } = await chatRepository.getChats(userId, query);
+    const { chats, total, pageInfo } = await chatRepository.getChats(userId, query);
     
     // Batch lookup unread counts in a single aggregation query (no N+1 loop)
     const chatIds = chats.map((c: any) => c._id);
@@ -223,13 +150,20 @@ export class ChatService {
       ...chat,
       unreadCount: unreadMap.get(chat._id.toString()) || 0,
     }));
+    const page = Number(query.page) || 1;
+    const totalForCompatibility = total ?? enrichedChats.length + (pageInfo.hasNextPage ? 1 : 0);
 
     return {
       data: enrichedChats,
       pagination: {
-        total,
-        page: Number(query.page) || 1,
-        limit: Number(query.limit) || 20,
+        total: totalForCompatibility,
+        page,
+        limit: pageInfo.limit,
+        totalPages: total === null ? (pageInfo.hasNextPage ? page + 1 : page) : Math.ceil(total / pageInfo.limit) || 0,
+        hasNextPage: pageInfo.hasNextPage,
+        hasPrevPage: pageInfo.hasPrevPage || page > 1,
+        cursor: query.cursor || null,
+        nextCursor: pageInfo.nextCursor,
       },
     };
   }
@@ -238,11 +172,11 @@ export class ChatService {
     if (!chatId || chatId === 'null' || chatId === 'undefined') {
       return {
         data: [],
-        pagination: { total: 0, page: 1, limit: 50 }
+        pagination: { total: 0, page: 1, limit: 50, totalPages: 0, hasNextPage: false, hasPrevPage: false, cursor: null, nextCursor: null }
       };
     }
     const chatObjectId = new Types.ObjectId(chatId);
-    const { messages, total } = await chatRepository.getMessages(chatObjectId, userId, query);
+    const { messages, total, pageInfo } = await chatRepository.getMessages(chatObjectId, userId, query);
     
     // Mark as read
     await chatRepository.markMessagesAsRead(chatObjectId, userId);
@@ -261,12 +195,20 @@ export class ChatService {
       });
     }
 
+    const page = Number(query.page) || 1;
+    const totalForCompatibility = total ?? messages.length + (pageInfo.hasNextPage ? 1 : 0);
+
     return {
       data: messages.map(m => this.formatMessage(m, userId)),
       pagination: {
-        total,
-        page: Number(query.page) || 1,
-        limit: Number(query.limit) || 50,
+        total: totalForCompatibility,
+        page,
+        limit: pageInfo.limit,
+        totalPages: total === null ? (pageInfo.hasNextPage ? page + 1 : page) : Math.ceil(total / pageInfo.limit) || 0,
+        hasNextPage: pageInfo.hasNextPage,
+        hasPrevPage: pageInfo.hasPrevPage || page > 1,
+        cursor: query.cursor || null,
+        nextCursor: pageInfo.nextCursor,
       },
     };
   }

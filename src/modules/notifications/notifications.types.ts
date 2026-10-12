@@ -14,4 +14,5 @@ export interface CreateNotificationDto {
 export interface NotificationQueryDto {
   page?: number;
   limit?: number;
+  cursor?: string;
 }

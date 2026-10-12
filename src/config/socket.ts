@@ -6,17 +6,26 @@ import logger from '../shared/logger';
 import { SocketService } from '../shared/services/socket.service';
 import { chatService } from '../modules/chat/chat.service';
 import { registerLivestreamSocket } from '../modules/livestream/livestream.socket';
-import { Types } from 'mongoose';
+import {
+  recordSocketAuthFailure,
+  recordSocketConnection,
+  recordSocketDisconnect,
+  recordSocketEvent,
+  setSocketAdapterMetrics,
+} from '../shared/metrics/socket.metrics';
 
 export let io: Server;
 
-export const initSocket = (server: http.Server) => {
+export const initSocket = async (server: http.Server) => {
   io = new Server(server, {
     cors: {
       origin: env.SOCKET.CORS_ORIGIN,
       methods: ['GET', 'POST'],
     },
   });
+
+  setSocketAdapterMetrics('memory');
+  logger.info('Socket.IO in-memory adapter enabled');
 
   SocketService.setIO(io);
 
@@ -25,6 +34,7 @@ export const initSocket = (server: http.Server) => {
     const token = socket.handshake.auth.token || socket.handshake.headers.authorization?.split(' ')[1];
     
     if (!token) {
+      recordSocketAuthFailure();
       return next(new Error('Authentication error: No token provided'));
     }
 
@@ -33,12 +43,14 @@ export const initSocket = (server: http.Server) => {
       (socket as any).userId = decoded.id;
       next();
     } catch (err) {
+      recordSocketAuthFailure();
       return next(new Error('Authentication error: Invalid token'));
     }
   });
 
   io.on('connection', (socket) => {
     const userId = (socket as any).userId;
+    recordSocketConnection();
     logger.info(`Client connected: ${socket.id} (User: ${userId})`);
 
     // Join a room named after the userId to receive private messages/notifications
@@ -55,6 +67,7 @@ export const initSocket = (server: http.Server) => {
     // ── Chat Events ──────────────────────────────────────────────────────────
 
     socket.on('typing', (data: { chatId: string; recipientId: string }) => {
+      recordSocketEvent('typing');
       if (data.recipientId) {
         io.to(data.recipientId).emit('user_typing', { 
           chatId: data.chatId, 
@@ -64,6 +77,7 @@ export const initSocket = (server: http.Server) => {
     });
 
     socket.on('stop_typing', (data: { chatId: string; recipientId: string }) => {
+      recordSocketEvent('stop_typing');
       if (data.recipientId) {
         io.to(data.recipientId).emit('user_stop_typing', { 
           chatId: data.chatId, 
@@ -73,6 +87,7 @@ export const initSocket = (server: http.Server) => {
     });
 
     socket.on('mark_seen', async (data: { messageId?: string; chatId?: string }) => {
+      recordSocketEvent('mark_seen');
       try {
         if (data.messageId) {
           await chatService.markMessageAsSeen(data.messageId, userId);
@@ -87,6 +102,7 @@ export const initSocket = (server: http.Server) => {
     });
 
     socket.on('disconnect', () => {
+      recordSocketDisconnect();
       logger.info(`Client disconnected: ${socket.id}`);
       if (userId) {
         chatService.setUserOffline(userId);
@@ -96,3 +112,5 @@ export const initSocket = (server: http.Server) => {
 
   return io;
 };
+
+export const closeSocketAdapter = async () => {};

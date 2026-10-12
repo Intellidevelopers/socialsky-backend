@@ -74,12 +74,12 @@ export class LiveStreamRepository {
           platformRevenue: totals.platformRevenue,
         },
       },
-      { new: true }
+      { returnDocument: 'after' }
     ).exec();
   }
 
   async attachRecording(id: string, data: { recordingUrl?: string; playbackUrl?: string; replayPostId?: Types.ObjectId }) {
-    return LiveStream.findByIdAndUpdate(id, { $set: data }, { new: true }).exec();
+    return LiveStream.findByIdAndUpdate(id, { $set: data }, { returnDocument: 'after' }).exec();
   }
 }
 

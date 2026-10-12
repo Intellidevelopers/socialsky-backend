@@ -8,6 +8,7 @@ export interface IStory extends Document {
   mediaUrl?: string;
   thumbnailUrl?: string;
   text?: string;
+  searchText?: string;
   backgroundGradient?: string[];
   textColor?: string;
   duration: number;

@@ -2,6 +2,11 @@ import { Types } from 'mongoose';
 import { Notification } from './notifications.schema';
 import { INotification } from './notifications.interface';
 import { CreateNotificationDto, NotificationQueryDto } from './notifications.types';
+import {
+  buildDescendingKeysetFilter,
+  decodeKeysetCursor,
+  encodeKeysetCursor,
+} from '../../shared/pagination/keyset-cursor';
 
 const USER_SELECT = '_id username fullName profilePhoto';
 const POST_SELECT = '_id text mediaUrl mediaType mediaThumbnail background';
@@ -26,23 +31,44 @@ export class NotificationRepository {
   async findByRecipient(
     recipientId: Types.ObjectId,
     query: NotificationQueryDto
-  ): Promise<{ notifications: INotification[]; total: number }> {
-    const page = Number(query.page) || 1;
-    const limit = Number(query.limit) || 20;
-    const skip = (page - 1) * limit;
+  ): Promise<{
+    notifications: INotification[];
+    total: number | null;
+    pageInfo: { limit: number; nextCursor: string | null; hasNextPage: boolean; hasPrevPage: boolean };
+  }> {
+    const limit = Math.min(Math.max(Number(query.limit) || 20, 1), 50);
+    const cursor = decodeKeysetCursor(query.cursor);
+    const filter = {
+      recipient: recipientId,
+      ...buildDescendingKeysetFilter('createdAt', cursor),
+    };
 
-    const [notifications, total] = await Promise.all([
-      Notification.find({ recipient: recipientId })
+    const [rows, total] = await Promise.all([
+      Notification.find(filter)
         .populate('sender', USER_SELECT)
         .populate('post', POST_SELECT)
-        .sort({ createdAt: -1 })
-        .skip(skip)
-        .limit(limit)
+        .sort({ createdAt: -1, _id: -1 })
+        .limit(limit + 1)
         .lean(),
-      Notification.countDocuments({ recipient: recipientId }),
+      cursor ? Promise.resolve(null) : Notification.countDocuments({ recipient: recipientId }),
     ]);
 
-    return { notifications: notifications as INotification[], total };
+    const hasNextPage = rows.length > limit;
+    const notifications = rows.slice(0, limit);
+    const nextCursor = hasNextPage && notifications.length > 0
+      ? encodeKeysetCursor(notifications[notifications.length - 1], 'createdAt')
+      : null;
+
+    return {
+      notifications: notifications as INotification[],
+      total,
+      pageInfo: {
+        limit,
+        nextCursor,
+        hasNextPage,
+        hasPrevPage: !!cursor,
+      },
+    };
   }
 
   async markAsRead(notificationId: Types.ObjectId, recipientId: Types.ObjectId): Promise<boolean> {

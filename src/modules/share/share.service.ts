@@ -1,4 +1,4 @@
-import { Types } from 'mongoose';
+import mongoose, { Schema, Types } from 'mongoose';
 import { chatRepository } from '../chat/chat.repository';
 import { shareRepository } from './share.repository';
 import Post from '../posts/posts.schema';
@@ -8,8 +8,38 @@ import { Message, Chat } from '../chat/chat.schema';
 import { SocketService } from '../../shared/services/socket.service';
 import { sendPushNotification } from '../../shared/services/push-notification.service';
 import logger from '../../shared/logger';
-import { redisClient } from '../../config/redis';
 import { cacheKeys, cacheService } from '../../shared/services/cache.service';
+import { buildMediaContract } from '../posts/media-contract';
+
+type ShareType = 'post' | 'reel' | 'profile';
+type ShareChannel = 'chat' | 'copy_link' | 'external';
+
+type ShareDedupeRecord = {
+  key: string;
+  expiresAt: Date;
+  createdAt: Date;
+  updatedAt: Date;
+};
+
+const ShareDedupeSchema = new Schema<ShareDedupeRecord>(
+  {
+    key: { type: String, required: true, unique: true, index: true },
+    expiresAt: { type: Date, required: true },
+  },
+  { timestamps: true }
+);
+
+ShareDedupeSchema.index({ expiresAt: 1 }, { expireAfterSeconds: 0 });
+
+const ShareDedupe = mongoose.models.ShareDedupe
+  || mongoose.model<ShareDedupeRecord>('ShareDedupe', ShareDedupeSchema);
+
+const isDuplicateKeyError = (error: unknown) => (
+  typeof error === 'object'
+  && error !== null
+  && 'code' in error
+  && Number((error as { code?: unknown }).code) === 11000
+);
 
 export class ShareService {
   async getSuggestedChats(userId: Types.ObjectId) {
@@ -29,7 +59,7 @@ export class ShareService {
   async shareToChat(
     userId: Types.ObjectId,
     data: {
-      type: 'post' | 'reel' | 'profile';
+      type: ShareType;
       targetId: string;
       chatIds: string[];
       message?: string;
@@ -42,9 +72,10 @@ export class ShareService {
     if (type === 'post' || type === 'reel') {
       const post = await Post.findById(targetObjectId).lean();
       if (!post) throw new Error(`${type} not found`);
+      const mediaAsset = buildMediaContract(post);
       shareContent = {
         id: post._id,
-        thumbnail: post.mediaThumbnail || (post.mediaType === 'image' ? post.mediaUrl : null),
+        thumbnail: mediaAsset.thumbnailUrl,
         type: post.isReel ? 'reel' : 'post',
         text: post.text,
       };
@@ -99,6 +130,9 @@ export class ShareService {
           chat: chat._id,
           type,
           targetId: targetObjectId,
+          channel: 'chat',
+          status: 'completed',
+          completedAt: new Date(),
           message,
         });
 
@@ -146,7 +180,53 @@ export class ShareService {
     return results;
   }
 
-  generateDeepLink(type: 'post' | 'reel' | 'profile', id: string, userId?: string) {
+  async trackIntent(
+    userId: Types.ObjectId,
+    data: { type: ShareType; targetId: string; channel?: ShareChannel }
+  ) {
+    const targetObjectId = new Types.ObjectId(data.targetId);
+    await this.assertShareTarget(data.type, targetObjectId);
+
+    const share = await shareRepository.create({
+      sender: userId,
+      type: data.type,
+      targetId: targetObjectId,
+      channel: data.channel || 'external',
+      status: 'intent',
+    });
+
+    return {
+      shareId: share._id,
+      counted: false,
+    };
+  }
+
+  async trackCompleted(
+    userId: Types.ObjectId,
+    data: { type: ShareType; targetId: string; channel?: ShareChannel }
+  ) {
+    const targetObjectId = new Types.ObjectId(data.targetId);
+    await this.assertShareTarget(data.type, targetObjectId);
+
+    const channel = data.channel || 'external';
+    const share = await shareRepository.create({
+      sender: userId,
+      type: data.type,
+      targetId: targetObjectId,
+      channel,
+      status: 'completed',
+      completedAt: new Date(),
+    });
+
+    const counted = await this.incrementShareCountIfNeeded(userId, data.type, targetObjectId, channel);
+
+    return {
+      shareId: share._id,
+      counted,
+    };
+  }
+
+  generateDeepLink(type: ShareType, id: string) {
     const baseUrl = env.FRONTEND_URL || 'https://socialskyapp.vercel.app';
     let path = '';
 
@@ -162,24 +242,45 @@ export class ShareService {
         break;
     }
 
-    if (userId && (type === 'post' || type === 'reel')) {
-      const dedupKey = `share:gen:${type}:${id}:${userId}`;
-      (async () => {
-        try {
-          if (redisClient.isOpen) {
-            const wasSet = await redisClient.set(dedupKey, '1', { NX: true, EX: 3600 });
-            if (wasSet) {
-              await Post.findByIdAndUpdate(new Types.ObjectId(id), { $inc: { sharesCount: 1 } });
-              await cacheService.del([cacheKeys.stats(id)]);
-            }
-          }
-        } catch (err) {
-          logger.error(`Failed to track deep link share count for ${type} ${id}:`, err);
-        }
-      })();
+    return `${baseUrl}${path}`;
+  }
+
+  private async assertShareTarget(type: ShareType, targetId: Types.ObjectId) {
+    if (type === 'post' || type === 'reel') {
+      const post = await Post.findOne({ _id: targetId, isDeleted: false }).select('_id').lean();
+      if (!post) throw new Error(`${type} not found`);
+      return;
     }
 
-    return `${baseUrl}${path}`;
+    const user = await User.findById(targetId).select('_id').lean();
+    if (!user) throw new Error('User not found');
+  }
+
+  private async incrementShareCountIfNeeded(
+    userId: Types.ObjectId,
+    type: ShareType,
+    targetId: Types.ObjectId,
+    channel: ShareChannel
+  ): Promise<boolean> {
+    if (type !== 'post' && type !== 'reel') return false;
+
+    const dedupeKey = `share:completed:${type}:${targetId.toString()}:${userId.toString()}:${channel}`;
+    try {
+      await ShareDedupe.create({
+        key: dedupeKey,
+        expiresAt: new Date(Date.now() + 60 * 60 * 1000),
+      });
+    } catch (error) {
+      if (isDuplicateKeyError(error)) return false;
+      logger.warn(`Share count dedupe failed for ${type} ${targetId.toString()}:`, error);
+    }
+
+    await Post.findOneAndUpdate(
+      { _id: targetId, isDeleted: false },
+      { $inc: { sharesCount: 1 } }
+    );
+    await cacheService.del([cacheKeys.stats(targetId.toString())]);
+    return true;
   }
 }
 

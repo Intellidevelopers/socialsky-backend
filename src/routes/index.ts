@@ -20,6 +20,7 @@ import deviceManagementRoutes from '../modules/device-management/device-manageme
 import watchHistoryRoutes from '../modules/watch-history/watch-history.routes';
 import contentPreferencesRoutes from '../modules/content-preferences/content-preferences.routes';
 import passwordSecurityRoutes from '../modules/password-security/password-security.routes';
+import playbackTelemetryRoutes from '../modules/playback-telemetry/playback-telemetry.routes';
 import notificationsSettingsRoutes from '../modules/notifications-settings/notifications-settings.routes';
 import adsRoutes from '../modules/ads';
 
@@ -43,6 +44,7 @@ router.use('/wallet', walletRoutes);
 router.use('/mentions', mentionRoutes);
 router.use('/hashtags', hashtagRoutes);
 router.use('/search', searchRoutes);
+router.use('/playback-telemetry', playbackTelemetryRoutes);
 
 // New routes
 router.use('/settings', privacySafetyRoutes);

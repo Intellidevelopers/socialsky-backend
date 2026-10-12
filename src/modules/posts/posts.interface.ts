@@ -34,6 +34,22 @@ export interface IMediaThumbnails {
   large?: string;
 }
 
+export interface IMediaPlaybackContract {
+  type: MediaType;
+  processingStatus: MediaProcessingStatus;
+  playbackUrl: string | null;
+  sourceUrl: string | null;
+  thumbnailUrl: string | null;
+  previewUrl: string | null;
+  durationSeconds: number | null;
+  variants: IMediaVariant[];
+  thumbnails: IMediaThumbnails;
+  originalUrl: string | null;
+  storageKey: string | null;
+  playbackKey: string | null;
+  isPlayable: boolean;
+}
+
 // ── In-Content Text Overlays (TikTok-Style) ───────────────────────────────────
 export interface ITextOverlay {
   text: string;
@@ -93,6 +109,7 @@ export interface IPost extends Document {
 
   // Content
   text: string;
+  searchText?: string;
   hashtags: string[];
   mentions: Types.ObjectId[];
 
@@ -200,6 +217,7 @@ export interface IPopulatedPost {
   mediaDuration: number | null;
   mediaProcessingStatus: MediaProcessingStatus;
   mediaVariants: IMediaVariant[];
+  mediaAsset: IMediaPlaybackContract;
   thumbnails: IMediaThumbnails;
   media: IMedia[];
   previewUrl: string | null;

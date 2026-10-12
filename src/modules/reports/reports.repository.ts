@@ -17,7 +17,7 @@ export class ReportRepository {
   }
 
   async updateStatus(id: Types.ObjectId, status: IReport['status']): Promise<IReport | null> {
-    return Report.findByIdAndUpdate(id, { status }, { new: true });
+    return Report.findByIdAndUpdate(id, { status }, { returnDocument: 'after' });
   }
 }
 

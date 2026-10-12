@@ -36,6 +36,33 @@ export const signedUploadSchema = [
   body('mediaType').isIn(['image', 'video']).withMessage('mediaType must be image or video'),
 ];
 
+export const completeSignedUploadSchema = [
+  body('storageKey').trim().notEmpty().withMessage('storageKey is required'),
+  body('fileName').trim().notEmpty().withMessage('fileName is required'),
+  body('contentType').trim().notEmpty().withMessage('contentType is required'),
+  body('mediaType').isIn(['image', 'video']).withMessage('mediaType must be image or video'),
+  body('text').optional().trim().isLength({ max: 2000 }).withMessage('Text too long'),
+  body('soundId').optional().isMongoId().withMessage('Invalid sound ID'),
+  body('audioSettings').optional(),
+  body('textOverlays').optional().customSanitizer((v) => {
+    if (typeof v === 'string') {
+      try { return JSON.parse(v); } catch { return []; }
+    }
+    return v;
+  }),
+  body('textTemplateId').optional().trim().isString(),
+  body('visibility').optional().isIn(visibilityEnum).withMessage('Invalid visibility'),
+  body('allowComments')
+    .optional()
+    .customSanitizer((v) => v === 'true' || v === true)
+    .isBoolean()
+    .withMessage('allowComments must be a boolean'),
+  body('background').optional().trim().isIn(backgroundEnum).withMessage('Invalid background'),
+  body('duration').optional().isFloat({ min: 0 }).toFloat(),
+  body('thumbnailUrl').optional().isString().trim(),
+  body('thumbnails').optional(),
+];
+
 export const globalFeedParamSchema = [
   param('type').isIn(['trending', 'recommended', 'new']).withMessage('Invalid global feed type'),
 ];
@@ -71,6 +98,14 @@ export const feedQuerySchema = [
 
 export const postIdParamSchema = [
   param('id').isMongoId().withMessage('Invalid post ID'),
+];
+
+export const recordViewSchema = [
+  body('watchDurationMs').optional().isFloat({ min: 0 }).toFloat(),
+  body('visibleMs').optional().isFloat({ min: 0 }).toFloat(),
+  body('completed').optional().isBoolean().toBoolean(),
+  body('source').optional().isString().trim().isLength({ max: 80 }),
+  body('sessionId').optional().isString().trim().isLength({ max: 120 }),
 ];
 
 export const commentParamSchema = [

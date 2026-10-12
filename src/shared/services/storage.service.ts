@@ -1,8 +1,9 @@
 import crypto from 'crypto';
 import path from 'path';
-import { PutObjectCommand, S3Client } from '@aws-sdk/client-s3';
+import { HeadObjectCommand, PutObjectCommand, S3Client } from '@aws-sdk/client-s3';
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 import { env } from '../../config/env';
+import { AppError, ErrorCode } from '../errors/app-error';
 
 export interface StorageUploadResult {
   key: string;
@@ -26,7 +27,12 @@ const s3Client = new S3Client({
 
 const requireR2Config = () => {
   if (!env.R2.BUCKET || !endpoint || !env.R2.ACCESS_KEY_ID || !env.R2.SECRET_ACCESS_KEY) {
-    throw new Error('R2 storage is not configured');
+    throw new AppError({
+      code: 'STORAGE_UNAVAILABLE',
+      message: 'R2 storage is not configured',
+      statusCode: 503,
+      expose: true,
+    });
   }
 };
 
@@ -39,7 +45,12 @@ export class StorageService {
 
   publicUrl(key: string): string {
     if (!env.CDN.BASE_URL) {
-      throw new Error('CDN_BASE_URL or R2_PUBLIC_CDN_URL is required for public media URLs');
+      throw new AppError({
+        code: 'STORAGE_UNAVAILABLE',
+        message: 'CDN_BASE_URL or R2_PUBLIC_CDN_URL is required for public media URLs',
+        statusCode: 503,
+        expose: true,
+      });
     }
     return `${env.CDN.BASE_URL}/${key.replace(/^\/+/, '')}`;
   }
@@ -67,6 +78,36 @@ export class StorageService {
       url: this.publicUrl(key),
       cacheControl,
     };
+  }
+
+  async assertObjectExists(key: string): Promise<void> {
+    try {
+      requireR2Config();
+      await s3Client.send(
+        new HeadObjectCommand({
+          Bucket: env.R2.BUCKET,
+          Key: key,
+        })
+      );
+    } catch (error: any) {
+      const statusCode = Number(error?.$metadata?.httpStatusCode || error?.statusCode || 0);
+      if (statusCode === 404 || error?.name === 'NotFound' || error?.name === 'NoSuchKey') {
+        throw new AppError({
+          code: ErrorCode.NOT_FOUND,
+          message: 'Signed upload object was not found. Upload the file before completing the post.',
+          statusCode: 404,
+        });
+      }
+
+      if (error instanceof AppError) throw error;
+
+      throw new AppError({
+        code: 'STORAGE_UNAVAILABLE',
+        message: error?.message || 'Storage is unavailable',
+        statusCode: 503,
+        expose: true,
+      });
+    }
   }
 
   async createSignedUploadUrl(input: {

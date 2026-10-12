@@ -18,12 +18,14 @@ export const sendMessageSchema = [
 export const chatQuerySchema = [
   query('page').optional().isInt({ min: 1 }).toInt(),
   query('limit').optional().isInt({ min: 1, max: 50 }).toInt(),
+  query('cursor').optional().isString().trim().isLength({ min: 1, max: 500 }),
 ];
 
 export const messageQuerySchema = [
   param('chatId').isMongoId().withMessage('Invalid chat ID'),
   query('page').optional().isInt({ min: 1 }).toInt(),
   query('limit').optional().isInt({ min: 1, max: 100 }).toInt(),
+  query('cursor').optional().isString().trim().isLength({ min: 1, max: 500 }),
 ];
 
 export const messageIdParamSchema = [

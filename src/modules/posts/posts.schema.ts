@@ -1,5 +1,6 @@
 import mongoose, { Schema } from 'mongoose';
 import { IReply, IComment, IPost } from './posts.interface';
+import { normalizeSearchText } from '../../shared/search/search-normalize';
 
 // ── Reply Schema ──────────────────────────────────────────────────────────────
 const ReplySchema = new Schema<IReply>(
@@ -86,6 +87,10 @@ const PostSchema = new Schema<IPost>(
       type: String,
       trim: true,
       maxlength: 2000,
+      default: '',
+    },
+    searchText: {
+      type: String,
       default: '',
     },
     hashtags: { type: [String], default: [] },
@@ -342,11 +347,18 @@ PostSchema.virtual('thumbnail').get(function () {
 });
 
 // ── Compound indexes for feed & ranking queries ───────────────────────────────
+PostSchema.pre('validate', function () {
+  this.searchText = normalizeSearchText(this.text);
+});
+
 PostSchema.index({ user: 1, createdAt: -1 });
+PostSchema.index({ user: 1, isDeleted: 1, visibility: 1, mediaProcessingStatus: 1, createdAt: -1 });
 PostSchema.index({ isDeleted: 1, visibility: 1, mediaProcessingStatus: 1, createdAt: -1 });
 PostSchema.index({ isDeleted: 1, visibility: 1, mediaProcessingStatus: 1, views: -1, _id: -1 });
 PostSchema.index({ hashtags: 1, isDeleted: 1, visibility: 1, createdAt: -1 });
+PostSchema.index({ hashtags: 1, isDeleted: 1, visibility: 1, mediaProcessingStatus: 1, views: -1, _id: -1 });
 PostSchema.index({ isDeleted: 1, visibility: 1, createdAt: -1 });
+PostSchema.index({ searchText: 'text', hashtags: 'text' }, { name: 'post_text_search' });
 
 const Post = mongoose.model<IPost>('Post', PostSchema);
 export default Post;
