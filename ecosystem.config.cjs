@@ -1,7 +1,7 @@
 module.exports = {
   apps: [
     {
-      name: 'socialsky-api',
+      name: 'socialsky-backend',
       script: 'dist/server.js',
       instances: process.env.API_INSTANCES || 1,
       exec_mode: process.env.API_EXEC_MODE || 'fork',

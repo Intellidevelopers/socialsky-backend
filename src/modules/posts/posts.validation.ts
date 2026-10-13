@@ -88,9 +88,19 @@ export const createReplySchema = [
 ];
 
 export const feedQuerySchema = [
-  query('page').optional().isInt({ min: 1 }).toInt().default(1),
-  query('cursor').optional().isString().trim(),
-  query('limit').optional().isInt({ min: 1, max: 50 }).toInt().default(10),
+  query('page')
+    .optional()
+    .isInt({ min: 1 })
+    .withMessage('page must be an integer greater than or equal to 1')
+    .toInt()
+    .default(1),
+  query('cursor').optional().isString().withMessage('cursor must be a string').trim(),
+  query('limit')
+    .optional()
+    .isInt({ min: 1, max: 50 })
+    .withMessage('limit must be an integer between 1 and 50')
+    .toInt()
+    .default(10),
   query('reelsOnly')
     .optional()
     .customSanitizer((v) => v === 'true' || v === true),

@@ -30,6 +30,15 @@ router.use(authenticate);
 router.use('/ranking', rankingRoutes);
 
 // ── Feed & Single post ─────────────────────────────────────────────────────────
+//
+// ORDER MATTERS: every static GET path below must stay ABOVE the dynamic
+// `/:id` route (and above any future `/:something` route). Express matches
+// layers in registration order, so if `/:id` is registered first it swallows
+// `/liked`, `/following`, `/bookmarked`, `/me`, … and `param('id').isMongoId()`
+// rejects them with a 400 VALIDATION_ERROR ("Invalid post ID") — a failure that
+// is independent of the pagination query params and easily mistaken for a
+// pagination bug. `posts/tests/posts-feed-pagination.test.ts` guards this ordering
+// by asserting against the compiled route table.
 router.get('/', validate(feedQuerySchema), postController.getFeed);
 
 router.get('/me', validate(feedQuerySchema), postController.getMyPosts);

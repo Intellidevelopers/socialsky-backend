@@ -14,7 +14,7 @@
     "load:smoke": "node scripts/load-smoke.js",
     "failure:smoke": "node scripts/failure-smoke.js",
     "metrics:check": "node scripts/check-metrics-export.js",
-    "test": "npm run build && node --test dist/jobs/tests/*.test.js"
+    "test": "npm run build && node --test dist/jobs/tests/*.test.js dist/modules/posts/tests/*.test.js"
   },
   "keywords": [],
   "author": "",
