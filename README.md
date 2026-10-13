@@ -130,6 +130,26 @@ npm run dev
 npm start
 ```
 
+## Production processes
+
+Run the API and worker as managed long-running processes. The worker is not a one-time command; it must stay running and be restarted by your process manager whenever the server restarts.
+
+With Docker Compose, both services are already defined:
+
+```bash
+docker compose up -d app worker
+```
+
+With PM2:
+
+```bash
+npm run build
+pm2 start ecosystem.config.cjs
+pm2 save
+```
+
+The API accepts requests and creates MongoDB job records. The worker claims and processes those jobs with MongoDB locks, so multiple worker processes can run safely.
+
 ## Project Structure
 
 ```

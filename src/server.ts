@@ -22,7 +22,7 @@ const startServer = async () => {
     // Initialize Socket.io
     await initSocket(server);
 
-    logger.info('Background jobs are MongoDB-backed. Run `npm run worker` in a separate process to process jobs.');
+    logger.info('Background jobs are MongoDB-backed. Ensure the production process manager starts the worker process from npm run worker.');
 
     const PORT = env.PORT || 8080;
 

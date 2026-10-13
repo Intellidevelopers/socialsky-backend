@@ -288,6 +288,30 @@ export class PostService {
     };
   }
 
+  async getFollowingFeed(
+    requestingUserId: Types.ObjectId,
+    query: FeedQueryDto
+  ): Promise<any> {
+    const rankingResult = await rankingService.getFollowingFeed(requestingUserId, {
+      cursor: query.cursor,
+      limit: query.limit,
+    });
+
+    return {
+      posts: rankingResult.items,
+      nextCursor: rankingResult.nextCursor,
+      hasNextPage: rankingResult.hasMore,
+      pagination: {
+        cursor: query.cursor || null,
+        nextCursor: rankingResult.nextCursor,
+        limit: query.limit || 12,
+        hasNextPage: rankingResult.hasMore,
+      },
+      currentVideo: rankingResult.items[0] || null,
+      preloadVideos: rankingResult.items.slice(1, 3),
+    };
+  }
+
   async getUserPosts(
     userId: Types.ObjectId,
     query: FeedQueryDto
@@ -314,6 +338,25 @@ export class PostService {
   ) {
     const limit = Number(query.limit) || 10;
     const resultRaw = await postRepository.getBookmarkedPosts(userId, query);
+
+    const formattedPosts = (resultRaw.posts as unknown as IPost[]).map((p) =>
+      this.formatPost(p, userId)
+    );
+
+    return {
+      posts: formattedPosts,
+      nextCursor: resultRaw.nextCursor,
+      hasNextPage: resultRaw.hasNextPage,
+      pagination: this.buildFeedPagination(query, resultRaw, limit),
+    };
+  }
+
+  async getLikedPosts(
+    userId: Types.ObjectId,
+    query: FeedQueryDto
+  ) {
+    const limit = Number(query.limit) || 10;
+    const resultRaw = await postRepository.getLikedPosts(userId, query);
 
     const formattedPosts = (resultRaw.posts as unknown as IPost[]).map((p) =>
       this.formatPost(p, userId)

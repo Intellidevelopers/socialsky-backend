@@ -1,6 +1,6 @@
 import crypto from 'crypto';
 import path from 'path';
-import { HeadObjectCommand, PutObjectCommand, S3Client } from '@aws-sdk/client-s3';
+import { GetObjectCommand, HeadObjectCommand, PutObjectCommand, S3Client } from '@aws-sdk/client-s3';
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 import { env } from '../../config/env';
 import { AppError, ErrorCode } from '../errors/app-error';
@@ -133,6 +133,17 @@ export class StorageService {
       publicUrl: this.publicUrl(input.key),
       expiresIn,
     };
+  }
+
+  async createSignedReadUrl(key: string, expiresIn = 3600): Promise<string> {
+    requireR2Config();
+
+    const command = new GetObjectCommand({
+      Bucket: env.R2.BUCKET,
+      Key: key,
+    });
+
+    return getSignedUrl(s3Client, command, { expiresIn });
   }
 }
 

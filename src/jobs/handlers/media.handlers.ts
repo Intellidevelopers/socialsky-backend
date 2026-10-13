@@ -5,6 +5,7 @@ import { postRepository } from '../../modules/posts/posts.repository';
 import logger from '../../shared/logger';
 import { hlsService } from '../../shared/services/hls.service';
 import { SocketService } from '../../shared/services/socket.service';
+import { storageService } from '../../shared/services/storage.service';
 import { JobHandler, VideoProcessingPayload } from '../types/job.types';
 
 const execFileAsync = promisify(execFile);
@@ -39,6 +40,7 @@ export const handleTranscodeHls: JobHandler = async (job) => {
   await assertFfmpegAvailable();
 
   const payload = job.payload as VideoProcessingPayload;
+  const sourceUrl = await resolveSourceUrl(payload);
 
   try {
     await postRepository.markProcessing(payload.postId, 'processing');
@@ -49,7 +51,7 @@ export const handleTranscodeHls: JobHandler = async (job) => {
     });
 
     const outputPrefix = `posts/reels/${payload.postId}/hls`;
-    const result = await hlsService.processToHls(payload.sourceUrl, outputPrefix, {
+    const result = await hlsService.processToHls(sourceUrl, outputPrefix, {
       soundUrl: payload.soundUrl,
       soundVolume: payload.soundVolume,
       originalAudioVolume: payload.originalAudioVolume,
@@ -76,4 +78,24 @@ export const handleTranscodeHls: JobHandler = async (job) => {
     });
     throw error;
   }
+};
+
+const resolveSourceUrl = async (payload: VideoProcessingPayload): Promise<string> => {
+  if (payload.sourceKey && payload.sourceKey.startsWith('uploads/')) {
+    try {
+      return await storageService.createSignedReadUrl(payload.sourceKey, 2 * 60 * 60);
+    } catch (error) {
+      logger.warn('Falling back to public video source URL for HLS processing', {
+        postId: payload.postId,
+        sourceKey: payload.sourceKey,
+        error: error instanceof Error ? error.message : String(error),
+      });
+    }
+  }
+
+  if (!payload.sourceUrl) {
+    throw new Error('Video processing source URL is missing');
+  }
+
+  return payload.sourceUrl;
 };

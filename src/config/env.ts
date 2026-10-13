@@ -50,12 +50,12 @@ export const env = {
   },
 
   HLS: {
-    RENDITIONS: (process.env.HLS_RENDITIONS || 'source,2160p,1440p,1080p,720p,480p,360p,240p')
+    RENDITIONS: (process.env.HLS_RENDITIONS || 'source,720p,480p')
       .split(',')
       .map((value) => value.trim())
       .filter(Boolean),
-    FFMPEG_PRESET: process.env.HLS_FFMPEG_PRESET || 'medium',
-    FFMPEG_CRF: parseInt(process.env.HLS_FFMPEG_CRF || '18', 10),
+    FFMPEG_PRESET: process.env.HLS_FFMPEG_PRESET || 'veryfast',
+    FFMPEG_CRF: parseInt(process.env.HLS_FFMPEG_CRF || '23', 10),
     SEGMENT_SECONDS: parseInt(process.env.HLS_SEGMENT_SECONDS || '4', 10),
     FFMPEG_PATH: process.env.FFMPEG_PATH || '',
     FFPROBE_PATH: process.env.FFPROBE_PATH || '',

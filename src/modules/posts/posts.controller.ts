@@ -51,6 +51,36 @@ export class PostController {
     }
   };
 
+  getLikedPosts = async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const userId = (req as any).user.id;
+      const result = await postService.getLikedPosts(new Types.ObjectId(userId), req.query as any);
+      res.status(200).json({
+        status: 'success',
+        message: 'Liked posts retrieved',
+        data: result
+      });
+    } catch (err) {
+      logger.error('Error in getLikedPosts:', err);
+      next(err);
+    }
+  };
+
+  getFollowingFeed = async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const userId = (req as any).user.id;
+      const result = await postService.getFollowingFeed(new Types.ObjectId(userId), req.query as any);
+      res.status(200).json({
+        status: 'success',
+        message: 'Following feed retrieved',
+        data: result
+      });
+    } catch (err) {
+      logger.error('Error in getFollowingFeed:', err);
+      next(err);
+    }
+  };
+
   getGlobalFeed = async (req: Request, res: Response, next: NextFunction) => {
     try {
       const userId = (req as any).user.id;
