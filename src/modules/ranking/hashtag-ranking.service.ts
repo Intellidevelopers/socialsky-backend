@@ -80,8 +80,14 @@ export class HashtagRankingService {
       return c.post;
     });
 
+    const contentCount = (hashtagDoc?.postsCount || 0) + (hashtagDoc?.reelsCount || 0);
     const result = {
-      hashtag: hashtagDoc || null,
+      hashtag: hashtagDoc ? {
+        ...hashtagDoc,
+        postsCount: contentCount,
+        postCount: contentCount,
+        totalPostsCount: contentCount,
+      } : null,
       items: responseItems,
       nextCursor,
       hasMore,

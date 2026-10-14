@@ -89,27 +89,49 @@ export const addDevice = async (userId: string, device: Omit<IDevice, '_id'>, ma
   let existingDevice = device.deviceId ? user.devices.find(d => d.deviceId === device.deviceId) : null;
   
   if (existingDevice) {
-    // Update existing device
-    existingDevice.lastActive = new Date();
-    existingDevice.isCurrent = true;
-    existingDevice.userAgent = device.userAgent;
-    existingDevice.ipAddress = device.ipAddress;
-    await user.save();
-    return existingDevice;
+    const now = new Date();
+    await User.updateOne(
+      { _id: user._id, 'devices._id': existingDevice._id },
+      {
+        $set: {
+          'devices.$.lastActive': now,
+          'devices.$.isCurrent': true,
+          'devices.$.userAgent': device.userAgent || null,
+          'devices.$.ipAddress': device.ipAddress || null,
+          'devices.$.location': device.location || null,
+        },
+      }
+    );
+
+    return {
+      ...(existingDevice.toObject ? existingDevice.toObject() : existingDevice),
+      lastActive: now,
+      isCurrent: true,
+      userAgent: device.userAgent || null,
+      ipAddress: device.ipAddress || null,
+      location: device.location || null,
+    } as IDevice;
   }
 
   // Add new device
   const isFirstDevice = user.devices.length === 0;
-  const newDevice = {
+  const newDevice: IDevice = {
     ...device,
     _id: new Types.ObjectId(),
     isCurrent: markAsCurrent || isFirstDevice,
     isFirstDevice,
     isActivated: isFirstDevice, // First device is auto-activated
   };
-  user.devices.push(newDevice);
-  
-  await user.save();
+
+  // Do not call user.save() here. Some legacy users stored the profile location
+  // as an empty string, while the current schema stores location as an object.
+  // A whole-document save attempts to write location.city into that string and
+  // prevents otherwise valid logins. Updating only devices is migration-safe.
+  await User.updateOne(
+    { _id: user._id },
+    { $push: { devices: newDevice } }
+  );
+
   return newDevice;
 };
 
@@ -130,7 +152,12 @@ export const activateDevice = async (userId: string, deviceId: string): Promise<
   const device = user.devices.find(d => d._id.toString() === deviceId || d.deviceId === deviceId);
   if (!device) return null;
   
-  device.isActivated = true;
-  await user.save();
-  return device;
+  await User.updateOne(
+    { _id: user._id, 'devices._id': device._id },
+    { $set: { 'devices.$.isActivated': true } }
+  );
+  return {
+    ...(device.toObject ? device.toObject() : device),
+    isActivated: true,
+  } as IDevice;
 };

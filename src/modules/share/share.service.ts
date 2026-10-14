@@ -5,6 +5,7 @@ import Post from '../posts/posts.schema';
 import { User } from '../auth/auth.schema';
 import { env } from '../../config/env';
 import { Message, Chat } from '../chat/chat.schema';
+import { Follow } from '../follow/follow.schema';
 import { SocketService } from '../../shared/services/socket.service';
 import { sendPushNotification } from '../../shared/services/push-notification.service';
 import logger from '../../shared/logger';
@@ -43,17 +44,61 @@ const isDuplicateKeyError = (error: unknown) => (
 
 export class ShareService {
   async getSuggestedChats(userId: Types.ObjectId) {
-    const { chats } = await chatRepository.getChats(userId, { page: 1, limit: 20 });
-    
-    return chats.map(chat => {
+    const limit = 10;
+    const { chats } = await chatRepository.getChats(userId, { page: 1, limit });
+    const suggestions: Array<{ chatId: string | null; recipient: any }> = chats.map(chat => {
       const recipient = chat.participants.find(
         (p: any) => p._id.toString() !== userId.toString()
       );
       return {
-        chatId: chat._id,
+        chatId: chat._id.toString(),
         recipient,
       };
-    });
+    }).filter((suggestion: any) => suggestion.recipient);
+
+    if (suggestions.length >= limit) return suggestions;
+
+    const selectedRecipientIds = new Set(suggestions.map((item: any) => item.recipient._id.toString()));
+    const followRows = await Follow.find({
+      $or: [{ follower: userId }, { following: userId }],
+    }).select('follower following').lean();
+    const connectionIds = followRows
+      .map((row: any) => row.follower.toString() === userId.toString() ? row.following : row.follower)
+      .filter((id: Types.ObjectId) => !selectedRecipientIds.has(id.toString()));
+
+    const needed = limit - suggestions.length;
+    const connectedUsers = connectionIds.length > 0
+      ? await User.find({
+          _id: { $in: connectionIds },
+          'privacy.profileDiscovery': { $ne: false },
+        })
+          .select('_id username fullName profilePhoto')
+          .sort({ updatedAt: -1, _id: -1 })
+          .limit(needed)
+          .lean()
+      : [];
+
+    for (const recipient of connectedUsers) {
+      selectedRecipientIds.add(recipient._id.toString());
+      suggestions.push({ chatId: null, recipient });
+    }
+
+    if (suggestions.length < limit) {
+      const discoveryUsers = await User.find({
+        _id: { $nin: [userId.toString(), ...selectedRecipientIds].map((id) => new Types.ObjectId(id)) },
+        'privacy.profileDiscovery': { $ne: false },
+      })
+        .select('_id username fullName profilePhoto')
+        .sort({ updatedAt: -1, _id: -1 })
+        .limit(limit - suggestions.length)
+        .lean();
+
+      for (const recipient of discoveryUsers) {
+        suggestions.push({ chatId: null, recipient });
+      }
+    }
+
+    return suggestions.slice(0, limit);
   }
 
   async shareToChat(

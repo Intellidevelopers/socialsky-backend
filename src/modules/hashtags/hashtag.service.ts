@@ -20,7 +20,10 @@ const incField = (sourceType: SourceType) => {
 
 const withCountAliases = (hashtag: any) => ({
   ...hashtag,
-  postCount: hashtag.postsCount || 0,
+  // Consumers present this as the hashtag's usage count. Reels are posts too
+  // from the user's point of view, so do not hide them behind a separate field.
+  postsCount: (hashtag.postsCount || 0) + (hashtag.reelsCount || 0),
+  postCount: (hashtag.postsCount || 0) + (hashtag.reelsCount || 0),
   totalPostsCount: (hashtag.postsCount || 0) + (hashtag.reelsCount || 0),
 });
 
@@ -51,11 +54,12 @@ export class HashtagService {
       );
       logger.info(`[HashtagService.ensureTags] Updated hashtag:`, result);
     }
-    // Note: hashtag/search caches are NOT invalidated here — they have short TTLs
-    // (120-300s) that naturally handle staleness. Explicit invalidation on every
-    // content creation event was causing 2 SCAN+DEL operations per post/comment/reply.
-    // The trending recompute worker (runs every 15 min) clears hashtag caches after
-    // updating trending scores.
+    // Content creation must be visible immediately in hashtag details and counts.
+    // This cache is process-local, so targeted invalidation is inexpensive.
+    await Promise.all([
+      cacheService.delPattern('hashtags:*', { reason: 'hashtag-content-created', maxKeys: 500 }),
+      cacheService.delPattern('ranking:hashtag:*', { reason: 'hashtag-content-created', maxKeys: 500 }),
+    ]);
   }
 
   async search(query: string, limit = 20) {

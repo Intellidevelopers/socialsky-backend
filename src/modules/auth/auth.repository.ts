@@ -80,7 +80,9 @@ export const updateProfile = async (userId: string, profileData: UpdateProfileDT
     updateData.searchUsername = normalizeSearchText(profileData.username);
   }
 
-  return User.findByIdAndUpdate(userId, updateData, { returnDocument: 'after' });
+  // Set profile location as a complete value. This safely replaces legacy
+  // string locations instead of trying to write `location.city` below one.
+  return User.findByIdAndUpdate(userId, { $set: updateData }, { returnDocument: 'after' });
 };
 
 export const findUsersByIds = async (ids: string[]) => {
