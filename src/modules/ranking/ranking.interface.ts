@@ -39,6 +39,7 @@ export interface RankingQueryOptions {
   cursor?: string;
   limit?: number;
   seed?: number;
+  postId?: string;
   includeDebug?: boolean;
 }
 

@@ -9,7 +9,8 @@ import { candidateService } from './candidate.service';
 import { featureService } from './feature.service';
 import { scoringService } from './scoring.service';
 import { diversityService } from './diversity.service';
-import { ViewerContext, RankedResponse, RankingQueryOptions } from './ranking.interface';
+import { ViewerContext, RankedResponse, RankingQueryOptions, ScoredCandidate } from './ranking.interface';
+import { eligibilityService } from './eligibility.service';
 import { cacheKeys, cacheService } from '../../shared/services/cache.service';
 import logger from '../../shared/logger';
 
@@ -48,7 +49,8 @@ export class RankingService {
     const isAnonymous = !userId;
     const cacheUserId = isAnonymous ? 'anonymous' : userId!.toString();
     const cacheVersion = await cacheService.getNamespaceVersion('feed', cacheUserId);
-    const cacheKey = `ranking:foryou:v${cacheVersion}:${cacheUserId}:${query.cursor || `seed:${seed}`}:${limit}`;
+    const targetPostIdStr = query.postId && Types.ObjectId.isValid(query.postId) ? query.postId : undefined;
+    const cacheKey = `ranking:foryou:v${cacheVersion}:${cacheUserId}:${targetPostIdStr ? `post:${targetPostIdStr}:` : ''}${query.cursor || `seed:${seed}`}:${limit}`;
 
     if (!includeDebug) {
       const cached = await cacheService.getJson(cacheKey);
@@ -73,17 +75,51 @@ export class RankingService {
       }
     }
 
+    // If a specific target post was requested (e.g. viewing post from profile into Home), fetch and score it
+    let initialScored: ScoredCandidate | null = null;
+    if (targetPostIdStr) {
+      try {
+        const initialPost = await Post.findOne({
+          _id: new Types.ObjectId(targetPostIdStr),
+          isDeleted: false,
+        })
+          .populate('user', '_id username fullName profilePhoto')
+          .populate('sound', '_id title artist audioUrl duration')
+          .lean();
+
+        if (
+          initialPost &&
+          eligibilityService.isPostEligible(
+            initialPost,
+            userId ?? undefined,
+            viewerContext.followingIds,
+            viewerContext.blockedUserIds
+          )
+        ) {
+          const features = featureService.extractFeatures(initialPost, viewerContext);
+          initialScored = scoringService.scoreForYouCandidate(initialPost, features, includeDebug);
+        }
+      } catch (err) {
+        logger.warn('Failed to load initial post for ranking feed:', err);
+      }
+    }
+
+    const excludedIds = [
+      ...(viewerContext.recentWatchedPostIds || []),
+      ...(targetPostIdStr ? [targetPostIdStr] : []),
+    ];
+
     // 1. Bounded Candidate Generation (partitioned: fresh 50%, popular 30%, interest 20%)
     const candidates = await candidateService.getForYouCandidates(
       userId,
       viewerContext.interests,
       viewerContext.followingIds,
       viewerContext.blockedUserIds,
-      viewerContext.recentWatchedPostIds || [],
+      excludedIds,
       RANKING_CONFIG.candidateLimits.forYou
     );
 
-    if (candidates.length === 0) {
+    if (candidates.length === 0 && !initialScored) {
       return { items: [], nextCursor: null, hasMore: false };
     }
 
@@ -128,9 +164,17 @@ export class RankingService {
     // 5. Creator & media-type diversity controls across the whole ranked session
     const diversified = diversityService.enforceCreatorDiversity(merged);
     const hashtagDiversified = diversityService.enforceHashtagDiversity(diversified);
-    const finalList = this.deduplicateRankedCandidates(
+    let finalList = this.deduplicateRankedCandidates(
       diversityService.enforceMediaTypeDiversity(hashtagDiversified)
     );
+
+    if (initialScored) {
+      const initialId = initialScored.post._id.toString();
+      finalList = [
+        initialScored,
+        ...finalList.filter((c) => c.post._id.toString() !== initialId),
+      ];
+    }
 
     // 6. Persist ranked IDs in a short-lived feed session and paginate by index.
     // If a v2 session cursor expired before continuation, start the rebuilt,

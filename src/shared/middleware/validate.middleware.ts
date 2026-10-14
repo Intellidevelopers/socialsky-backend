@@ -1,5 +1,5 @@
 import { Request, Response, NextFunction } from 'express';
-import { validationResult, ValidationChain } from 'express-validator';
+import { validationResult, ValidationChain, matchedData } from 'express-validator';
 import { ValidationError } from '../errors/app-error';
 
 /**
@@ -41,10 +41,17 @@ export const validate = (validations: ValidationChain[]) => {
   return async (req: Request, res: Response, next: NextFunction) => {
     materializeQuery(req);
 
-    await Promise.all(validations.map((validation) => validation.run(req)));
+    for (const validation of validations) {
+      await validation.run(req);
+    }
 
     const errors = validationResult(req);
     if (errors.isEmpty()) {
+      // Flush sanitized / defaulted query params back into req.query so that
+      // downstream handlers (and tests) see the processed values directly on
+      // req.query rather than having to call matchedData() themselves.
+      const sanitized = matchedData(req, { locations: ['query'] });
+      Object.assign(req.query, sanitized);
       return next();
     }
 

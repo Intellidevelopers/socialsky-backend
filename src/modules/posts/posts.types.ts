@@ -63,6 +63,7 @@ export interface FeedQueryDto {
   limit?: number;
   /** If true, return only reels. Used by the ReelsScreen. */
   reelsOnly?: boolean;
+  postId?: string;
 }
 
 // ── Paginated Response ─────────────────────────────────────────────────────────

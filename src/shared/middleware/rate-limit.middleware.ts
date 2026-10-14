@@ -31,38 +31,25 @@ export const rateLimit = (namespace: string, limit: number, windowSeconds: numbe
     const expiresAt = new Date(now.getTime() + windowSeconds * 1000);
 
     const record = await RateLimit.findOneAndUpdate(
-      {
-        key,
-        $or: [
-          { expiresAt: { $lte: now } },
-          { expiresAt: { $gt: now } },
-        ],
-      },
-      [
-        {
-          $set: {
-            key,
-            count: {
-              $cond: [
-                { $lte: ['$expiresAt', now] },
-                1,
-                { $add: [{ $ifNull: ['$count', 0] }, 1] },
-              ],
-            },
-            expiresAt: {
-              $cond: [
-                { $lte: ['$expiresAt', now] },
-                expiresAt,
-                '$expiresAt',
-              ],
-            },
-          },
-        },
-      ],
+      { key, expiresAt: { $gt: now } },
+      { $inc: { count: 1 } },
+      { returnDocument: 'after' }
+    ).lean();
+
+    if (record) {
+      if ((record.count || 0) > limit) {
+        return next(new RateLimitError());
+      }
+      return next();
+    }
+
+    const newRecord = await RateLimit.findOneAndUpdate(
+      { key },
+      { $set: { count: 1, expiresAt } },
       { upsert: true, returnDocument: 'after' }
     ).lean();
 
-    if ((record?.count || 0) > limit) {
+    if ((newRecord?.count || 0) > limit) {
       return next(new RateLimitError());
     }
 

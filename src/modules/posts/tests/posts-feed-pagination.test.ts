@@ -69,9 +69,12 @@ const buildPostsApp = (options: { guarded?: boolean; staticRoutes?: boolean } = 
   if (guarded) router.use(authenticate);
 
   if (staticRoutes) {
+    router.get('/', validate(feedQuerySchema), echo('getFeed'));
+    router.get('/me', validate(feedQuerySchema), echo('getMyPosts'));
     router.get('/bookmarked', validate(feedQuerySchema), echo('getBookmarkedPosts'));
     router.get('/liked', validate(feedQuerySchema), echo('getLikedPosts'));
     router.get('/following', validate(feedQuerySchema), echo('getFollowingFeed'));
+    router.get('/global/:type', validate(feedQuerySchema), echo('getGlobalFeed'));
   }
 
   router.get('/:id', validate(postIdParamSchema), echo('getPost'));
@@ -107,6 +110,28 @@ test('GET /posts/following?limit=20&page=1 resolves to the following handler wit
     assert.equal(typeof body.query.limit, 'number');
     assert.equal(body.query.page, 1);
     assert.equal(typeof body.query.page, 'number');
+  });
+});
+
+test('GET /posts/me?limit=20&page=1 resolves to the getMyPosts handler', async () => {
+  await withServer(buildPostsApp(), async (get) => {
+    const { status, body } = await get('/api/v1/posts/me?limit=20&page=1');
+
+    assert.equal(status, 200);
+    assert.equal(body.handler, 'getMyPosts');
+    assert.equal(body.query.limit, 20);
+    assert.equal(body.query.page, 1);
+  });
+});
+
+test('GET /posts/global/trending?limit=25&page=1 resolves to getGlobalFeed handler', async () => {
+  await withServer(buildPostsApp(), async (get) => {
+    const { status, body } = await get('/api/v1/posts/global/trending?limit=25&page=1');
+
+    assert.equal(status, 200);
+    assert.equal(body.handler, 'getGlobalFeed');
+    assert.equal(body.query.limit, 25);
+    assert.equal(body.query.page, 1);
   });
 });
 
@@ -151,6 +176,7 @@ const invalidPaginationCases: Array<{ url: string; field: string }> = [
   { url: '/api/v1/posts/liked?limit=abc&page=1', field: 'limit' },
   { url: '/api/v1/posts/following?limit=20&page=0', field: 'page' },
   { url: '/api/v1/posts/following?limit=20&page=1.5', field: 'page' },
+  { url: '/api/v1/posts/following?limit=20&page=1&postId=invalid-post-id', field: 'postId' },
 ];
 
 for (const { url, field } of invalidPaginationCases) {
@@ -174,6 +200,14 @@ test('limit=50 at the top of the allowed range is accepted', async () => {
   await withServer(buildPostsApp(), async (get) => {
     const { status } = await get('/api/v1/posts/following?limit=50&page=1');
     assert.equal(status, 200);
+  });
+});
+
+test('valid postId is accepted in feed queries', async () => {
+  await withServer(buildPostsApp(), async (get) => {
+    const { status, body } = await get('/api/v1/posts/following?limit=20&page=1&postId=507f1f77bcf86cd799439011');
+    assert.equal(status, 200);
+    assert.equal(body.query.postId, '507f1f77bcf86cd799439011');
   });
 });
 

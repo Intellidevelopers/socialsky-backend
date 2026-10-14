@@ -245,6 +245,7 @@ export class PostService {
     const rankingResult = await rankingService.getForYouFeed(requestingUserId, {
       cursor: query.cursor,
       limit: query.limit,
+      postId: query.postId,
     });
 
     return {
@@ -271,6 +272,7 @@ export class PostService {
     const rankingResult = await rankingService.getForYouFeed(requestingUserId, {
       cursor: query.cursor,
       limit: query.limit,
+      postId: query.postId,
     });
 
     return {

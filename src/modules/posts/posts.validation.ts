@@ -89,21 +89,20 @@ export const createReplySchema = [
 
 export const feedQuerySchema = [
   query('page')
-    .optional()
+    .default(1)
     .isInt({ min: 1 })
     .withMessage('page must be an integer greater than or equal to 1')
-    .toInt()
-    .default(1),
+    .toInt(),
   query('cursor').optional().isString().withMessage('cursor must be a string').trim(),
   query('limit')
-    .optional()
+    .default(10)
     .isInt({ min: 1, max: 50 })
     .withMessage('limit must be an integer between 1 and 50')
-    .toInt()
-    .default(10),
+    .toInt(),
   query('reelsOnly')
     .optional()
     .customSanitizer((v) => v === 'true' || v === true),
+  query('postId').optional().isMongoId().withMessage('Invalid postId'),
 ];
 
 export const postIdParamSchema = [
