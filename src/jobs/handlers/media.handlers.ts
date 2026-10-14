@@ -47,7 +47,6 @@ export const handleTranscodeHls: JobHandler = async (job) => {
     emitVideoProcessing(payload.userId, {
       postId: payload.postId,
       status: 'processing',
-      progress: 80,
     });
 
     const outputPrefix = `posts/reels/${payload.postId}/hls`;
@@ -73,7 +72,6 @@ export const handleTranscodeHls: JobHandler = async (job) => {
     emitVideoProcessing(payload.userId, {
       postId: payload.postId,
       status: 'failed',
-      progress: 100,
       error: error instanceof Error ? error.message : 'Video processing failed',
     });
     throw error;
