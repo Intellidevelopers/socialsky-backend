@@ -73,7 +73,6 @@ export interface IUser extends Document {
   isEmailVerified: boolean;
   pushToken?: string;
   profilePhoto?: string;
-  coverImage?: string;
   bio?: string;
   location?: {
     country: string;

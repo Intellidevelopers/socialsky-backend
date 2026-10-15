@@ -145,6 +145,43 @@ export class CandidateService {
   }
 
   /**
+   * Unranked discovery tail used only after a ranked For You session is close
+   * to exhaustion. It deliberately uses the same visibility and eligibility
+   * rules as ranked candidates, so it cannot leak private, blocked, deleted,
+   * or unprocessed posts into the feed.
+   */
+  async getForYouFallbackCandidates(
+    viewerId: Types.ObjectId | null | undefined,
+    followingIds: Types.ObjectId[] = [],
+    blockedUserIds: Types.ObjectId[] = [],
+    excludedPostIds: string[] = [],
+    limit = 50
+  ): Promise<any[]> {
+    const excludedObjectIds = this.toObjectIds(excludedPostIds);
+    const match: Record<string, any> = {
+      isDeleted: false,
+      mediaProcessingStatus: { $in: ['ready', 'none'] },
+      visibility: viewerId ? { $in: ['public', 'friends'] } : 'public',
+      ...(excludedObjectIds.length ? { _id: { $nin: excludedObjectIds } } : {}),
+      ...(blockedUserIds.length ? { user: { $nin: blockedUserIds } } : {}),
+    };
+
+    const posts = await Post.find(match, CANDIDATE_PROJECTION)
+      .populate('user', '_id username fullName profilePhoto')
+      .populate('sound', '_id title artist audioUrl duration')
+      .sort({ createdAt: -1, _id: -1 })
+      .limit(Math.min(limit, 100))
+      .lean();
+
+    return posts.filter((post) => eligibilityService.isPostEligible(
+      post,
+      viewerId ?? undefined,
+      followingIds,
+      blockedUserIds
+    ));
+  }
+
+  /**
    * Fetch a cached feed-session page by exact post IDs while preserving the
    * precomputed ranking order from the first page request.
    */

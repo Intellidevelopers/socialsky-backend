@@ -171,7 +171,7 @@ API Base: /api/v1/auth
 | `POST` | `/auth/reset-password` | `{ email, otp, password }` | Sets new password. |
 | `GET` | `/auth/check-username?username=xyz`| `username` query | Checks username availability before submission. |
 | `GET` | `/auth/me` | — | Current user full profile, stats, and settings. |
-| `PATCH`| `/auth/profile` | `multipart/form-data` | Updates bio, location, links, `profilePhoto`, `coverImage`. |
+| `PATCH`| `/auth/profile` | `multipart/form-data` | Updates bio, location, links, and `profilePhoto`. |
 | `GET` | `/auth/public-profile/:userId` | `?anonymous=false` | View creator public profile by MongoDB ID. |
 | `GET` | `/auth/public-profile/username/:username` | `?anonymous=false` | View creator public profile by handle. |
 | `GET` | `/auth/viewers` | — | Users who viewed profile recently. |

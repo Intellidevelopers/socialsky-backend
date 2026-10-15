@@ -21,6 +21,7 @@ interface FeedSession {
   seed: number;
   postIds: string[];
   createdAt: string;
+  exhausted?: boolean;
 }
 
 interface ParsedCursor {
@@ -361,6 +362,31 @@ export class RankingService {
       this.getFeedSessionKey(feedType, cacheUserId, cursorState.sessionId)
     );
     if (!session || session.feedType !== feedType) return null;
+
+    // Ranked recommendations are finite. Extend only discovery sessions with
+    // fresh, unseen eligible posts before returning their final page. Following
+    // stays strictly followed-only and is never given a public fallback.
+    const required = cursorState.index + limit + 1;
+    if (feedType === 'for-you' && !session.exhausted && session.postIds.length < required) {
+      const fallbackLimit = Math.max(50, required - session.postIds.length);
+      const fallback = await candidateService.getForYouFallbackCandidates(
+        userId,
+        viewerContext.followingIds,
+        viewerContext.blockedUserIds,
+        [...session.postIds, ...(viewerContext.recentWatchedPostIds || [])],
+        fallbackLimit
+      );
+      const known = new Set(session.postIds);
+      for (const post of fallback) {
+        const id = post?._id?.toString();
+        if (id && !known.has(id)) {
+          known.add(id);
+          session.postIds.push(id);
+        }
+      }
+      if (fallback.length < fallbackLimit) session.exhausted = true;
+      await cacheService.setJson(this.getFeedSessionKey(feedType, cacheUserId, cursorState.sessionId), session, this.getFeedSessionTtl(feedType));
+    }
 
     const pageIds = session.postIds.slice(cursorState.index, cursorState.index + limit + 1);
     const candidates = await candidateService.getCandidatesByIds(

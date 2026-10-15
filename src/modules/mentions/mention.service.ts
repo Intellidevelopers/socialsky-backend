@@ -1,5 +1,6 @@
 import { Types } from 'mongoose';
 import { User } from '../auth/auth.schema';
+import { Follow } from '../follow/follow.schema';
 import { notificationService } from '../notifications/notifications.service';
 import { resolveMentionedUsers } from '../../shared/utils/social-text.util';
 import logger from '../../shared/logger';
@@ -65,18 +66,35 @@ export class MentionService {
   async autocomplete(query: string, actorId: Types.ObjectId, limit = 10) {
     const sanitized = query.replace(/^@/, '').trim();
     const pageSize = Math.min(limit, 20);
-    const filter: any = { _id: { $ne: actorId } };
+    const actor = await User.findById(actorId).select('blockedUsers').lean();
+    const filter: any = {
+      _id: { $ne: actorId, $nin: (actor as any)?.blockedUsers || [] },
+      'privacy.profileDiscovery': { $ne: false },
+      blockedUsers: { $ne: actorId },
+    };
 
     if (sanitized.length > 0) {
       const regex = { $regex: `^${sanitized.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`, $options: 'i' };
       filter.$or = [{ username: regex }, { fullName: regex }];
     }
 
-    return User.find(filter)
-      .select('_id username fullName profilePhoto')
+    const candidates = await User.find(filter)
+      .select('_id username fullName profilePhoto privacy')
       .sort(sanitized ? { username: 1 } : { createdAt: -1 })
-      .limit(pageSize)
+      .limit(pageSize * 3)
       .lean();
+
+    const ids = candidates.map((user: any) => user._id);
+    const followed = await Follow.find({ follower: actorId, following: { $in: ids } })
+      .select('following')
+      .lean();
+    const followedIds = new Set(followed.map((entry: any) => entry.following.toString()));
+
+    return candidates
+      .filter((user: any) => !user.privacy?.privateAccount || followedIds.has(user._id.toString()))
+      .sort((a: any, b: any) => Number(followedIds.has(b._id.toString())) - Number(followedIds.has(a._id.toString())))
+      .slice(0, pageSize)
+      .map(({ privacy: _privacy, ...user }: any) => user);
   }
 }
 

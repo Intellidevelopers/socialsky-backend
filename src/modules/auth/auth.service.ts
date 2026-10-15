@@ -317,7 +317,7 @@ export const checkUsername = async (username: string) => {
 export const updateProfile = async (
   userId: string, 
   profileData: UpdateProfileDTO, 
-  files?: { profilePhoto?: Buffer; coverImage?: Buffer }
+  files?: { profilePhoto?: Buffer }
 ) => {
   const existingUser = await AuthRepository.findUserById(userId);
   if (!existingUser) {
@@ -325,17 +325,14 @@ export const updateProfile = async (
   }
 
   const wasProfileIncomplete = !existingUser.fullName || !existingUser.username;
+  // Legacy clients may still submit this field. Do not persist a banner again.
+  delete (profileData as any).coverImage;
 
   if (files?.profilePhoto) {
     const photoUrl = await uploadToCloudinary(files.profilePhoto, 'profile_photos');
     profileData.profilePhoto = photoUrl;
   }
 
-  if (files?.coverImage) {
-    const coverUrl = await uploadToCloudinary(files.coverImage, 'cover_images');
-    profileData.coverImage = coverUrl;
-  }
-  
   const user = await AuthRepository.updateProfile(userId, profileData);
   if (!user) {
     throw new Error('User not found');
@@ -364,11 +361,9 @@ export const updateProfile = async (
       email: user.email,
       username: user.username,
       profilePhoto: user.profilePhoto,
-      coverImage: user.coverImage,
       bio: user.bio,
       location: user.location,
-      link1: user.link1,
-      link2: user.link2,
+      link1: user.link1 || user.link2 || null,
       interests: user.interests,
     },
   };
@@ -384,9 +379,10 @@ export const getProfile = async (userId: string) => {
     postService.getTotalLikes(new Types.ObjectId(userId)),
     storyRepository.hasActiveStories(new Types.ObjectId(userId))
   ]);
+  const { coverImage: _legacyCoverImage, ...profile } = user.toObject() as any;
   return { 
     user: {
-      ...user.toObject(),
+      ...profile,
       hasStories
     }, 
     stats: {
@@ -427,11 +423,9 @@ export const getPublicProfile = async (userId: string, requestingUserId: string,
       fullName: user.fullName,
       username: user.username,
       profilePhoto: user.profilePhoto,
-      coverImage: user.coverImage,
       bio: user.bio,
       location: user.location,
-      link1: user.link1,
-      link2: user.link2,
+      link1: user.link1 || user.link2 || null,
       interests: user.interests,
       storyNotificationsEnabled,
       hasStories

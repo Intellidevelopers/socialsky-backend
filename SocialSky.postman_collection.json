@@ -479,11 +479,6 @@
                   "key": "profilePhoto",
                   "type": "file",
                   "src": []
-                },
-                {
-                  "key": "coverImage",
-                  "type": "file",
-                  "src": []
                 }
               ]
             },

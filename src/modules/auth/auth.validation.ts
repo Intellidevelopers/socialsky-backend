@@ -56,9 +56,7 @@ export const updateProfileSchema = [
   body('location.state').optional().customSanitizer(v => v === '' ? undefined : v).notEmpty().withMessage('State cannot be empty'),
   body('location.city').optional().customSanitizer(v => v === '' ? undefined : v),
   body('link1').optional().customSanitizer(v => v === '' ? null : v).if(body('link1').exists().notEmpty()).isURL().withMessage('Link 1 must be a valid URL'),
-  body('link2').optional().customSanitizer(v => v === '' ? null : v).if(body('link2').exists().notEmpty()).isURL().withMessage('Link 2 must be a valid URL'),
   body('profilePhoto').optional(),
-  body('coverImage').optional(),
   body('interests')
     .optional()
     .customSanitizer((value) => {

@@ -80,7 +80,6 @@ const userSchema = new Schema<IUser>(
     isEmailVerified: { type: Boolean, default: false },
     pushToken: { type: String, default: null },
     profilePhoto: { type: String, default: null },
-    coverImage: { type: String, default: null },
     bio: { type: String, default: null },
     location: {
       country: { type: String, default: null },

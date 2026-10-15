@@ -41,7 +41,6 @@ router.patch(
   authenticate,
   imageUpload.fields([
     { name: 'profilePhoto', maxCount: 1 },
-    { name: 'coverImage', maxCount: 1 },
   ]),
   validate(updateProfileSchema),
   AuthController.updateProfile

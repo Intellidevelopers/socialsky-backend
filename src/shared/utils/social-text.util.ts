@@ -1,5 +1,6 @@
 import { Types } from 'mongoose';
 import { User } from '../../modules/auth/auth.schema';
+import { Follow } from '../../modules/follow/follow.schema';
 
 export const MENTION_REGEX = /(^|[^\w])@([a-zA-Z0-9_]{3,30})\b/g;
 export const HASHTAG_REGEX = /(^|[^\w])#([a-zA-Z0-9_]{1,80})\b/g;
@@ -38,14 +39,25 @@ export const resolveMentionedUsers = async (
   const usernames = extractMentionUsernames(text);
   if (usernames.length === 0) return [];
 
+  const actor = await User.findById(actorId).select('blockedUsers').lean();
   const users = await User.find({
     username: { $in: usernames },
-    _id: { $ne: actorId },
+    _id: { $ne: actorId, $nin: (actor as any)?.blockedUsers || [] },
+    blockedUsers: { $ne: actorId },
+    'privacy.profileDiscovery': { $ne: false },
   })
-    .select('_id username fullName')
+    .select('_id username fullName privacy')
     .lean();
 
-  return users.map((user: any) => ({
+  const followed = await Follow.find({
+    follower: actorId,
+    following: { $in: users.map((user: any) => user._id) },
+  }).select('following').lean();
+  const followedIds = new Set(followed.map((entry: any) => entry.following.toString()));
+
+  return users.filter((user: any) =>
+    !user.privacy?.privateAccount || followedIds.has(user._id.toString())
+  ).map((user: any) => ({
     _id: user._id,
     username: user.username,
     fullName: user.fullName,

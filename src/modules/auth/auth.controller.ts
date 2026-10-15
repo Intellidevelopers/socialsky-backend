@@ -112,7 +112,6 @@ export const updateProfile = async (req: Request, res: Response, next: NextFunct
     const files = req.files as { [fieldname: string]: Express.Multer.File[] } | undefined;
     
     const profilePhotoBuffer = files?.profilePhoto?.[0]?.buffer;
-    const coverImageBuffer = files?.coverImage?.[0]?.buffer;
     
     // Handle interests if sent as a string (common in multipart/form-data)
     if (typeof req.body.interests === 'string') {
@@ -134,7 +133,6 @@ export const updateProfile = async (req: Request, res: Response, next: NextFunct
 
     const result = await AuthService.updateProfile(userId, req.body, {
       profilePhoto: profilePhotoBuffer,
-      coverImage: coverImageBuffer,
     });
     res.status(200).json({
       status: 'success',

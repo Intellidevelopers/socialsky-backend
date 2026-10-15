@@ -24,7 +24,6 @@ export interface UpdateProfileDTO {
   fullName?: string;
   username?: string;
   profilePhoto?: string;
-  coverImage?: string;
   bio?: string;
   location?: {
     country: string;
@@ -32,7 +31,6 @@ export interface UpdateProfileDTO {
     city?: string;
   };
   link1?: string;
-  link2?: string;
   interests?: string[];
 }
 
