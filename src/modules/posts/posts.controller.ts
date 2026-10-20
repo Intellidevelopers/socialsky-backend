@@ -2,8 +2,12 @@ import { Request, Response, NextFunction } from 'express';
 import { Types } from 'mongoose';
 import { postService } from './posts.service';
 import logger from '../../shared/logger';
+import { textTemplateService } from './templates/text-template.service';
 
 export class PostController {
+  getTextTemplates = async (_req: Request, res: Response) => {
+    res.status(200).json({ status: 'success', message: 'Text templates retrieved', data: { templates: textTemplateService.getTemplates() } });
+  };
   // ── Feed ───────────────────────────────────────────────────────────────────
 
   getFeed = async (req: Request, res: Response, next: NextFunction) => {

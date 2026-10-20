@@ -13,10 +13,21 @@ const ALLOWED_IMAGE_TYPES = [
   'image/x-adobe-dng',
 ];
 const ALLOWED_VIDEO_TYPES = ['video/mp4', 'video/quicktime', 'video/x-msvideo', 'video/webm'];
+const ALLOWED_AUDIO_TYPES = ['audio/mpeg', 'audio/mp3', 'audio/mp4', 'audio/aac', 'audio/wav', 'audio/x-wav', 'audio/ogg', 'audio/webm'];
 
 // ── Size limits ────────────────────────────────────────────────────────────────
 const IMAGE_MAX_SIZE = 10 * 1024 * 1024;  // 10 MB
 const VIDEO_MAX_SIZE = 2 * 1024 * 1024 * 1024; // 2 GB
+const AUDIO_MAX_SIZE = 25 * 1024 * 1024; // 25 MB
+
+export const soundUpload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: AUDIO_MAX_SIZE, files: 1 },
+  fileFilter: (_req, file, cb) => {
+    if (ALLOWED_AUDIO_TYPES.includes(file.mimetype)) cb(null, true);
+    else cb(new Error('Unsupported audio type. Upload MP3, M4A, AAC, WAV, OGG, or WebM audio.') as any);
+  },
+});
 
 // ── Generic post upload (image OR video) ──────────────────────────────────────
 export const postUpload = multer({

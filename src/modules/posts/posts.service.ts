@@ -137,6 +137,7 @@ export class PostService {
       audioSettings: post.audioSettings || { originalAudioVolume: 1, soundVolume: 1 },
       textOverlays:  post.textOverlays || [],
       textTemplateId: post.textTemplateId || null,
+      textStyle: post.textStyle || null,
       visibility:    post.visibility,
       allowComments: post.allowComments ?? true,
       isCommentAllowed: post.allowComments ?? true,
@@ -447,6 +448,7 @@ export class PostService {
       audioSettings,
       textOverlays,
       textTemplateId,
+      textStyle,
       duration,
       thumbnailUrl,
       thumbnails,
@@ -464,11 +466,14 @@ export class PostService {
     let linkedSound: any = null;
     if (soundId) {
       linkedSound = await soundService.getSoundById(soundId);
-      if (linkedSound) {
-        soundService.incrementUsage(soundId).catch((err) =>
-          logger.warn(`Failed to increment sound usage for ${soundId}:`, err)
-        );
-      }
+      if (!linkedSound) throw new Error('Selected sound is unavailable');
+      soundService.assertCanUseSound(linkedSound, userId);
+      soundService.incrementUsage(soundId).catch((err) =>
+        logger.warn(`Failed to increment sound usage for ${soundId}:`, err)
+      );
+    }
+    if (mediaType === 'text' && textTemplateId && !textTemplateService.getTemplateById(textTemplateId)) {
+      throw new Error('Selected text template is unavailable');
     }
 
     const publicUrl = storageService.publicUrl(storageKey);
@@ -516,6 +521,7 @@ export class PostService {
       audioSettings: audioSettings || { originalAudioVolume: 1, soundVolume: 1 },
       textOverlays: textOverlays || [],
       textTemplateId: textTemplateId || null,
+      textStyle: textStyle || null,
       visibility,
       allowComments,
       background,
@@ -575,6 +581,7 @@ export class PostService {
       audioSettings,
       textOverlays,
       textTemplateId,
+      textStyle,
     } = dto;
 
     // Everything published defaults to Home content (isReel = true)
@@ -591,11 +598,14 @@ export class PostService {
     let linkedSound: any = null;
     if (soundId) {
       linkedSound = await soundService.getSoundById(soundId);
-      if (linkedSound) {
-        soundService.incrementUsage(soundId).catch((err) =>
-          logger.warn(`Failed to increment sound usage for ${soundId}:`, err)
-        );
-      }
+      if (!linkedSound) throw new Error('Selected sound is unavailable');
+      soundService.assertCanUseSound(linkedSound, userId);
+      soundService.incrementUsage(soundId).catch((err) =>
+        logger.warn(`Failed to increment sound usage for ${soundId}:`, err)
+      );
+    }
+    if (mediaType === 'text' && textTemplateId && !textTemplateService.getTemplateById(textTemplateId)) {
+      throw new Error('Selected text template is unavailable');
     }
 
     const mediaItems: IMedia[] = [];
@@ -746,6 +756,7 @@ export class PostService {
       audioSettings: audioSettings || { originalAudioVolume: 1, soundVolume: 1 },
       textOverlays: textOverlays || [],
       textTemplateId: textTemplateId || (mediaType === 'text' ? 'minimal' : null),
+      textStyle: mediaType === 'text' ? (textStyle || null) : null,
       visibility,
       allowComments,
       background,

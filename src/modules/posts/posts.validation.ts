@@ -21,6 +21,10 @@ export const createPostSchema = [
     return v;
   }),
   body('textTemplateId').optional().trim().isString(),
+  body('textStyle').optional().customSanitizer((v) => {
+    if (typeof v === 'string') { try { return JSON.parse(v); } catch { return null; } }
+    return v;
+  }).custom((v) => v === null || (typeof v === 'object' && !Array.isArray(v))).withMessage('Invalid text style'),
   body('visibility').optional().isIn(visibilityEnum).withMessage('Invalid visibility'),
   body('allowComments')
     .optional()
@@ -51,6 +55,10 @@ export const completeSignedUploadSchema = [
     return v;
   }),
   body('textTemplateId').optional().trim().isString(),
+  body('textStyle').optional().customSanitizer((v) => {
+    if (typeof v === 'string') { try { return JSON.parse(v); } catch { return null; } }
+    return v;
+  }).custom((v) => v === null || (typeof v === 'object' && !Array.isArray(v))).withMessage('Invalid text style'),
   body('visibility').optional().isIn(visibilityEnum).withMessage('Invalid visibility'),
   body('allowComments')
     .optional()

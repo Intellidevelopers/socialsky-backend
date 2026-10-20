@@ -18,6 +18,7 @@ export interface CreatePostDto {
   // In-Content Text Overlays & Visual Templates
   textOverlays?: ITextOverlay[];
   textTemplateId?: string;
+  textStyle?: Record<string, unknown>;
 
   visibility?: Visibility;
   allowComments?: boolean;

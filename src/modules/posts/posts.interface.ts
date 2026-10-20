@@ -138,6 +138,7 @@ export interface IPost extends Document {
   // In-Content Text Overlays & Visual Templates
   textOverlays?: ITextOverlay[];
   textTemplateId?: string | null;
+  textStyle?: Record<string, unknown> | null;
 
   // Visibility
   visibility: Visibility;
@@ -226,6 +227,7 @@ export interface IPopulatedPost {
   audioSettings?: IAudioSettings;
   textOverlays?: ITextOverlay[];
   textTemplateId?: string | null;
+  textStyle?: Record<string, unknown> | null;
   visibility: Visibility;
   allowComments: boolean;
   isCommentAllowed: boolean;

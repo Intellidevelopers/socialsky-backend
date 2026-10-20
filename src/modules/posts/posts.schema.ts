@@ -227,6 +227,9 @@ const PostSchema = new Schema<IPost>(
       type: String,
       default: null,
     },
+    // Versioned, renderer-safe text-card configuration. Kept alongside the
+    // template id so existing text posts continue to render with defaults.
+    textStyle: { type: Schema.Types.Mixed, default: null },
 
     // Visibility: matches PostScreen dropdown (public / friends / private)
     visibility: {
@@ -349,6 +352,12 @@ PostSchema.virtual('thumbnail').get(function () {
 // ── Compound indexes for feed & ranking queries ───────────────────────────────
 PostSchema.pre('validate', function () {
   this.searchText = normalizeSearchText(this.text);
+});
+
+// Feed, detail, and ranking consumers all need the same sound playback contract.
+// Populate the safe playback metadata rather than leaking uploader ownership.
+PostSchema.pre(/^find/, function () {
+  this.populate('sound', '_id title artist audioUrl coverUrl duration source');
 });
 
 PostSchema.index({ user: 1, createdAt: -1 });
