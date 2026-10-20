@@ -113,7 +113,9 @@ export class SoundService {
 
   async getTrending(limit = 15, userId?: Types.ObjectId): Promise<ISound[]> {
     await this.ensureSeeded();
-    const filter = userId ? { $or: [{ source: { $ne: 'upload' } }, { owner: userId }] } : { source: { $ne: 'upload' } };
+    const filter: Record<string, any> = userId
+      ? { $or: [{ source: { $ne: 'upload' as const } }, { owner: userId }] }
+      : { source: { $ne: 'upload' as const } };
     return Sound.find(filter)
       .sort({ usageCount: -1, updatedAt: -1 })
       .limit(Math.min(limit, 30))

@@ -357,7 +357,9 @@ PostSchema.pre('validate', function () {
 // Feed, detail, and ranking consumers all need the same sound playback contract.
 // Populate the safe playback metadata rather than leaking uploader ownership.
 PostSchema.pre(/^find/, function () {
-  this.populate('sound', '_id title artist audioUrl coverUrl duration source');
+  // Mongoose exposes a union of query hook types here; all find queries support
+  // populate, but the generic signatures are not mutually callable in TS 6.
+  (this as any).populate('sound', '_id title artist audioUrl coverUrl duration source');
 });
 
 PostSchema.index({ user: 1, createdAt: -1 });
