@@ -30,6 +30,7 @@ export interface IMessage extends Document {
   createdAt: Date;
   updatedAt: Date;
   tempId?: string;
+  metadata?: { shareType: 'post' | 'reel' | 'profile'; shareTargetId: string };
 }
 
 export interface IChat extends Document {
@@ -78,6 +79,7 @@ export interface IPopulatedMessage {
   createdAt: Date;
   updatedAt: Date;
   tempId?: string;
+  metadata?: { shareType: 'post' | 'reel' | 'profile'; shareTargetId: string };
 }
 
 export interface IPopulatedChat {

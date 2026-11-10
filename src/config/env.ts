@@ -6,6 +6,9 @@ dotenv.config({ path: path.join(__dirname, '../../.env') });
 export const env = {
   NODE_ENV: process.env.NODE_ENV || 'development',
   PORT: parseInt(process.env.PORT || '8080', 10),
+  // Bind explicitly to every IPv4 interface for physical-device development.
+  // Production deployments can still provide a more restrictive HOST.
+  HOST: process.env.HOST || '0.0.0.0',
   FRONTEND_URL: process.env.FRONTEND_URL || 'http://localhost:3000',
 
   DB_URI: process.env.DB_URI || '',

@@ -62,6 +62,18 @@ export class RankingController {
     }
   };
 
+  dismissRecommendedCreator = async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      await recommendationService.dismissRecommendedCreator(
+        new Types.ObjectId((req as any).user.id),
+        String(req.params.creatorId)
+      );
+      res.status(204).send();
+    } catch (err) {
+      next(err);
+    }
+  };
+
   getRecommendedContent = async (req: Request, res: Response, next: NextFunction) => {
     try {
       const userId = (req as any).user.id;

@@ -4,6 +4,10 @@
  * are centralized here. Never scatter magic numbers in ranking services.
  */
 export const RANKING_CONFIG = {
+  // Bump whenever feed selection behavior changes so short-lived cached pages
+  // from a previous algorithm cannot keep serving an obsolete empty result.
+  feedAlgorithmVersion: 2,
+
   // For You Feed Weights (sum should be normalized around 1.0)
   weights: {
     watch: 0.28,        // Watch time ratio (0.0 - 1.0)

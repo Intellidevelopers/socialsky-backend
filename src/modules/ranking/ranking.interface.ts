@@ -23,6 +23,12 @@ export interface ScoredCandidate {
   baseScore: number;
   finalScore: number;
   isExploration: boolean;
+  /**
+   * True for the safe discovery tail added only after the primary feed pool is
+   * exhausted. Consumers still receive the normal post contract; this flag is
+   * used internally to keep those items behind primary recommendations.
+   */
+  isFallback?: boolean;
   debugDetails?: Record<string, number>;
 }
 

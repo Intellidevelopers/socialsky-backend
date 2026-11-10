@@ -91,6 +91,7 @@ const userSchema = new Schema<IUser>(
     interests: { type: [String], default: [] },
     storyNotificationsFrom: [{ type: Schema.Types.ObjectId, ref: 'User' }],
     blockedUsers: [{ type: Schema.Types.ObjectId, ref: 'User' }],
+    dismissedSuggestions: [{ type: Schema.Types.ObjectId, ref: 'User' }],
     
     privacy: { type: privacySettingsSchema, default: () => ({}) },
     passwordSecurity: { type: passwordSecuritySchema, default: () => ({}) },

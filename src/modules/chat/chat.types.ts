@@ -7,6 +7,7 @@ export interface SendMessageDto {
   replyToId?: string;
   forwardFromMessageId?: string;
   tempId?: string;
+  metadata?: { shareType: 'post' | 'reel' | 'profile'; shareTargetId: string } | string;
 }
 
 export interface ChatQueryDto {

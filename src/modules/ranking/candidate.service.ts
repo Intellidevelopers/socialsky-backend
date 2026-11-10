@@ -145,10 +145,10 @@ export class CandidateService {
   }
 
   /**
-   * Unranked discovery tail used only after a ranked For You session is close
-   * to exhaustion. It deliberately uses the same visibility and eligibility
-   * rules as ranked candidates, so it cannot leak private, blocked, deleted,
-   * or unprocessed posts into the feed.
+   * Low-priority discovery tail used after a primary recommendation pool is
+   * exhausted. It deliberately uses the same visibility and eligibility rules
+   * as ranked candidates, so it cannot leak private, blocked, deleted, or
+   * unprocessed posts into any feed.
    */
   async getForYouFallbackCandidates(
     viewerId: Types.ObjectId | null | undefined,

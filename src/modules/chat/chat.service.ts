@@ -238,7 +238,7 @@ export class ChatService {
     dto: SendMessageDto,
     files?: Express.Multer.File[]
   ): Promise<IPopulatedMessage> {
-    let { chatId, recipientId, text, replyToId, forwardFromMessageId, tempId } = dto;
+    let { chatId, recipientId, text, replyToId, forwardFromMessageId, tempId, metadata } = dto;
 
     // Normalize empty strings or "null"/"undefined" strings from multipart/form-data
     if (chatId === 'null' || chatId === 'undefined' || chatId === '') chatId = undefined;
@@ -246,6 +246,7 @@ export class ChatService {
     if (replyToId === 'null' || replyToId === 'undefined' || replyToId === '') replyToId = undefined;
     if (forwardFromMessageId === 'null' || forwardFromMessageId === 'undefined' || forwardFromMessageId === '') forwardFromMessageId = undefined;
     if (tempId === 'null' || tempId === 'undefined' || tempId === '') tempId = undefined;
+    const parsedMetadata = typeof metadata === 'string' ? JSON.parse(metadata) : metadata;
 
     let chat: IChat | null = null;
 
@@ -312,6 +313,7 @@ export class ChatService {
       chat: chatObjectId,
       sender: userId,
       text: text,
+      metadata: parsedMetadata,
       media: mediaItems,
       replyTo: replyToId ? new Types.ObjectId(replyToId) : undefined,
       forwardFrom: forwardFrom,

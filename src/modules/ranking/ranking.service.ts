@@ -51,7 +51,7 @@ export class RankingService {
     const cacheUserId = isAnonymous ? 'anonymous' : userId!.toString();
     const cacheVersion = await cacheService.getNamespaceVersion('feed', cacheUserId);
     const targetPostIdStr = query.postId && Types.ObjectId.isValid(query.postId) ? query.postId : undefined;
-    const cacheKey = `ranking:foryou:v${cacheVersion}:${cacheUserId}:${targetPostIdStr ? `post:${targetPostIdStr}:` : ''}${query.cursor || `seed:${seed}`}:${limit}`;
+    const cacheKey = `ranking:foryou:a${RANKING_CONFIG.feedAlgorithmVersion}:v${cacheVersion}:${cacheUserId}:${targetPostIdStr ? `post:${targetPostIdStr}:` : ''}${query.cursor || `seed:${seed}`}:${limit}`;
 
     if (!includeDebug) {
       const cached = await cacheService.getJson(cacheKey);
@@ -120,7 +120,19 @@ export class RankingService {
       RANKING_CONFIG.candidateLimits.forYou
     );
 
-    if (candidates.length === 0 && !initialScored) {
+    // A user can exhaust the normal pool simply by watching every recent or
+    // highly-ranked post. Reintroduce eligible discovery content as a lower
+    // priority tail instead of returning an empty feed. We intentionally do
+    // not exclude watch history from the fallback: it is appended only after
+    // the normal, unseen pool and is therefore never allowed to displace it.
+    const fallbackCandidates = await this.getLowPriorityFallbackCandidates(
+      userId,
+      viewerContext,
+      candidates.map((post) => post._id.toString()),
+      Math.max(limit + 1, RANKING_CONFIG.candidateLimits.forYou - candidates.length)
+    );
+
+    if (candidates.length === 0 && fallbackCandidates.length === 0 && !initialScored) {
       return { items: [], nextCursor: null, hasMore: false };
     }
 
@@ -129,6 +141,14 @@ export class RankingService {
       const features = featureService.extractFeatures(post, viewerContext);
       return scoringService.scoreForYouCandidate(post, features, includeDebug);
     });
+    const fallbackScored = fallbackCandidates.map(post => ({
+      ...scoringService.scoreForYouCandidate(
+        post,
+        featureService.extractFeatures(post, viewerContext),
+        includeDebug
+      ),
+      isFallback: true,
+    }));
 
     // 3. Sort by final score descending
     scored.sort((a, b) => b.finalScore - a.finalScore);
@@ -168,6 +188,11 @@ export class RankingService {
     let finalList = this.deduplicateRankedCandidates(
       diversityService.enforceMediaTypeDiversity(hashtagDiversified)
     );
+
+    // Keep the fallback behind primary recommendations even if an old post's
+    // historical engagement score is high. It exists to keep the feed useful,
+    // not to displace current personalized recommendations.
+    finalList = this.deduplicateRankedCandidates([...finalList, ...fallbackScored]);
 
     if (initialScored) {
       const initialId = initialScored.post._id.toString();
@@ -215,7 +240,7 @@ export class RankingService {
     const { seed } = cursorState;
     const cacheUserId = userId ? userId.toString() : 'anonymous';
     const cacheVersion = await cacheService.getNamespaceVersion('feed', cacheUserId);
-    const cacheKey = `ranking:following:v${cacheVersion}:${cacheUserId}:${query.cursor || `seed:${seed}`}:${limit}`;
+    const cacheKey = `ranking:following:a${RANKING_CONFIG.feedAlgorithmVersion}:v${cacheVersion}:${cacheUserId}:${query.cursor || `seed:${seed}`}:${limit}`;
 
     // Anonymous users have no Following list
     if (!userId) {
@@ -228,10 +253,6 @@ export class RankingService {
     }
 
     const viewerContext = await this.buildViewerContext(userId);
-
-    if (viewerContext.followingIds.length === 0) {
-      return { items: [], nextCursor: null, hasMore: false };
-    }
 
     if (!includeDebug && cursorState.sessionId) {
       const sessionPage = await this.getFeedSessionPage(
@@ -257,7 +278,17 @@ export class RankingService {
       RANKING_CONFIG.candidateLimits.following
     );
 
-    if (candidates.length === 0) {
+    // Following content remains first. When the account follows nobody or
+    // every followed post has been consumed, use the same safe, low-priority
+    // discovery tail so the Friends/Following feed does not go blank.
+    const fallbackCandidates = await this.getLowPriorityFallbackCandidates(
+      userId,
+      viewerContext,
+      candidates.map((post) => post._id.toString()),
+      Math.max(limit + 1, RANKING_CONFIG.candidateLimits.following - candidates.length)
+    );
+
+    if (candidates.length === 0 && fallbackCandidates.length === 0) {
       return { items: [], nextCursor: null, hasMore: false };
     }
 
@@ -266,6 +297,14 @@ export class RankingService {
       const features = featureService.extractFeatures(post, viewerContext);
       return scoringService.scoreFollowingCandidate(post, features, includeDebug);
     });
+    const fallbackScored = fallbackCandidates.map(post => ({
+      ...scoringService.scoreForYouCandidate(
+        post,
+        featureService.extractFeatures(post, viewerContext),
+        includeDebug
+      ),
+      isFallback: true,
+    }));
 
     // 3. Sort
     scored.sort((a, b) => b.finalScore - a.finalScore);
@@ -275,6 +314,10 @@ export class RankingService {
     const hashtagDiversified = this.deduplicateRankedCandidates(
       diversityService.enforceHashtagDiversity(diversified)
     );
+    const rankedCandidates = this.deduplicateRankedCandidates([
+      ...hashtagDiversified,
+      ...fallbackScored,
+    ]);
 
     // 5. Persist ranked IDs in a short-lived feed session and paginate by index.
     const pageStartIndex = cursorState.sessionId ? 0 : cursorState.index;
@@ -284,7 +327,7 @@ export class RankingService {
       seed,
       pageStartIndex,
       limit,
-      hashtagDiversified,
+      rankedCandidates,
       userId,
       includeDebug
     );
@@ -363,11 +406,11 @@ export class RankingService {
     );
     if (!session || session.feedType !== feedType) return null;
 
-    // Ranked recommendations are finite. Extend only discovery sessions with
-    // fresh, unseen eligible posts before returning their final page. Following
-    // stays strictly followed-only and is never given a public fallback.
+    // Ranked recommendations are finite. Extend either feed with eligible
+    // low-priority discovery content before returning its final page. Primary
+    // followed content is always ranked first when it exists.
     const required = cursorState.index + limit + 1;
-    if (feedType === 'for-you' && !session.exhausted && session.postIds.length < required) {
+    if (!session.exhausted && session.postIds.length < required) {
       const fallbackLimit = Math.max(50, required - session.postIds.length);
       const fallback = await candidateService.getForYouFallbackCandidates(
         userId,
@@ -407,6 +450,29 @@ export class RankingService {
       nextCursor,
       hasMore,
     };
+  }
+
+  /**
+   * Fetch safe discovery candidates after the normal pool has run out. The
+   * exclusion list only contains posts already selected for this response or
+   * session; recent watch history is intentionally not included so a long-time
+   * user can still receive a low-priority feed rather than an empty one.
+   */
+  private async getLowPriorityFallbackCandidates(
+    userId: Types.ObjectId | null | undefined,
+    viewerContext: ViewerContext,
+    excludedPostIds: string[],
+    limit: number
+  ): Promise<any[]> {
+    if (limit <= 0) return [];
+
+    return candidateService.getForYouFallbackCandidates(
+      userId,
+      viewerContext.followingIds,
+      viewerContext.blockedUserIds,
+      excludedPostIds,
+      limit
+    );
   }
 
   private async paginateRankedCandidates(

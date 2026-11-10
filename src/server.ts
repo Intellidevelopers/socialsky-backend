@@ -26,8 +26,8 @@ const startServer = async () => {
 
     const PORT = env.PORT || 8080;
 
-    server.listen(PORT, () => {
-      logger.info(`Server is running on port ${PORT}`);
+    server.listen(PORT, env.HOST, () => {
+      logger.info(`Server is running on http://${env.HOST}:${PORT}`);
     });
   } catch (error) {
     logger.error('Error starting server:', error);

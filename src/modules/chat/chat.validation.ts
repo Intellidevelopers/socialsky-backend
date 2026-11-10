@@ -13,6 +13,11 @@ export const sendMessageSchema = [
   body('replyToId').optional().isMongoId().withMessage('Invalid reply message ID'),
   body('forwardFromMessageId').optional().isMongoId().withMessage('Invalid forward message ID'),
   body('tempId').optional().isString().withMessage('Invalid temp ID'),
+  body('metadata').optional().custom((value) => {
+    const parsed = typeof value === 'string' ? JSON.parse(value) : value;
+    if (!parsed || !['post', 'reel', 'profile'].includes(parsed.shareType) || !parsed.shareTargetId) throw new Error('Invalid share metadata');
+    return true;
+  }),
 ];
 
 export const chatQuerySchema = [

@@ -12,6 +12,7 @@ router.get('/following', rankingController.getFollowing);
 
 // Recommendations
 router.get('/recommendations/creators', rankingController.getRecommendedCreators);
+router.delete('/recommendations/creators/:creatorId', rankingController.dismissRecommendedCreator);
 router.get('/recommendations/content/:postId', rankingController.getRecommendedContent);
 
 export default router;

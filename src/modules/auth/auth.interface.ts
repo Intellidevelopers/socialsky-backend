@@ -84,6 +84,7 @@ export interface IUser extends Document {
   interests?: string[];
   storyNotificationsFrom?: Types.ObjectId[];
   blockedUsers?: Types.ObjectId[];
+  dismissedSuggestions?: Types.ObjectId[];
   
   privacy: IPrivacySettings;
   passwordSecurity: IPasswordSecurity;

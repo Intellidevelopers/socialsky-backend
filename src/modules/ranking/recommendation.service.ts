@@ -20,6 +20,18 @@ interface RecommendedCreator {
 }
 
 export class RecommendationService {
+  async dismissRecommendedCreator(viewerId: Types.ObjectId, creatorId: string): Promise<void> {
+    if (!Types.ObjectId.isValid(creatorId)) {
+      const error: any = new Error('Invalid creator ID');
+      error.statusCode = 400;
+      throw error;
+    }
+
+    await User.findByIdAndUpdate(viewerId, {
+      $addToSet: { dismissedSuggestions: new Types.ObjectId(creatorId) },
+    });
+  }
+
   /**
    * Recommend creators the viewer might want to follow.
    * Signals: mutual connections (follows-of-follows), interest overlap, content quality.
@@ -29,14 +41,15 @@ export class RecommendationService {
     limit = 10
   ): Promise<RecommendedCreator[]> {
     const cacheKey = `ranking:rec:creators:${viewerId.toString()}:${limit}`;
+    const viewerDoc = await User.findById(viewerId).select('interests blockedUsers dismissedSuggestions').lean();
+    const dismissedIds = ((viewerDoc as any)?.dismissedSuggestions || []).map((id: any) => id.toString());
     const cached = await cacheService.getJson(cacheKey);
-    if (cached) return cached as RecommendedCreator[];
+    if (cached) {
+      return (cached as RecommendedCreator[]).filter((creator) => !dismissedIds.includes(creator.user._id.toString()));
+    }
 
     // Fetch viewer data
-    const [viewerFollowing, viewerDoc] = await Promise.all([
-      Follow.find({ follower: viewerId }).select('following').lean(),
-      User.findById(viewerId).select('interests blockedUsers').lean(),
-    ]);
+    const viewerFollowing = await Follow.find({ follower: viewerId }).select('following').lean();
 
     const followingIds = viewerFollowing.map((f: any) => f.following.toString());
     const viewerInterests: string[] = (viewerDoc as any)?.interests || [];
@@ -44,7 +57,7 @@ export class RecommendationService {
 
     if (followingIds.length === 0) {
       // Cold-start: return globally popular creators not already followed
-      const popularCreators = await this.getPopularCreators(viewerId, blockedIds, limit);
+      const popularCreators = await this.getPopularCreators(viewerId, [...blockedIds, ...dismissedIds], limit);
       await cacheService.setJson(cacheKey, popularCreators, RANKING_CONFIG.cacheTtl.recommendations);
       return popularCreators;
     }
@@ -57,6 +70,7 @@ export class RecommendationService {
           ...followingIds,
           viewerId.toString(),
           ...blockedIds,
+          ...dismissedIds,
         ],
       },
     })
@@ -72,7 +86,7 @@ export class RecommendationService {
     }
 
     if (connectionFreq.size === 0) {
-      const popularCreators = await this.getPopularCreators(viewerId, blockedIds, limit);
+      const popularCreators = await this.getPopularCreators(viewerId, [...blockedIds, ...dismissedIds], limit);
       await cacheService.setJson(cacheKey, popularCreators, RANKING_CONFIG.cacheTtl.recommendations);
       return popularCreators;
     }
