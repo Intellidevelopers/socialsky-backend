@@ -12,6 +12,12 @@ export const storyIdParamSchema = [
   param('storyId').isMongoId().withMessage('Invalid story ID'),
 ];
 
+export const storyInteractionSchema = [
+  ...storyIdParamSchema,
+  body('action').isIn(['reply', 'like']).withMessage('Invalid story action'),
+  body('text').if(body('action').equals('reply')).trim().notEmpty().isLength({ max: 1000 }).withMessage('Reply must be between 1 and 1000 characters'),
+];
+
 export const userIdParamSchema = [
   param('userId').isMongoId().withMessage('Invalid user ID'),
 ];

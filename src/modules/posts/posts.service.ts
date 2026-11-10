@@ -315,6 +315,30 @@ export class PostService {
     };
   }
 
+  async getFriendsFeed(
+    requestingUserId: Types.ObjectId,
+    query: FeedQueryDto
+  ): Promise<any> {
+    const rankingResult = await rankingService.getFriendsFeed(requestingUserId, {
+      cursor: query.cursor,
+      limit: query.limit,
+    });
+
+    return {
+      posts: rankingResult.items,
+      nextCursor: rankingResult.nextCursor,
+      hasNextPage: rankingResult.hasMore,
+      pagination: {
+        cursor: query.cursor || null,
+        nextCursor: rankingResult.nextCursor,
+        limit: query.limit || 12,
+        hasNextPage: rankingResult.hasMore,
+      },
+      currentVideo: rankingResult.items[0] || null,
+      preloadVideos: rankingResult.items.slice(1, 3),
+    };
+  }
+
   async getUserPosts(
     userId: Types.ObjectId,
     query: FeedQueryDto

@@ -6,6 +6,7 @@ import { postUpload } from '../../shared/middleware/upload.middleware';
 import {
   createStorySchema,
   storyIdParamSchema,
+  storyInteractionSchema,
   userIdParamSchema,
   toggleNotificationsSchema,
 } from './story.validation';
@@ -28,6 +29,12 @@ router.post(
   '/:storyId/seen',
   validate(storyIdParamSchema),
   storyController.markAsSeen
+);
+
+router.post(
+  '/:storyId/interactions',
+  validate(storyInteractionSchema),
+  storyController.sendInteraction
 );
 
 router.post(

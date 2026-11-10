@@ -1,5 +1,6 @@
 import { Types } from 'mongoose';
 import Post from '../posts/posts.schema';
+import { Follow } from '../follow/follow.schema';
 import { RANKING_CONFIG } from './ranking.config';
 import { eligibilityService } from './eligibility.service';
 
@@ -136,6 +137,52 @@ export class CandidateService {
       .populate('user', '_id username fullName profilePhoto')
       .populate('sound', '_id title artist audioUrl duration')
       .sort({ createdAt: -1 })
+      .limit(limit)
+      .lean();
+
+    return posts.filter(post =>
+      eligibilityService.isPostEligible(post, viewerId, followingIds, blockedUserIds)
+    );
+  }
+
+  /**
+   * Mutual follows are SocialSky friends. Keep this distinct from Following:
+   * a creator appears here only when both accounts follow one another.
+   */
+  async getFriendsCandidates(
+    viewerId: Types.ObjectId,
+    followingIds: Types.ObjectId[],
+    blockedUserIds: Types.ObjectId[] = [],
+    excludedPostIds: string[] = [],
+    limit: number = RANKING_CONFIG.candidateLimits.following
+  ): Promise<any[]> {
+    if (followingIds.length === 0) return [];
+
+    const mutualFollows = await Follow.find({
+      follower: { $in: followingIds },
+      following: viewerId,
+    }).select('follower').lean();
+
+    const friendIds = mutualFollows
+      .map((relationship: any) => relationship.follower as Types.ObjectId)
+      .filter((id: Types.ObjectId) => !blockedUserIds.some((blocked) => blocked.toString() === id.toString()));
+
+    if (friendIds.length === 0) return [];
+
+    const excludedObjectIds = this.toObjectIds(excludedPostIds);
+    const posts = await Post.find(
+      {
+        user: { $in: friendIds },
+        isDeleted: false,
+        visibility: { $in: ['public', 'friends'] },
+        mediaProcessingStatus: { $in: ['ready', 'none'] },
+        ...(excludedObjectIds.length > 0 ? { _id: { $nin: excludedObjectIds } } : {}),
+      },
+      CANDIDATE_PROJECTION
+    )
+      .populate('user', '_id username fullName profilePhoto')
+      .populate('sound', '_id title artist audioUrl duration')
+      .sort({ createdAt: -1, _id: -1 })
       .limit(limit)
       .lean();
 

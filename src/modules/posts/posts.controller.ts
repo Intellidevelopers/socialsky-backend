@@ -85,6 +85,21 @@ export class PostController {
     }
   };
 
+  getFriendsFeed = async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const userId = (req as any).user.id;
+      const result = await postService.getFriendsFeed(new Types.ObjectId(userId), req.query as any);
+      res.status(200).json({
+        status: 'success',
+        message: 'Friends feed retrieved',
+        data: result,
+      });
+    } catch (err) {
+      logger.error('Error in getFriendsFeed:', err);
+      next(err);
+    }
+  };
+
   getGlobalFeed = async (req: Request, res: Response, next: NextFunction) => {
     try {
       const userId = (req as any).user.id;

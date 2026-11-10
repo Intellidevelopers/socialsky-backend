@@ -354,13 +354,20 @@ export class ChatService {
     for (const recipientId of recipients) {
       const recipient = await authRepository.findUserById(recipientId.toString());
       if (recipient?.pushToken) {
+        const isStoryInteraction = parsedMetadata?.shareType === 'story';
+        const storyAction = parsedMetadata?.storyAction;
         const title = sender?.fullName || sender?.username || 'New Message';
-        const body = text || (forwardFrom ? 'Forwarded a message' : mediaItems.length > 0 ? 'Sent an attachment' : 'New message');
+        const body = isStoryInteraction
+          ? storyAction === 'like'
+            ? `${sender?.fullName || sender?.username || 'Someone'} liked your story ❤️`
+            : `${sender?.fullName || sender?.username || 'Someone'} replied to your story${text ? `: ${text}` : ''}`
+          : text || (forwardFrom ? 'Forwarded a message' : mediaItems.length > 0 ? 'Sent an attachment' : 'New message');
         
         sendPushNotification(recipient.pushToken, title, body, {
-          type: 'chat_message',
+          type: isStoryInteraction ? `story_${storyAction}` : 'chat_message',
           chatId,
           messageId: message._id.toString(),
+          storyId: isStoryInteraction ? parsedMetadata.shareTargetId : undefined,
         }).catch(err => logger.error('[Chat] Push error:', err));
       }
     }

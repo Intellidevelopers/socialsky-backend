@@ -45,6 +45,7 @@ router.get('/me', validate(feedQuerySchema), postController.getMyPosts);
 router.get('/bookmarked', validate(feedQuerySchema), postController.getBookmarkedPosts);
 router.get('/liked', validate(feedQuerySchema), postController.getLikedPosts);
 router.get('/following', validate(feedQuerySchema), postController.getFollowingFeed);
+router.get('/friends', validate(feedQuerySchema), postController.getFriendsFeed);
 router.get('/text-templates', postController.getTextTemplates);
 
 router.get('/global/:type', validate([...globalFeedParamSchema, ...feedQuerySchema]), postController.getGlobalFeed);

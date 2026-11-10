@@ -6,7 +6,7 @@
 export const RANKING_CONFIG = {
   // Bump whenever feed selection behavior changes so short-lived cached pages
   // from a previous algorithm cannot keep serving an obsolete empty result.
-  feedAlgorithmVersion: 2,
+  feedAlgorithmVersion: 3,
 
   // For You Feed Weights (sum should be normalized around 1.0)
   weights: {

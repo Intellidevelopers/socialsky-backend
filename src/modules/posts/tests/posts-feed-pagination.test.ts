@@ -74,6 +74,7 @@ const buildPostsApp = (options: { guarded?: boolean; staticRoutes?: boolean } = 
     router.get('/bookmarked', validate(feedQuerySchema), echo('getBookmarkedPosts'));
     router.get('/liked', validate(feedQuerySchema), echo('getLikedPosts'));
     router.get('/following', validate(feedQuerySchema), echo('getFollowingFeed'));
+    router.get('/friends', validate(feedQuerySchema), echo('getFriendsFeed'));
     router.get('/global/:type', validate(feedQuerySchema), echo('getGlobalFeed'));
   }
 
@@ -110,6 +111,17 @@ test('GET /posts/following?limit=20&page=1 resolves to the following handler wit
     assert.equal(typeof body.query.limit, 'number');
     assert.equal(body.query.page, 1);
     assert.equal(typeof body.query.page, 'number');
+  });
+});
+
+test('GET /posts/friends?limit=20&page=1 resolves to the dedicated friends handler', async () => {
+  await withServer(buildPostsApp(), async (get) => {
+    const { status, body } = await get('/api/v1/posts/friends?limit=20&page=1');
+
+    assert.equal(status, 200);
+    assert.equal(body.handler, 'getFriendsFeed');
+    assert.equal(body.query.limit, 20);
+    assert.equal(body.query.page, 1);
   });
 });
 
@@ -242,6 +254,7 @@ test('the real route table registers every static feed path above the dynamic /:
 
   assert.ok(getPaths.includes('/liked'), `expected /liked in ${JSON.stringify(getPaths)}`);
   assert.ok(getPaths.includes('/following'), `expected /following in ${JSON.stringify(getPaths)}`);
+  assert.ok(getPaths.includes('/friends'), `expected /friends in ${JSON.stringify(getPaths)}`);
 
   const dynamicIndex = getPaths.indexOf('/:id');
   assert.notEqual(dynamicIndex, -1, 'expected the single-post route to exist');
@@ -250,7 +263,7 @@ test('the real route table registers every static feed path above the dynamic /:
     .slice(0, dynamicIndex)
     .filter((routePath) => !routePath.includes(':'));
 
-  for (const routePath of ['/liked', '/following', '/bookmarked', '/me']) {
+  for (const routePath of ['/liked', '/following', '/friends', '/bookmarked', '/me']) {
     assert.ok(
       staticBeforeDynamic.includes(routePath),
       `${routePath} must be registered before /:id, got order ${JSON.stringify(getPaths)}`

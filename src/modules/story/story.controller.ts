@@ -52,6 +52,22 @@ export class StoryController {
     }
   };
 
+  sendInteraction = async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const userId = (req as any).user.id;
+      const message = await storyService.sendStoryInteraction(
+        req.params.storyId as string,
+        new Types.ObjectId(userId),
+        req.body.action,
+        req.body.text
+      );
+      res.status(201).json({ status: 'success', data: message });
+    } catch (err) {
+      logger.error('Error sending story interaction:', err);
+      next(err);
+    }
+  };
+
   deleteStory = async (req: Request, res: Response, next: NextFunction) => {
     try {
       const userId = (req as any).user.id;

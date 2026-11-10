@@ -11,6 +11,7 @@ import { mentionService } from '../mentions/mention.service';
 import { hashtagService } from '../hashtags/hashtag.service';
 import { resolveMentionedUsers } from '../../shared/utils/social-text.util';
 import { chatService } from '../chat/chat.service';
+import { AuthorizationError, NotFoundError, ValidationError } from '../../shared/errors/app-error';
 
 export class StoryService {
   async createStory(
@@ -173,6 +174,38 @@ export class StoryService {
 
   async markAsSeen(storyId: string, userId: Types.ObjectId): Promise<void> {
     await storyRepository.markAsSeen(new Types.ObjectId(storyId), userId);
+  }
+
+  /**
+   * Story replies and likes are first-class DM messages. The story is checked
+   * server-side so expired, archived, deleted, or self-story interactions can
+   * never create a chat message or push notification.
+   */
+  async sendStoryInteraction(
+    storyId: string,
+    senderId: Types.ObjectId,
+    action: 'reply' | 'like',
+    text?: string
+  ) {
+    const story = await storyRepository.findActiveStoryById(new Types.ObjectId(storyId));
+    if (!story) throw new NotFoundError('Story is no longer available');
+    if (story.user.toString() === senderId.toString()) {
+      throw new AuthorizationError('You cannot reply to your own story');
+    }
+
+    const messageText = action === 'like' ? '❤️' : text?.trim();
+    if (!messageText) throw new ValidationError('A story reply cannot be empty');
+
+    return chatService.sendMessage(senderId, {
+      recipientId: story.user.toString(),
+      text: messageText,
+      metadata: {
+        shareType: 'story',
+        shareTargetId: story._id.toString(),
+        storyAction: action,
+        storyPreviewUrl: story.thumbnailUrl || story.mediaUrl,
+      },
+    });
   }
 
   async deleteStory(storyId: string, userId: Types.ObjectId): Promise<void> {

@@ -14,7 +14,7 @@ import { eligibilityService } from './eligibility.service';
 import { cacheKeys, cacheService } from '../../shared/services/cache.service';
 import logger from '../../shared/logger';
 
-type FeedType = 'for-you' | 'following';
+type FeedType = 'for-you' | 'following' | 'friends';
 
 interface FeedSession {
   feedType: FeedType;
@@ -125,12 +125,18 @@ export class RankingService {
     // priority tail instead of returning an empty feed. We intentionally do
     // not exclude watch history from the fallback: it is appended only after
     // the normal, unseen pool and is therefore never allowed to displace it.
-    const fallbackCandidates = await this.getLowPriorityFallbackCandidates(
-      userId,
-      viewerContext,
-      candidates.map((post) => post._id.toString()),
-      Math.max(limit + 1, RANKING_CONFIG.candidateLimits.forYou - candidates.length)
-    );
+    const fallbackCandidates = candidates.length >= limit + 1
+      ? []
+      : this.rotateFallbackCandidates(
+          await this.getLowPriorityFallbackCandidates(
+            userId,
+            viewerContext,
+            candidates.map((post) => post._id.toString()),
+            Math.max(limit + 1 - candidates.length, 0)
+          ),
+          'for-you',
+          seed
+        );
 
     if (candidates.length === 0 && fallbackCandidates.length === 0 && !initialScored) {
       return { items: [], nextCursor: null, hasMore: false };
@@ -281,12 +287,18 @@ export class RankingService {
     // Following content remains first. When the account follows nobody or
     // every followed post has been consumed, use the same safe, low-priority
     // discovery tail so the Friends/Following feed does not go blank.
-    const fallbackCandidates = await this.getLowPriorityFallbackCandidates(
-      userId,
-      viewerContext,
-      candidates.map((post) => post._id.toString()),
-      Math.max(limit + 1, RANKING_CONFIG.candidateLimits.following - candidates.length)
-    );
+    const fallbackCandidates = candidates.length >= limit + 1
+      ? []
+      : this.rotateFallbackCandidates(
+          await this.getLowPriorityFallbackCandidates(
+            userId,
+            viewerContext,
+            candidates.map((post) => post._id.toString()),
+            Math.max(limit + 1 - candidates.length, 0)
+          ),
+          'following',
+          seed
+        );
 
     if (candidates.length === 0 && fallbackCandidates.length === 0) {
       return { items: [], nextCursor: null, hasMore: false };
@@ -336,6 +348,81 @@ export class RankingService {
       await cacheService.setJson(cacheKey, result, RANKING_CONFIG.cacheTtl.following);
     }
 
+    return result;
+  }
+
+  /**
+   * Friends is a separate relationship feed: mutual follows first, then the
+   * safe discovery tail only when there are not enough friend posts.
+   */
+  async getFriendsFeed(
+    userId: Types.ObjectId | null | undefined,
+    query: RankingQueryOptions
+  ): Promise<RankedResponse> {
+    if (!userId) return { items: [], nextCursor: null, hasMore: false };
+
+    const limit = Math.min(Number(query.limit) || 12, 30);
+    const includeDebug = query.includeDebug === true;
+    const cursorState = this.parseCursor(query.cursor, query.seed, 'friends');
+    const { seed } = cursorState;
+    const cacheUserId = userId.toString();
+    const cacheVersion = await cacheService.getNamespaceVersion('feed', cacheUserId);
+    const cacheKey = `ranking:friends:a${RANKING_CONFIG.feedAlgorithmVersion}:v${cacheVersion}:${cacheUserId}:${query.cursor || `seed:${seed}`}:${limit}`;
+
+    if (!includeDebug) {
+      const cached = await cacheService.getJson(cacheKey);
+      if (cached) return cached as RankedResponse;
+    }
+
+    const viewerContext = await this.buildViewerContext(userId);
+    if (!includeDebug && cursorState.sessionId) {
+      const sessionPage = await this.getFeedSessionPage('friends', cacheUserId, cursorState, userId, viewerContext, limit);
+      if (sessionPage) {
+        await cacheService.setJson(cacheKey, sessionPage, RANKING_CONFIG.cacheTtl.following);
+        return sessionPage;
+      }
+    }
+
+    const candidates = await candidateService.getFriendsCandidates(
+      userId,
+      viewerContext.followingIds,
+      viewerContext.blockedUserIds,
+      viewerContext.recentWatchedPostIds || [],
+      RANKING_CONFIG.candidateLimits.following
+    );
+    const fallbackCandidates = candidates.length >= limit + 1
+      ? []
+      : this.rotateFallbackCandidates(
+          await this.getLowPriorityFallbackCandidates(
+            userId,
+            viewerContext,
+            candidates.map((post) => post._id.toString()),
+            Math.max(limit + 1 - candidates.length, 0)
+          ),
+          'friends',
+          seed
+        );
+
+    if (candidates.length === 0 && fallbackCandidates.length === 0) {
+      return { items: [], nextCursor: null, hasMore: false };
+    }
+
+    const primary = candidates
+      .map(post => scoringService.scoreFollowingCandidate(post, featureService.extractFeatures(post, viewerContext), includeDebug))
+      .sort((a, b) => b.finalScore - a.finalScore);
+    const friendsRanked = this.deduplicateRankedCandidates(
+      diversityService.enforceHashtagDiversity(diversityService.enforceCreatorDiversity(primary))
+    );
+    const fallbackRanked = fallbackCandidates.map(post => ({
+      ...scoringService.scoreForYouCandidate(post, featureService.extractFeatures(post, viewerContext), includeDebug),
+      isFallback: true,
+    }));
+
+    const result = await this.paginateRankedCandidates(
+      'friends', cacheUserId, seed, cursorState.sessionId ? 0 : cursorState.index, limit,
+      this.deduplicateRankedCandidates([...friendsRanked, ...fallbackRanked]), userId, includeDebug
+    );
+    if (!includeDebug) await cacheService.setJson(cacheKey, result, RANKING_CONFIG.cacheTtl.following);
     return result;
   }
 
@@ -412,13 +499,13 @@ export class RankingService {
     const required = cursorState.index + limit + 1;
     if (!session.exhausted && session.postIds.length < required) {
       const fallbackLimit = Math.max(50, required - session.postIds.length);
-      const fallback = await candidateService.getForYouFallbackCandidates(
+      const fallback = this.rotateFallbackCandidates(await candidateService.getForYouFallbackCandidates(
         userId,
         viewerContext.followingIds,
         viewerContext.blockedUserIds,
         [...session.postIds, ...(viewerContext.recentWatchedPostIds || [])],
         fallbackLimit
-      );
+      ), feedType, session.seed);
       const known = new Set(session.postIds);
       for (const post of fallback) {
         const id = post?._id?.toString();
@@ -473,6 +560,15 @@ export class RankingService {
       excludedPostIds,
       limit
     );
+  }
+
+  /** Give each feed a stable, distinct discovery-tail order for its session. */
+  private rotateFallbackCandidates(candidates: any[], feedType: FeedType, seed: number): any[] {
+    if (candidates.length < 2) return candidates;
+
+    const digest = crypto.createHash('sha256').update(`${feedType}:${seed}`).digest();
+    const offset = digest.readUInt32BE(0) % candidates.length;
+    return [...candidates.slice(offset), ...candidates.slice(0, offset)];
   }
 
   private async paginateRankedCandidates(

@@ -15,7 +15,8 @@ export const sendMessageSchema = [
   body('tempId').optional().isString().withMessage('Invalid temp ID'),
   body('metadata').optional().custom((value) => {
     const parsed = typeof value === 'string' ? JSON.parse(value) : value;
-    if (!parsed || !['post', 'reel', 'profile'].includes(parsed.shareType) || !parsed.shareTargetId) throw new Error('Invalid share metadata');
+    if (!parsed || !['post', 'reel', 'profile', 'story'].includes(parsed.shareType) || !parsed.shareTargetId) throw new Error('Invalid share metadata');
+    if (parsed.shareType === 'story' && !['reply', 'like'].includes(parsed.storyAction)) throw new Error('Invalid story interaction metadata');
     return true;
   }),
 ];

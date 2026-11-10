@@ -26,8 +26,10 @@ const MessageSchema = new Schema<IMessage>(
       maxlength: 1000,
     },
     metadata: {
-      shareType: { type: String, enum: ['post', 'reel', 'profile'] },
+      shareType: { type: String, enum: ['post', 'reel', 'profile', 'story'] },
       shareTargetId: { type: String },
+      storyAction: { type: String, enum: ['reply', 'like'] },
+      storyPreviewUrl: { type: String },
     },
     media: [
       {
