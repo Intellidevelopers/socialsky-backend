@@ -159,6 +159,11 @@ const PostSchema = new Schema<IPost>(
       default: 'none',
       index: true,
     },
+    mediaRetryCount: {
+      type: Number,
+      default: 0,
+      min: 0,
+    },
     storageKey: {
       type: String,
       default: null,

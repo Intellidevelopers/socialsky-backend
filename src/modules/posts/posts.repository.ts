@@ -194,6 +194,45 @@ export class PostRepository {
     await cacheService.del([cacheKeys.post(postId)]);
   }
 
+  /**
+   * Reserve one bounded post-level retry cycle. The conditional update keeps
+   * concurrent workers from scheduling duplicate recovery jobs.
+   */
+  async queueAutomaticMediaRetry(postId: string, maxRetryCycles: number): Promise<number | null> {
+    const post = await Post.findOneAndUpdate(
+      {
+        _id: new Types.ObjectId(postId),
+        isDeleted: false,
+        mediaProcessingStatus: { $in: ['processing', 'queued', 'failed'] },
+        $expr: { $lt: [{ $ifNull: ['$mediaRetryCount', 0] }, maxRetryCycles] },
+      },
+      {
+        $inc: { mediaRetryCount: 1 },
+        $set: {
+          mediaProcessingStatus: 'queued',
+          'media.0.processingStatus': 'queued',
+        },
+      },
+      { returnDocument: 'after' }
+    ).select('mediaRetryCount');
+
+    if (!post) return null;
+    await cacheService.del([cacheKeys.post(postId)]);
+    return post.mediaRetryCount ?? null;
+  }
+
+  async findFailedVideosForAutomaticRetry(maxRetryCycles: number, limit: number): Promise<IPost[]> {
+    return Post.find({
+      isDeleted: false,
+      mediaType: 'video',
+      mediaProcessingStatus: 'failed',
+      $expr: { $lt: [{ $ifNull: ['$mediaRetryCount', 0] }, maxRetryCycles] },
+    })
+      .sort({ updatedAt: 1, _id: 1 })
+      .limit(Math.max(1, Math.min(limit, 100)))
+      .lean() as unknown as IPost[];
+  }
+
   async applyVideoProcessingResult(postId: string, result: HlsProcessingResult): Promise<IPost | null> {
     // First get current post to preserve original media URL
     const currentPost = await Post.findById(new Types.ObjectId(postId));

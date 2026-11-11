@@ -121,6 +121,7 @@ export interface IPost extends Document {
   mediaThumbnail: string | null;
   mediaDuration: number | null; // seconds
   mediaProcessingStatus: MediaProcessingStatus;
+  mediaRetryCount?: number;
   storageKey: string | null;
   playbackKey: string | null;
   mediaVariants: IMediaVariant[];

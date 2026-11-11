@@ -28,12 +28,17 @@ export class QueueService {
     });
   }
 
-  async enqueueVideoProcessing(job: VideoProcessingJob): Promise<void> {
+  async enqueueVideoProcessing(
+    job: VideoProcessingJob,
+    options: { retryCycle?: number; delayMs?: number } = {}
+  ): Promise<void> {
+    const retrySuffix = options.retryCycle ? `:retry:${options.retryCycle}` : '';
     await jobService.enqueue(JOB_TYPES.TRANSCODE_HLS, job, {
       queue: env.QUEUES.VIDEO_PROCESSING,
       priority: JOB_PRIORITIES.NORMAL,
       maxAttempts: env.JOBS.MEDIA_MAX_ATTEMPTS,
-      dedupeKey: `video:${job.postId}`,
+      delayMs: options.delayMs,
+      dedupeKey: `video:${job.postId}${retrySuffix}`,
       metadata: {
         postId: job.postId,
         userId: job.userId,

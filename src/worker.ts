@@ -4,6 +4,11 @@ import { mongoWorkerManager } from './jobs/infrastructure/worker-manager';
 import logger from './shared/logger';
 import { installMongoQueryMetrics } from './shared/metrics/mongo.metrics';
 
+// The HTTP app registers this model through its routes. The standalone worker
+// also queries Post, whose query middleware populates `sound`, so it must load
+// the model explicitly before processing media jobs.
+import './modules/sounds/sound.schema';
+
 let isShuttingDown = false;
 
 const validateJobEnvironment = () => {

@@ -89,6 +89,11 @@ export const env = {
     SCHEDULER_INTERVAL_MS: parseInt(process.env.JOB_SCHEDULER_INTERVAL_MS || '60000', 10),
     MAX_ATTEMPTS: parseInt(process.env.JOB_MAX_ATTEMPTS || '3', 10),
     MEDIA_MAX_ATTEMPTS: parseInt(process.env.JOB_MEDIA_MAX_ATTEMPTS || process.env.JOB_MAX_ATTEMPTS || '3', 10),
+    // A media job already retries MEDIA_MAX_ATTEMPTS times. These are extra
+    // full processing cycles for transient worker/storage failures.
+    MEDIA_AUTO_RETRY_CYCLES: parseInt(process.env.JOB_MEDIA_AUTO_RETRY_CYCLES || '2', 10),
+    MEDIA_AUTO_RETRY_DELAY_MS: parseInt(process.env.JOB_MEDIA_AUTO_RETRY_DELAY_MS || '60000', 10),
+    MEDIA_AUTO_RETRY_RECOVERY_BATCH: parseInt(process.env.JOB_MEDIA_AUTO_RETRY_RECOVERY_BATCH || '25', 10),
     RETRY_BASE_DELAY_MS: parseInt(process.env.JOB_RETRY_BASE_DELAY_MS || '5000', 10),
     RETRY_MAX_DELAY_MS: parseInt(process.env.JOB_RETRY_MAX_DELAY_MS || '60000', 10),
     RETENTION_DAYS: parseInt(process.env.JOB_RETENTION_DAYS || '7', 10),

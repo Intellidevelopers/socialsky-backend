@@ -6,6 +6,7 @@ import logger from '../../shared/logger';
 import { hlsService } from '../../shared/services/hls.service';
 import { SocketService } from '../../shared/services/socket.service';
 import { storageService } from '../../shared/services/storage.service';
+import { queueService } from '../../shared/queues/queue.service';
 import { JobHandler, VideoProcessingPayload } from '../types/job.types';
 
 const execFileAsync = promisify(execFile);
@@ -37,12 +38,14 @@ const assertFfmpegAvailable = async () => {
 };
 
 export const handleTranscodeHls: JobHandler = async (job) => {
-  await assertFfmpegAvailable();
-
   const payload = job.payload as VideoProcessingPayload;
-  const sourceUrl = await resolveSourceUrl(payload);
 
   try {
+    // Keep all media prerequisites inside the retry boundary. A missing
+    // binary or temporary storage-read failure is recoverable after the
+    // worker/environment is fixed, just like a transcode failure.
+    await assertFfmpegAvailable();
+    const sourceUrl = await resolveSourceUrl(payload);
     await postRepository.markProcessing(payload.postId, 'processing');
     emitVideoProcessing(payload.userId, {
       postId: payload.postId,
@@ -68,6 +71,45 @@ export const handleTranscodeHls: JobHandler = async (job) => {
       post,
     });
   } catch (error) {
+    const isFinalJobAttempt = job.attempts >= job.maxAttempts;
+
+    // The job service will retry this same job. Do not show the post as failed
+    // while it still has attempts remaining.
+    if (!isFinalJobAttempt) {
+      await postRepository.markProcessing(payload.postId, 'queued');
+      emitVideoProcessing(payload.userId, {
+        postId: payload.postId,
+        status: 'queued',
+        retrying: true,
+        attempt: job.attempts,
+        maxAttempts: job.maxAttempts,
+      });
+      throw error;
+    }
+
+    // After a terminal queue failure, schedule a new delayed cycle for
+    // transient FFmpeg, worker, or storage outages. The repository atomically
+    // caps this so a permanently invalid file cannot retry forever.
+    const retryCycle = await postRepository.queueAutomaticMediaRetry(
+      payload.postId,
+      env.JOBS.MEDIA_AUTO_RETRY_CYCLES
+    );
+
+    if (retryCycle !== null) {
+      await queueService.enqueueVideoProcessing(payload, {
+        retryCycle,
+        delayMs: env.JOBS.MEDIA_AUTO_RETRY_DELAY_MS,
+      });
+      emitVideoProcessing(payload.userId, {
+        postId: payload.postId,
+        status: 'queued',
+        retrying: true,
+        retryCycle,
+        maxRetryCycles: env.JOBS.MEDIA_AUTO_RETRY_CYCLES,
+      });
+      throw error;
+    }
+
     await postRepository.markProcessingFailed(payload.postId);
     emitVideoProcessing(payload.userId, {
       postId: payload.postId,
