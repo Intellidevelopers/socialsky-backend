@@ -267,6 +267,7 @@ const PostSchema = new Schema<IPost>(
         ref: 'User',
       },
     ],
+    reposts: [{ type: Schema.Types.ObjectId, ref: 'User' }],
     notInterestedBy: [
       {
         type: Schema.Types.ObjectId,
@@ -368,6 +369,7 @@ PostSchema.pre(/^find/, function () {
 });
 
 PostSchema.index({ user: 1, createdAt: -1 });
+PostSchema.index({ reposts: 1, visibility: 1, isDeleted: 1, createdAt: -1 });
 PostSchema.index({ user: 1, isDeleted: 1, visibility: 1, mediaProcessingStatus: 1, createdAt: -1 });
 PostSchema.index({ isDeleted: 1, visibility: 1, mediaProcessingStatus: 1, createdAt: -1 });
 PostSchema.index({ isDeleted: 1, visibility: 1, mediaProcessingStatus: 1, views: -1, _id: -1 });

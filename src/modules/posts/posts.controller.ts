@@ -225,6 +225,11 @@ export class PostController {
     }
   };
 
+  repost = async (req: Request, res: Response, next: NextFunction) => {
+    try { const data = await postService.setRepost(req.params.id as string, new Types.ObjectId((req as any).user.id), req.method === 'POST'); res.status(200).json({ status: 'success', message: 'Repost updated', data }); }
+    catch (err) { next(err); }
+  };
+
   // ── Update post ────────────────────────────────────────────────────────────
 
   updatePost = async (req: Request, res: Response, next: NextFunction) => {

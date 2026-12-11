@@ -9,7 +9,7 @@ const CANDIDATE_PROJECTION =
   '_id text mediaType mediaUrl originalMediaUrl playbackUrl playbackKey storageKey ' +
   'mediaThumbnail mediaDuration mediaProcessingStatus mediaVariants thumbnails media previewUrl ' +
   'isReel sound audioSettings textOverlays textTemplateId ' +
-  'visibility allowComments background likes bookmarks notInterestedBy views ' +
+  'visibility allowComments background likes bookmarks reposts notInterestedBy views ' +
   'totalWatchTimeSeconds completedViews sharesCount hashtags user comments createdAt updatedAt';
 
 export class CandidateService {
@@ -126,9 +126,11 @@ export class CandidateService {
 
     const posts = await Post.find(
       {
-        user: { $in: allowedFollowing },
+        $or: [
+          { user: { $in: allowedFollowing }, visibility: { $in: ['public', 'friends'] } },
+          { reposts: { $in: allowedFollowing }, visibility: 'public' },
+        ],
         isDeleted: false,
-        visibility: { $in: ['public', 'friends'] },
         mediaProcessingStatus: { $in: ['ready', 'none'] },
         ...(excludedObjectIds.length > 0 ? { _id: { $nin: excludedObjectIds } } : {}),
       },
@@ -136,13 +138,12 @@ export class CandidateService {
     )
       .populate('user', '_id username fullName profilePhoto')
       .populate('sound', '_id title artist audioUrl duration')
-      .sort({ createdAt: -1 })
+      .sort({ updatedAt: -1, createdAt: -1 })
       .limit(limit)
       .lean();
 
-    return posts.filter(post =>
-      eligibilityService.isPostEligible(post, viewerId, followingIds, blockedUserIds)
-    );
+    return posts.filter(post => eligibilityService.isPostEligible(post, viewerId, followingIds, blockedUserIds))
+      .map((post: any) => ({ ...post, repostedByFollowed: (post.reposts || []).some((id: any) => allowedFollowing.some(f => String(f) === String(id))) }));
   }
 
   /**
@@ -261,6 +262,7 @@ export class CandidateService {
     const byId = new Map(posts.map((post: any) => [post._id.toString(), post]));
     return ids
       .map((id) => byId.get(id))
+      .map((post: any) => post ? { ...post, repostedByFollowed: (post.reposts || []).some((id: any) => followingIds.some(f => String(f) === String(id))) } : post)
       .filter((post) => post && eligibilityService.isPostEligible(
         post,
         viewerId ?? undefined,

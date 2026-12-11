@@ -22,6 +22,7 @@ interface FeedSession {
   postIds: string[];
   createdAt: string;
   exhausted?: boolean;
+  followingPrimaryIds?: string[];
 }
 
 interface ParsedCursor {
@@ -246,7 +247,8 @@ export class RankingService {
     const { seed } = cursorState;
     const cacheUserId = userId ? userId.toString() : 'anonymous';
     const cacheVersion = await cacheService.getNamespaceVersion('feed', cacheUserId);
-    const cacheKey = `ranking:following:a${RANKING_CONFIG.feedAlgorithmVersion}:v${cacheVersion}:${cacheUserId}:${query.cursor || `seed:${seed}`}:${limit}`;
+    const repostVersion = await cacheService.getNamespaceVersion('reposts', 'global');
+    const cacheKey = `ranking:following:r${repostVersion}:a${RANKING_CONFIG.feedAlgorithmVersion}:v${cacheVersion}:${cacheUserId}:${query.cursor || `seed:${seed}`}:${limit}`;
 
     // Anonymous users have no Following list
     if (!userId) {
@@ -319,7 +321,7 @@ export class RankingService {
     }));
 
     // 3. Sort
-    scored.sort((a, b) => b.finalScore - a.finalScore);
+    scored.sort((a, b) => Number(!!b.post.repostedByFollowed) - Number(!!a.post.repostedByFollowed) || b.finalScore - a.finalScore);
 
     // 4. Diversity (creator saturation still matters even in following feed)
     const diversified = diversityService.enforceCreatorDiversity(scored);
@@ -526,7 +528,12 @@ export class RankingService {
       viewerContext.blockedUserIds
     );
 
-    const pageItems = candidates.slice(0, limit);
+    const followingPrimary = new Set(session.followingPrimaryIds || []);
+    const pageItems = candidates.filter((post: any) => {
+      if (feedType !== 'following' || !followingPrimary.has(String(post._id))) return true;
+      const authorId = String(post.user?._id || post.user);
+      return viewerContext.followingIds.some(id => String(id) === authorId) || (post.visibility === 'public' && !!post.repostedByFollowed);
+    }).slice(0, limit);
     const hasMore = session.postIds.length > cursorState.index + limit;
     const nextCursor = hasMore
       ? this.buildSessionCursor(feedType, cursorState.sessionId, session.seed, cursorState.index + limit)
@@ -596,7 +603,8 @@ export class RankingService {
           cacheUserId,
           sessionId,
           seed,
-          candidates.map((candidate) => candidate.post._id.toString())
+          candidates.map((candidate) => candidate.post._id.toString()),
+          feedType === 'following' ? candidates.filter((candidate) => !candidate.isFallback).map((candidate) => candidate.post._id.toString()) : undefined
         );
         nextCursor = this.buildSessionCursor(feedType, sessionId, seed, startIndex + limit);
       }
@@ -618,12 +626,14 @@ export class RankingService {
     cacheUserId: string,
     sessionId: string,
     seed: number,
-    postIds: string[]
+    postIds: string[],
+    followingPrimaryIds?: string[]
   ) {
     const session: FeedSession = {
       feedType,
       seed,
       postIds,
+      followingPrimaryIds,
       createdAt: new Date().toISOString(),
     };
 
@@ -737,7 +747,7 @@ export class RankingService {
     const isBookmarked = userIdStr ? bookmarks.some((id: any) => (id?._id || id)?.toString() === userIdStr) : false;
     const mediaAsset = buildMediaContract(post);
 
-    const { likes: _l, bookmarks: _b, comments: _c, notInterestedBy: _n, viewedBy: _v, ...rest } = post;
+    const { likes: _l, bookmarks: _b, reposts: _r, comments: _c, notInterestedBy: _n, viewedBy: _v, ...rest } = post;
 
     return {
       ...rest,
@@ -750,6 +760,8 @@ export class RankingService {
       viewsCount: typeof post.views === 'number' ? post.views : (typeof post.viewsCount === 'number' ? post.viewsCount : 0),
       isLiked,
       isBookmarked,
+      isReposted: userIdStr ? (post.reposts || []).some((id: any) => String(id) === userIdStr) : false,
+      repostsCount: (post.reposts || []).length,
       isCommentAllowed: post.allowComments ?? true,
       allowComments: post.allowComments ?? true,
     };

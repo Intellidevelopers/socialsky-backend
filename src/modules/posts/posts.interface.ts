@@ -151,6 +151,7 @@ export interface IPost extends Document {
   // Engagement
   likes: Types.ObjectId[];
   bookmarks: Types.ObjectId[];
+  reposts: Types.ObjectId[];
   notInterestedBy: Types.ObjectId[];
   views: number;
   totalWatchTimeSeconds?: number;
@@ -242,6 +243,8 @@ export interface IPopulatedPost {
   completedViews?: number;
   isLiked: boolean;
   isBookmarked: boolean;
+  isReposted: boolean;
+  repostsCount: number;
   thumbnail: string | null;
   createdAt: Date;
   updatedAt: Date;

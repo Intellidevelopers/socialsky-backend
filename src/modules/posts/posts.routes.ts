@@ -70,6 +70,10 @@ router.delete('/:id', validate(postIdParamSchema), postController.deletePost);
 router.post('/:id/like',    validate(postIdParamSchema), postController.likePost);
 router.delete('/:id/like',  validate(postIdParamSchema), postController.unlikePost);
 
+// Reposts are idempotent and retain the original post identity.
+router.post('/:id/repost', validate(postIdParamSchema), postController.repost);
+router.delete('/:id/repost', validate(postIdParamSchema), postController.repost);
+
 // ── Bookmark / Unbookmark ──────────────────────────────────────────────────────
 router.post('/:id/bookmark',   validate(postIdParamSchema), postController.bookmarkPost);
 router.delete('/:id/bookmark', validate(postIdParamSchema), postController.unbookmarkPost);

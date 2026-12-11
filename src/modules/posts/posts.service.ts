@@ -1,4 +1,6 @@
 import { Types } from 'mongoose';
+import Post from './posts.schema';
+import { User } from '../auth/auth.schema';
 import { postRepository } from './posts.repository';
 import * as authRepository from '../auth/auth.repository';
 import { followRepository } from '../follow/follow.repository';
@@ -36,7 +38,7 @@ import { env } from '../../config/env';
 import { SocketService } from '../../shared/services/socket.service';
 import { getVideoDuration, extractVideoThumbnail, trimVideoToMaxDuration, REEL_MAX_SECONDS } from '../../shared/services/video.service';
 import { buildMediaContract } from './media-contract';
-import { ValidationError } from '../../shared/errors/app-error';
+import { ValidationError, NotFoundError, AuthorizationError } from '../../shared/errors/app-error';
 
 const MIN_MEANINGFUL_VIEW_MS = 2000;
 
@@ -149,6 +151,8 @@ export class PostService {
       viewsCount:    post.views || 0,
       isLiked:       likes.map(String).includes(userId),
       isBookmarked:  bookmarks.map(String).includes(userId),
+      isReposted:    (post.reposts || []).map(String).includes(userId),
+      repostsCount:  (post.reposts || []).length,
       thumbnail: mediaAsset.thumbnailUrl,
       createdAt:     post.createdAt,
       updatedAt:     post.updatedAt,
@@ -857,6 +861,31 @@ export class PostService {
     }
 
     return formattedPost;
+  }
+
+  async setRepost(postId: string, userId: Types.ObjectId, enabled: boolean) {
+    const id = new Types.ObjectId(postId);
+    const post = await Post.findOne({ _id: id, isDeleted: false }).select('user visibility mediaType mediaProcessingStatus reposts').lean();
+    if (!post) throw new NotFoundError('Post not found');
+    if (enabled) {
+      if (post.visibility !== 'public' || (post.mediaType === 'video' && post.mediaProcessingStatus !== 'ready')) {
+        throw new AuthorizationError('Only public, available posts can be reposted');
+      }
+      if (String(post.user) === String(userId)) throw new ValidationError('You cannot repost your own post');
+      const blocked = await User.exists({ $or: [
+        { _id: userId, blockedUsers: post.user },
+        { _id: post.user, blockedUsers: userId },
+      ] });
+      if (blocked) throw new AuthorizationError('Post is unavailable');
+    }
+    const updated = await Post.findOneAndUpdate(
+      { _id: id, isDeleted: false, ...(enabled ? { visibility: 'public', ...(post.mediaType === 'video' ? { mediaProcessingStatus: 'ready' } : {}) } : {}) },
+      enabled ? { $addToSet: { reposts: userId } } : { $pull: { reposts: userId } },
+      { returnDocument: 'after' }
+    ).select('reposts');
+    if (!updated) throw new NotFoundError('Post is unavailable');
+    await Promise.all([cacheService.bumpNamespaceVersion('feed', userId.toString()), cacheService.bumpNamespaceVersion('reposts', 'global')]);
+    return { isReposted: (updated.reposts || []).some(id => String(id) === String(userId)), repostsCount: (updated.reposts || []).length };
   }
 
   // ── Update post ────────────────────────────────────────────────────────────
