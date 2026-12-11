@@ -37,6 +37,8 @@ import { queueService } from '../../shared/queues/queue.service';
 import { env } from '../../config/env';
 import { SocketService } from '../../shared/services/socket.service';
 import { getVideoDuration, extractVideoThumbnail, trimVideoToMaxDuration, REEL_MAX_SECONDS } from '../../shared/services/video.service';
+import { normalizeMediaDuration } from '../../shared/utils/media-duration';
+import { isVideoReadyForPlayback } from './video-readiness';
 import { buildMediaContract } from './media-contract';
 import { ValidationError, NotFoundError, AuthorizationError } from '../../shared/errors/app-error';
 
@@ -516,7 +518,7 @@ export class PostService {
       url: publicUrl,
       playbackUrl: isVideo ? publicUrl : null,
       thumbnail: thumbnailUrl || undefined,
-      duration: typeof duration === 'number' ? duration : undefined,
+      duration: normalizeMediaDuration(duration) ?? undefined,
       storageKey,
       processingStatus,
       thumbnails: normalizedThumbnails,
@@ -537,7 +539,7 @@ export class PostService {
       originalMediaUrl: isVideo ? publicUrl : null,
       playbackUrl: isVideo ? publicUrl : null,
       mediaThumbnail: thumbnailUrl || null,
-      mediaDuration: typeof duration === 'number' ? duration : null,
+      mediaDuration: normalizeMediaDuration(duration),
       mediaProcessingStatus: processingStatus,
       storageKey,
       playbackKey: null,
@@ -686,11 +688,11 @@ export class PostService {
           // If we're using R2, we need to get duration and generate thumbnails ourselves
           if (uploaded.provider === 'r2') {
             try {
-              console.log('Starting R2 video processing');
-              // Get video duration from trimmed buffer
               duration = await getVideoDuration(fileBufferToUse);
-              console.log('Got video duration:', duration);
-              
+            } catch (error) {
+              logger.warn('Could not determine uploaded video duration:', error);
+            }
+            try {
               // Generate thumbnails from trimmed buffer
               console.log('Generating thumbnails');
               const [smallThumbBuffer, mediumThumbBuffer, largeThumbBuffer] = await Promise.all([
@@ -727,7 +729,7 @@ export class PostService {
             }
           } else {
             // Using Cloudinary, use their provided values
-            duration = uploaded.duration;
+            duration = normalizeMediaDuration(uploaded.duration) ?? undefined;
             thumbnailUrl = uploaded.thumbnailUrl;
             if (thumbnailUrl) {
               thumbnails = {
@@ -742,7 +744,7 @@ export class PostService {
             url: uploaded.url,
             playbackUrl: uploaded.url, // This will be updated by HLS processing
             thumbnail: thumbnailUrl,
-            duration,
+            duration: normalizeMediaDuration(duration) ?? undefined,
             storageKey: uploaded.key,
             processingStatus: 'processing', // Mark as processing
             thumbnails,
@@ -772,7 +774,7 @@ export class PostService {
       originalMediaUrl: mediaType === 'video' ? (firstMedia?.url || null) : null,
       playbackUrl: firstMedia?.playbackUrl || null,
       mediaThumbnail: firstMedia?.thumbnail || null,
-      mediaDuration: firstMedia?.duration || null,
+      mediaDuration: normalizeMediaDuration(firstMedia?.duration),
       mediaProcessingStatus: mediaType === 'video' ? 'processing' : 'ready',
       storageKey: firstMedia?.storageKey || null,
       playbackKey: null,
@@ -865,10 +867,10 @@ export class PostService {
 
   async setRepost(postId: string, userId: Types.ObjectId, enabled: boolean) {
     const id = new Types.ObjectId(postId);
-    const post = await Post.findOne({ _id: id, isDeleted: false }).select('user visibility mediaType mediaProcessingStatus reposts').lean();
+    const post = await Post.findOne({ _id: id, isDeleted: false }).select('user visibility mediaType mediaProcessingStatus playbackUrl mediaUrl media reposts').lean();
     if (!post) throw new NotFoundError('Post not found');
     if (enabled) {
-      if (post.visibility !== 'public' || (post.mediaType === 'video' && post.mediaProcessingStatus !== 'ready')) {
+      if (post.visibility !== 'public' || !isVideoReadyForPlayback(post)) {
         throw new AuthorizationError('Only public, available posts can be reposted');
       }
       if (String(post.user) === String(userId)) throw new ValidationError('You cannot repost your own post');
@@ -879,7 +881,7 @@ export class PostService {
       if (blocked) throw new AuthorizationError('Post is unavailable');
     }
     const updated = await Post.findOneAndUpdate(
-      { _id: id, isDeleted: false, ...(enabled ? { visibility: 'public', ...(post.mediaType === 'video' ? { mediaProcessingStatus: 'ready' } : {}) } : {}) },
+      { _id: id, isDeleted: false, ...(enabled ? { visibility: 'public', ...(post.mediaType === 'video' ? { mediaProcessingStatus: post.mediaProcessingStatus ?? null } : {}) } : {}) },
       enabled ? { $addToSet: { reposts: userId } } : { $pull: { reposts: userId } },
       { returnDocument: 'after' }
     ).select('reposts');

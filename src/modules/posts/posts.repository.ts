@@ -4,6 +4,7 @@ import { IPost, IComment, IReply } from './posts.interface';
 import { FeedQueryDto } from './posts.types';
 import { HlsProcessingResult } from '../../shared/services/hls.service';
 import { cacheKeys, cacheService } from '../../shared/services/cache.service';
+import { normalizeMediaDuration } from '../../shared/utils/media-duration';
 
 // Fields to populate on the post owner and comment/reply authors
 const USER_SELECT = '_id username fullName profilePhoto';
@@ -238,6 +239,9 @@ export class PostRepository {
     const currentPost = await Post.findById(new Types.ObjectId(postId));
     const currentOriginalUrl = currentPost?.mediaUrl;
     const currentMediaOriginalUrl = currentPost?.media?.[0]?.url;
+    const duration = normalizeMediaDuration(result.duration)
+      ?? normalizeMediaDuration(currentPost?.mediaDuration)
+      ?? normalizeMediaDuration(currentPost?.media?.[0]?.duration);
 
     const post = await Post.findOneAndUpdate(
       { _id: new Types.ObjectId(postId), isDeleted: false },
@@ -248,7 +252,7 @@ export class PostRepository {
           mediaUrl: result.playbackUrl,
           originalMediaUrl: currentOriginalUrl || currentMediaOriginalUrl || null, // Preserve original
           mediaThumbnail: result.thumbnailUrl,
-          mediaDuration: result.duration,
+          mediaDuration: duration,
           mediaProcessingStatus: 'ready',
           mediaVariants: result.variants,
           thumbnails: {
@@ -261,7 +265,7 @@ export class PostRepository {
           'media.0.playbackUrl': result.playbackUrl,
           'media.0.playbackKey': result.playbackKey,
           'media.0.thumbnail': result.thumbnailUrl,
-          'media.0.duration': result.duration,
+          'media.0.duration': duration,
           'media.0.processingStatus': 'ready',
           'media.0.variants': result.variants,
           'media.0.thumbnails': {

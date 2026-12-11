@@ -4,6 +4,7 @@ import { ProcessedVideo } from '../../modules/posts/posts.types';
 import os from 'os';
 import path from 'path';
 import fs from 'fs';
+import { normalizeMediaDuration } from '../utils/media-duration';
 
 export const REEL_MAX_SECONDS = 40;
 
@@ -16,8 +17,8 @@ export function getVideoDuration(buffer: Buffer): Promise<number> {
 
     ffmpeg(readable).ffprobe((err, metadata) => {
       if (err) return reject(err);
-      const duration = metadata?.format?.duration;
-      if (duration === undefined || duration === null) {
+      const duration = normalizeMediaDuration(metadata?.format?.duration);
+      if (duration === null) {
         return reject(new Error('Could not determine video duration'));
       }
       resolve(Math.round(duration));

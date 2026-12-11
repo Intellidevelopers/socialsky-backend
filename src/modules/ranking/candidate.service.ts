@@ -131,7 +131,7 @@ export class CandidateService {
           { reposts: { $in: allowedFollowing }, visibility: 'public' },
         ],
         isDeleted: false,
-        mediaProcessingStatus: { $in: ['ready', 'none'] },
+        mediaProcessingStatus: { $in: ['ready', 'none', null] },
         ...(excludedObjectIds.length > 0 ? { _id: { $nin: excludedObjectIds } } : {}),
       },
       CANDIDATE_PROJECTION
@@ -251,7 +251,7 @@ export class CandidateService {
       {
         _id: { $in: objectIds },
         isDeleted: false,
-        mediaProcessingStatus: { $in: ['ready', 'none'] },
+        mediaProcessingStatus: { $in: ['ready', 'none', null] },
       },
       CANDIDATE_PROJECTION
     )

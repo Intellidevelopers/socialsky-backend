@@ -5,6 +5,7 @@ import ffmpeg from 'fluent-ffmpeg';
 import { storageService } from './storage.service';
 import { env } from '../../config/env';
 import logger from '../logger';
+import { normalizeMediaDuration } from '../utils/media-duration';
 
 export interface HlsProcessingResult {
   playbackUrl: string;
@@ -233,12 +234,13 @@ export class HlsService {
         if (!width || !height) {
           return reject(new Error('Could not determine video source dimensions'));
         }
+        const duration = normalizeMediaDuration(metadata.format?.duration);
 
         resolve({
           width,
           height,
-          duration: metadata.format.duration ? Math.round(metadata.format.duration) : null,
-          bitrate: metadata.format.bit_rate ? Number(metadata.format.bit_rate) : null,
+          duration: duration === null ? null : Math.round(duration),
+          bitrate: metadata.format?.bit_rate ? Number(metadata.format.bit_rate) : null,
         });
       });
     });

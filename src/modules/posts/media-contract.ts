@@ -5,6 +5,7 @@ import {
   MediaProcessingStatus,
   MediaType,
 } from './posts.interface';
+import { isVideoReadyForPlayback } from './video-readiness';
 
 export interface IMediaPlaybackContract {
   type: MediaType;
@@ -77,7 +78,7 @@ export const buildMediaContract = (post: any): IMediaPlaybackContract => {
     storageKey: post?.storageKey || media?.storageKey || null,
     playbackKey: post?.playbackKey || media?.playbackKey || null,
     isPlayable: type === 'video'
-      ? processingStatus === 'ready' && Boolean(playbackUrl)
+      ? isVideoReadyForPlayback(post) && Boolean(playbackUrl)
       : Boolean(sourceUrl || post?.text || post?.background),
   };
 };

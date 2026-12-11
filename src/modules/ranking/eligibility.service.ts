@@ -1,4 +1,5 @@
 ﻿import { Types } from 'mongoose';
+import { isVideoReadyForPlayback } from '../posts/video-readiness';
 
 export class EligibilityService {
   /**
@@ -16,8 +17,8 @@ export class EligibilityService {
     // 1. Soft Delete check
     if (post.isDeleted) return false;
 
-    // 2. Media readiness: only 'ready' videos or non-video items ('none') enter discovery
-    if (post.mediaType === 'video' && post.mediaProcessingStatus !== 'ready') {
+    // 2. Media readiness: include playable legacy videos, but not pending or failed uploads
+    if (!isVideoReadyForPlayback(post)) {
       return false;
     }
 
