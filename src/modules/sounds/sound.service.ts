@@ -1,10 +1,12 @@
-﻿import { Types } from 'mongoose';
+import type { ClientSession } from 'mongoose';
+import { User } from '../auth/auth.schema';
+import Post from '../posts/posts.schema';
+import { Types } from 'mongoose';
 import { Sound } from './sound.schema';
 import { ISound, SoundQueryDto } from './sound.interface';
 import logger from '../../shared/logger';
 import { storageService } from '../../shared/services/storage.service';
-import { ValidationError } from '../../shared/errors/app-error';
-import { AuthorizationError } from '../../shared/errors/app-error';
+import { ValidationError, AuthorizationError } from '../../shared/errors/app-error';
 
 export class SoundService {
   private available(userId?: Types.ObjectId) {
@@ -53,11 +55,23 @@ export class SoundService {
     return Sound.findOne({ _id: id, source: { $in: ['upload', 'licensed'] } }).select('-metadata').lean() as unknown as Promise<ISound | null>;
   }
 
-  assertCanUseSound(sound: ISound, userId: Types.ObjectId): void {
-    if (sound.source === 'licensed') return;
-    if (sound.source !== 'upload' || !sound.owner || sound.owner.toString() !== userId.toString()) {
-      throw new AuthorizationError('You can only use original sounds uploaded by your account');
-    }
+  async canUse(sound: ISound, actor: Types.ObjectId, session?: ClientSession): Promise<boolean> {
+    if (sound.source === 'licensed') return true;
+    if (sound.source !== 'upload' || !sound.owner) return false;
+    if (actor.equals(sound.owner)) return true;
+    // A reuse must have an active, public source posted by the original
+    // creator. Downstream remixes cannot grant rights to another viewer.
+    const owner = sound.owner;
+    const active = { deletedAt: null, suspendedAt: null, isEmailVerified: true };
+    const creator = await User.exists({ ...active, _id: owner, blockedUsers: { $ne: actor },
+      'privacy.privateAccount': { $ne: true }, 'privacy.reuse': { $ne: false } }).session(session ?? null);
+    if (!creator || !await User.exists({ ...active, _id: actor, blockedUsers: { $ne: owner } }).session(session ?? null)) return false;
+    return !!await Post.exists({ user: owner, sound: sound._id, isDeleted: false, visibility: 'public',
+      mediaType: 'video', mediaProcessingStatus: 'ready', ...(sound.originalPost ? { _id: sound.originalPost } : { 'audioSettings.soundVolume': { $ne: 0 } }) }).session(session ?? null);
+  }
+
+  async assertCanUseSound(sound: ISound, userId: Types.ObjectId, session?: ClientSession) {
+    if (!await this.canUse(sound, userId, session)) throw new AuthorizationError('Sound unavailable for reuse');
   }
 
   async incrementUsage(id: string | Types.ObjectId): Promise<void> {
@@ -81,7 +95,7 @@ export class SoundService {
     const uploaded = await storageService.uploadBuffer(key, file.buffer, file.mimetype);
     return Sound.create({
       title,
-      artist: 'Original sound',
+      artist: (await User.findById(userId).select('username').lean())?.username || 'Original sound',
       audioUrl: uploaded.url,
       duration,
       usageCount: 0,

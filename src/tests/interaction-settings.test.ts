@@ -62,6 +62,9 @@ test('interaction controls are enforced against other accounts', {
     const payload = await response.json() as any;
     assert.equal(response.status, expected, method + ' ' + path + ' ' + JSON.stringify(payload.error));
     count++;
+    if (expected === 403 && path.endsWith('/download')) {
+      assert.equal(payload.error.code, who === follower ? 'DOWNLOAD_AUDIENCE' : 'DOWNLOAD_DISABLED');
+    }
     return payload.data;
   }
   const update = async (patch: object) => (await request(owner, '/settings/privacy', 'PATCH', patch)).settings;
@@ -134,6 +137,7 @@ test('interaction controls are enforced against other accounts', {
       const file = (await request(stranger, base + '/download')).files[0];
       assert.equal(file.url, expected);
     };
+    await preferred([], video.playbackUrl);
     await preferred([source, small], small.url);
     await preferred([small, source], small.url);
     await preferred([small, { ...source, bandwidth: 2000000 }], source.url);
@@ -146,6 +150,7 @@ test('interaction controls are enforced against other accounts', {
     await request(stranger, base + '/download', 'GET', undefined, 404);
     await request(follower, base + '/download', 'GET', undefined, 403);
     await update({ privateAccount: false });
+    assert.equal((await request(stranger, base + '/download')).files[0].url, source.url);
   });
 
   await t.test('following and liked videos have independent gates and filter unavailable rows', async () => {

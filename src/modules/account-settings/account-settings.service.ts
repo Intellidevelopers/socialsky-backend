@@ -1,3 +1,4 @@
+import { postThumbnail } from '../posts/post-thumbnail';
 import { z } from 'zod';
 import { Types } from 'mongoose';
 import { User } from '../auth/auth.schema';
@@ -55,9 +56,11 @@ export async function clearLocation(id: string) {
 // Do not hydrate the feed, download media or expose upload details on a management page.
 export async function managedPosts(user: string, cursor?: unknown) {
   const rows = await Post.find({ user, isDeleted: false, ...before(cursor) })
-    .select('text visibility allowComments mediaType createdAt mediaProcessingStatus')
+    .select('text visibility allowComments mediaType createdAt mediaProcessingStatus mediaThumbnail thumbnails media.thumbnails media.thumbnail media.url mediaUrl')
     .sort({ _id: -1 }).limit(limit + 1).lean();
-  return page(rows.map(row => ({ ...row, text: row.text?.slice(0, 140) || '' })));
+  return page(rows.map(row => ({ _id: row._id, mediaType: row.mediaType, createdAt: row.createdAt,
+    mediaProcessingStatus: row.mediaProcessingStatus, allowComments: row.allowComments, visibility: row.visibility,
+    thumbnail: postThumbnail(row), text: row.text?.slice(0, 140) || '' })));
 }
 
 export async function balance(user: string, cursor?: unknown) {

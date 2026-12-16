@@ -67,14 +67,14 @@ export async function recoverStrandedVideos({ limit = 25, after, apply = false }
   });
   const alreadyLinked = new Set(linked.map(String));
   const sounds = await Sound.find({ _id: { $in: rows.flatMap(row => row.sound ? [row.sound] : []) } })
-    .select('audioUrl source owner');
+    .select('audioUrl source owner originalPost');
   const audio = new Map(sounds.map(row => [String(row._id), row]));
   const actions: Array<{ postId: string; action: string }> = [];
   for (const post of rows) {
     const postId = String(post._id);
     const record = (action: string) => actions.push({ postId, action });
     if (alreadyLinked.has(postId)) { record('existing-job'); continue; }
-    const soundUrl = post.sound && post.user ? allowedSoundUrl(audio.get(String(post.sound)), post.user) : null;
+    const soundUrl = post.sound && post.user ? await allowedSoundUrl(audio.get(String(post.sound)), post.user) : null;
     if (post.sound && !soundUrl) { record('missing-sound'); continue; }
     const payload = recoveryPayload(post, soundUrl ?? undefined);
     const validSource = payload.sourceKey.startsWith('uploads/')

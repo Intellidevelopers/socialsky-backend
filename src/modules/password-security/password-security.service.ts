@@ -249,7 +249,7 @@ const verifyChallenge = async (method: LoginMethod, tempToken: string, code: str
     { $unset: { loginChallenge: 1, challengeAttempts: 1 }, ...(method === 'app' && { $set: { lastTotpStep: step } }) }
   );
   if (!consume.modifiedCount) throw new ValidationError('Invalid or expired challenge');
-  return completeLogin(user, req, deviceInfo, true);
+  return completeLogin(user, req, deviceInfo);
 };
 
 export const verifyTwoFactorApp = (tempToken: string, code: string, req?: any, deviceInfo?: any) =>

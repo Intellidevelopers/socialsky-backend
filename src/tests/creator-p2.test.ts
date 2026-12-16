@@ -96,13 +96,22 @@ test('creator library, audience and recovery', {
     owner, license: 'test license', metadata: { storageKey: 'hidden' },
   })));
   const track = (id: unknown) => '/../sounds/' + id;
-  await t.test('only licensed and own sounds are discoverable and reusable', async () => {
+  await t.test('unpublished sounds remain private and published originals respect live reuse settings', async () => {
     assert.equal((await data('/../sounds/trending', 1)).sounds.length, 1);
     assert.equal((await data('/../sounds/', 0)).sounds.length, 2);
     assert.equal((await data(track(original._id))).sound.metadata, undefined);
     assert.equal((await request(track(original._id), 1)).status, 404);
     assert.equal((await request(track(original._id) + '/posts', 1)).status, 404);
     assert.equal((await request(track(fixture._id))).status, 404);
+    const source = await Post.create({ user: owner, sound: original._id, mediaType: 'video',
+      mediaProcessingStatus: 'ready', visibility: 'public', playbackUrl: 'https://media.invalid/public.m3u8' });
+    assert.equal((await data(track(original._id), 1)).sound.title, 'upload');
+    assert.equal((await data(track(original._id) + '/posts', 1)).posts.length, 1);
+    await User.updateOne({ _id: owner }, { 'privacy.reuse': false });
+    assert.equal((await request(track(original._id), 1)).status, 404);
+    await User.updateOne({ _id: owner }, { 'privacy.reuse': true });
+    await Post.deleteOne({ _id: source._id });
+    assert.equal((await request(track(original._id), 1)).status, 404);
     for (const [user, visibility] of [[owner, 'public'], [owner, 'private'], [third, 'public']] as const) {
       await Post.create({ user, sound: licensed._id, mediaType: 'video', mediaProcessingStatus: 'ready', visibility,
         playbackUrl: 'https://media.invalid/public.m3u8', text: 'with music' });
@@ -159,6 +168,7 @@ test('creator library, audience and recovery', {
       thumbnailUrl: 'https://media.invalid/large.webp', duration: 1.75, variants: [], previewUrl: null,
     }, undefined, 1);
     const recovered = (await data('/me/publications?limit=1')).items[0];
+    assert.equal(recovered.thumbnail, 'https://media.invalid/small.webp');
     assert.equal(recovered.retried, true);
     assert.equal(recovered.status, 'ready');
     assert.equal(recovered.duration, 1.75);

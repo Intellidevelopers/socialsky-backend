@@ -41,12 +41,11 @@ export const logoutAllDevices = async (userId: string, current: string) => {
 export const openSession = async (
   user: IUser,
   details: Pick<IDevice, 'deviceId' | 'name' | 'type' | 'userAgent' | 'ipAddress'>,
-  verified: boolean
 ) => {
   const previous = details.deviceId && user.devices.find(d => d.deviceId === details.deviceId);
   const device: IDevice = {
     ...details, _id: new Types.ObjectId(), lastActive: new Date(),
-    isActivated: verified, isFirstDevice: verified && user.devices.length === 0, isCurrent: false,
+    isActivated: true, isFirstDevice: previous ? previous.isFirstDevice : user.devices.length === 0, isCurrent: false,
   };
   const guard = { _id: user._id, tokenVersion: user.tokenVersion, deletedAt: null, suspendedAt: null };
   const result = previous

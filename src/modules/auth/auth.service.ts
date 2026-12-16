@@ -66,7 +66,7 @@ export const verifyOTP = async (email: string, otp: string, req?: Request) => {
   }
   const user = await AuthRepository.markEmailAsVerified(email);
   if (!user) throw new ValidationError('Invalid or expired OTP');
-  return completeLogin(user, req, req?.body.device, true);
+  return completeLogin(user, req, req?.body.device);
 };
 
 export const resendOTP = async (email: string) => {
@@ -101,7 +101,7 @@ export const login = async (credentials: LoginDTO, req?: Request) => {
     );
     return { requiresTwoFactor: true, twoFactorMethod: method, email: user.email, tempToken };
   }
-  return completeLogin(user, req, credentials.device, false);
+  return completeLogin(user, req, credentials.device);
 };
 
 const deviceSummary = (device: IDevice) => ({
@@ -109,7 +109,7 @@ const deviceSummary = (device: IDevice) => ({
   isActivated: device.isActivated, isFirstDevice: device.isFirstDevice,
 });
 
-export const completeLogin = async (user: IUser, req: Request | undefined, info: LoginDTO['device'], verified: boolean) => {
+export const completeLogin = async (user: IUser, req: Request | undefined, info: LoginDTO['device']) => {
   const id = String(user._id);
   const device = await DeviceManagementRepository.openSession(user, {
     name: info?.name || 'Mobile Device',
@@ -117,18 +117,16 @@ export const completeLogin = async (user: IUser, req: Request | undefined, info:
     deviceId: info?.deviceId,
     userAgent: req?.headers['user-agent']?.slice(0, 300),
     ipAddress: req?.ip,
-  }, verified);
+  });
   const sid = String(device._id);
   const token = jwt.sign({ id, sid, tokenVersion: user.tokenVersion }, env.JWT.SECRET, {
     expiresIn: env.JWT.EXPIRES_IN as any,
   });
-  if (verified) notifyLogin(user);
-
-  // A password alone only grants access to activation and logout.
+  notifyLogin(user);
   return {
     token,
     device: deviceSummary(device),
-    user: verified ? profileFields(user) : { id, _id: id, email: user.email },
+    user: profileFields(user),
   };
 };
 

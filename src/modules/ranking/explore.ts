@@ -1,3 +1,4 @@
+import { postThumbnail } from '../posts/post-thumbnail';
 import { Types } from 'mongoose';
 import { User } from '../auth/auth.schema';
 import Post from '../posts/posts.schema';
@@ -28,7 +29,7 @@ export async function explore(viewer: Types.ObjectId) {
     isDeleted:false, visibility:'public' as const, notInterestedBy: { $ne:viewer },
     mediaProcessingStatus: { $in: ['ready','none',null] as const },
   };
-  const select = 'user text hashtags views createdAt mediaType mediaProcessingStatus playbackUrl mediaUrl mediaThumbnail thumbnails.small thumbnails.medium media.thumbnails.small media.thumbnails.medium media.thumbnail media.url media.playbackUrl media.processingStatus';
+  const select = 'user text hashtags views createdAt mediaType mediaProcessingStatus playbackUrl mediaUrl mediaThumbnail thumbnails.large media.thumbnails.large thumbnails.small thumbnails.medium media.thumbnails.small media.thumbnails.medium media.thumbnail media.url media.playbackUrl media.processingStatus';
   // Existing indexes support recency, popularity and tagged public posts.
   const [recent, popular, preferred] = await Promise.all([
     Post.find(base).select(select).sort({createdAt:-1}).limit(75).lean(),
@@ -54,12 +55,11 @@ export async function explore(viewer: Types.ObjectId) {
     const tags = (post.hashtags ?? []).map(normal);
     const haystack = normal([username,text,...tags].join(' '));
     if (keywords.some(word=>haystack.includes(word))) return [];
-    // Keep full-size legacy photos and video sources off the grid. The
-    // original remains accessible when a viewer explicitly opens the post.
-    const sources = [post.mediaUrl,post.playbackUrl,media?.url,media?.playbackUrl];
-    const thumbnail = [media?.thumbnails?.small,post.thumbnails?.small,media?.thumbnails?.medium,
-      post.thumbnails?.medium,media?.thumbnail,post.mediaThumbnail]
-      .find(url => !!url && !sources.includes(url) && !/\.(m3u8|mp4|mov|webm)(?:[?#]|$)/i.test(url));
+    const sources = [post.mediaUrl, media?.url, post.playbackUrl, media?.playbackUrl];
+    const preview = postThumbnail(post);
+    // Photo uploads without a generated cover use their published first image.
+    const photo = post.mediaType === 'image' && media?.url === preview;
+    const thumbnail = preview && (photo || !sources.includes(preview)) ? preview : undefined;
     if (!thumbnail && !text.trim() && !sources.some(Boolean)) return [];
     const match = (choices: Set<string>) => Number(tags.some(tag => choices.has(tag)));
     const relevance = match(interests) + match(regions) + match(languages);

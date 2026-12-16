@@ -461,7 +461,7 @@ export class PostService {
       const visibility = dto.visibility ?? await defaultAudience(String(userId));
       const linkedSound = soundId ? await soundService.getSoundById(soundId) : null;
       if (soundId && !linkedSound) throw new ValidationError('Selected sound is unavailable');
-      if (linkedSound) soundService.assertCanUseSound(linkedSound, userId);
+      if (linkedSound) await soundService.assertCanUseSound(linkedSound, userId);
       if (mediaType === 'text' && textTemplateId && !textTemplateService.getTemplateById(textTemplateId)) {
         throw new ValidationError('Selected text template is unavailable');
       }

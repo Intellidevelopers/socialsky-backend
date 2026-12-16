@@ -171,15 +171,19 @@ integration('profiles exclude security data and history and reject privileged ch
   assert.ok(bytes(data.user) <= 5000);
 });
 
-integration('a pending device must activate before HTTP and socket access. Revocation disconnects it', async () => {
+integration('verified password login registers the device immediately, rotation and revocation still invalidate sessions', async () => {
   const first = await register('activation');
-  const login = await request('POST', '/auth/login', undefined, { email: first.email, password, device: { deviceId: 'second' } });
-  assert.equal(login.device.isActivated, false);
-  await request('GET', '/auth/me', login.token, undefined, 403);
-  await connectSocket(login.token, false);
-  await request('POST', '/auth/resend-activation', login.token);
-  await request('POST', '/auth/activate-device', login.token, { otp: codes.get(first.email) });
+  const signIn = () => request('POST', '/auth/login', undefined, { email: first.email, password, device: { deviceId: 'second' } });
+  const initial = await signIn();
+  assert.equal(initial.device.isActivated, true);
+  assert.equal(initial.user.username, 'activation');
+  await request('GET', '/auth/me', initial.token);
+  const login = await signIn();
+  assert.notEqual(initial.device.id, login.device.id);
+  await request('GET', '/auth/me', initial.token, undefined, 401);
   await request('GET', '/auth/me', login.token);
+  const saved = await User.findById(first.id).lean();
+  assert.equal(saved?.devices.filter(d => d.deviceId === 'second').length, 1);
   const socket = await connectSocket(login.token, true);
   assert.ok(socket?.connected);
   await request('DELETE', '/settings/devices/' + login.device.id, first.token);

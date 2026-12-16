@@ -13,6 +13,7 @@ export interface ISound extends Document {
   source: SoundSource;
   license: string;
   isOriginal: boolean;
+  originalPost?: Types.ObjectId;
   owner?: Types.ObjectId | null;
   metadata?: Record<string, any>;
   createdAt: Date;

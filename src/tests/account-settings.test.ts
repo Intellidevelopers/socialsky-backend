@@ -115,7 +115,7 @@ test('owner settings, privacy, publishing and read-only records', {
   await t.test('management pages are bounded, owner-only and omit media and private account fields', async () => {
     await Post.collection.insertMany(Array.from({length:42},(_,i) => ({
       user:i===41 ? stranger : owner, isDeleted:i===40, visibility:'private', text:'x'.repeat(300),
-      mediaType:'text',storageKey:'never-send',likes:[stranger],
+      mediaType:'video', thumbnails:{small:'https://media.invalid/c.webp'}, mediaUrl:'https://media.invalid/master.m3u8',storageKey:'never-send',likes:[stranger],
     })) as any);
     const first = await call(prefix+'/posts');
     const second = await call(prefix+'/posts?cursor='+first.nextCursor);
@@ -123,6 +123,8 @@ test('owner settings, privacy, publishing and read-only records', {
     assert.deepEqual([first.items.length,second.items.length,last.items.length,last.nextCursor],[20,20,1,null]);
     const posts = [...first.items,...second.items,...last.items];
     assert.equal(new Set(posts.map(post => post._id)).size,41);
+    assert.equal(posts.filter(p => p.thumbnail === 'https://media.invalid/c.webp').length, 40);
+    assert.ok(posts.every(p => !p.mediaUrl && (p.mediaType !== 'text' || !p.thumbnail)));
     assert.ok(posts.every(p => !p.storageKey && !p.likes && p.text.length<=140));
     await call(prefix+'/posts?cursor=no','GET',undefined,400);
     t.diagnostic(JSON.stringify({rows:first.items.length, bodyBytes:Buffer.byteLength(JSON.stringify(first))}));

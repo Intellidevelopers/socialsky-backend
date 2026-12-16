@@ -7,10 +7,10 @@ import { AuthorizationError } from '../../shared/errors/app-error';
 import { InvalidVideoError } from '../../shared/services/hls.service';
 import type { VideoProcessingPayload } from '../types/job.types';
 
-export function allowedSoundUrl(sound: ISound | null | undefined, owner: Types.ObjectId) {
+export async function allowedSoundUrl(sound: ISound | null | undefined, owner: Types.ObjectId, session?: ClientSession) {
   if (!sound?.audioUrl?.startsWith('https://') || !URL.canParse(sound.audioUrl)) return null;
   try {
-    soundService.assertCanUseSound(sound, owner);
+    await soundService.assertCanUseSound(sound, owner, session);
     return sound.audioUrl;
   } catch (error) {
     if (error instanceof AuthorizationError) return null;
@@ -32,9 +32,9 @@ export async function checkVideoSound(payload: VideoProcessingPayload, session?:
   }
   if (!id && payload.soundUrl == null) return null;
   const sound = id && Types.ObjectId.isValid(id)
-    ? await Sound.findById(id).select('source owner audioUrl').session(session ?? null)
+    ? await Sound.findById(id).select('source owner originalPost audioUrl').session(session ?? null)
     : null;
-  if (!payload.soundUrl || allowedSoundUrl(sound, user) !== payload.soundUrl) {
+  if (!payload.soundUrl || await allowedSoundUrl(sound, user, session) !== payload.soundUrl) {
     throw new InvalidVideoError('The selected soundtrack is unavailable');
   }
   return id;

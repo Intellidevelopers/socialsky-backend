@@ -46,6 +46,7 @@ const SoundSchema = new Schema<ISound>(
       type: Boolean,
       default: false,
     },
+    originalPost: { type: Schema.Types.ObjectId, ref: 'Post' },
     owner: { type: Schema.Types.ObjectId, ref: 'User', default: null, index: true },
     metadata: {
       type: Schema.Types.Mixed,

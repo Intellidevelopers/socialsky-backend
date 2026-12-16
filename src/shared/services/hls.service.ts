@@ -14,6 +14,7 @@ import logger from '../logger';
 export interface HlsProcessingResult {
   playbackUrl: string;
   playbackKey: string;
+  originalSoundUrl?: string;
   thumbnailUrl: string | null;
   duration: number | null;
   variants: Array<{ resolution: string; bandwidth: number; url: string }>;
@@ -263,6 +264,7 @@ async function generateVariant(
 
 function contentType(file: string) {
   if (file.endsWith('.m3u8')) return 'application/vnd.apple.mpegurl';
+  if (file.endsWith('.m4a')) return 'audio/mp4';
   if (file.endsWith('.webp')) return 'image/webp';
   return file.endsWith('.mp4') ? 'video/mp4' : 'video/iso.segment';
 }
@@ -309,6 +311,12 @@ export class HlsService {
         '-vf', 'scale=min(iw\\,480):-2', '-c:v', 'libx264', '-preset', 'veryfast', '-c:a', 'aac',
         '-movflags', '+faststart', 'preview.mp4',
       ], signal, options.onEncodeCpu);
+      // Remux the already trimmed and volume-adjusted AAC. Never use raw source audio.
+      const originalSound = audio.hasAudio && !options.soundUrl;
+      if (originalSound) {
+        await run(dir, ['-i', playlists[0], '-map', '0:a:0', '-c:a', 'copy', '-movflags', '+faststart', 'original.m4a'], signal, options.onEncodeCpu);
+        assets.push('original.m4a');
+      }
       const thumbnails = [['small.webp', 240], ['medium.webp', 480], ['large.webp', 720]] as const;
       await run(dir, [
         ...(options.videoEdit ? ['-ss', String(options.videoEdit.coverMs / 1000)] : []),
@@ -330,6 +338,7 @@ export class HlsService {
       return {
         playbackUrl: url('master.m3u8'),
         playbackKey: key('master.m3u8'),
+        ...(originalSound && { originalSoundUrl: url('original.m4a') }),
         thumbnailUrl: url('large.webp'),
         duration: source.duration,
         variants: active.map(({ name, bandwidth }) => ({

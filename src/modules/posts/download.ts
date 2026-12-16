@@ -1,4 +1,4 @@
-import { NotFoundError, AuthorizationError } from '../../shared/errors/app-error';
+import { NotFoundError, AppError } from '../../shared/errors/app-error';
 import { visibleFeedPosts } from '../../shared/services/audience.service';
 import { User } from '../auth/auth.schema';
 import Post from './posts.schema';
@@ -22,7 +22,7 @@ function videoUrl(variants: IMediaVariant[], playback?: string | null) {
   const variant = variants.filter(v => Number.isFinite(v.bandwidth) && v.bandwidth > 0 && /\.m3u8(?:[?#]|$)/i.test(v.url))
     .sort((a, b) => a.bandwidth - b.bandwidth || height(a) - height(b))[0];
   if (variant) return published(variant.url);
-  if (playback && /\.mp4(?:[?#]|$)/i.test(playback)) return published(playback);
+  if (playback && /\.(?:mp4|m3u8)(?:[?#]|$)/i.test(playback)) return published(playback);
   throw new NotFoundError('This video has no downloadable rendition');
 }
 
@@ -34,10 +34,15 @@ export async function authorizeDownload(postId: string, actor: string) {
     throw new NotFoundError('Media unavailable');
   }
   const authorId = String(post.user);
-  if (actor !== authorId && (post.visibility !== 'public' || !await User.exists({
-    _id: post.user, 'privacy.downloads': { $ne: false }, 'privacy.privateAccount': { $ne: true },
-  }))) {
-    throw new AuthorizationError('Downloads are off for this post');
+  if (actor !== authorId) {
+    const creator = await User.findById(authorId).select('privacy.downloads privacy.privateAccount').lean();
+    if (!creator) throw new NotFoundError('Media unavailable');
+    if (post.visibility !== 'public' || creator.privacy?.privateAccount) {
+      throw new AppError({ code: 'DOWNLOAD_AUDIENCE', statusCode: 403, message: 'Only public posts from public accounts can be downloaded' });
+    }
+    if (creator.privacy?.downloads === false) {
+      throw new AppError({ code: 'DOWNLOAD_DISABLED', statusCode: 403, message: 'Downloads are off for this post' });
+    }
   }
   const type = post.mediaType;
   const files = type === 'video'

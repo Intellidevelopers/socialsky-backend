@@ -1,4 +1,4 @@
-﻿import { Request, Response, NextFunction } from 'express';
+import { Request, Response, NextFunction } from 'express';
 import { soundService } from './sound.service';
 import logger from '../../shared/logger';
 import { Types } from 'mongoose';
@@ -42,13 +42,13 @@ export class SoundController {
           message: 'Sound not found',
         });
       }
-      if (sound.source === 'upload' && sound.owner?.toString() !== String((req as any).user.id)) {
+      if (!await soundService.canUse(sound, new Types.ObjectId((req as any).user.id))) {
         return res.status(404).json({ status: 'error', message: 'Sound not found' });
       }
       res.status(200).json({
         status: 'success',
         message: 'Sound details retrieved',
-        data: { sound },
+        data: { sound: { ...sound, owner: undefined } },
       });
     } catch (err) {
       logger.error('Error in getSoundById:', err);

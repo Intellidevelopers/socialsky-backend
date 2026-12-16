@@ -1,3 +1,5 @@
+import { Sound } from '../sounds/sound.schema';
+import { User } from '../auth/auth.schema';
 import { ClientSession, Types } from 'mongoose';
 import Post from './posts.schema';
 import { IPost, IComment, IReply } from './posts.interface';
@@ -259,10 +261,12 @@ export class PostRepository {
       ?? normalizeMediaDuration(currentPost?.mediaDuration)
       ?? normalizeMediaDuration(currentPost?.media?.[0]?.duration);
 
+    const originalId = result.originalSoundUrl && currentPost && !currentPost.sound ? new Types.ObjectId() : undefined;
     const post = await Post.findOneAndUpdate(
-      { ...activeMedia(postId, cycle), mediaProcessingStatus: 'processing' },
+      { ...activeMedia(postId, cycle), mediaProcessingStatus: 'processing', ...(originalId && { sound: null }) },
       {
         $set: {
+          ...(originalId && { sound: originalId }),
           playbackUrl: result.playbackUrl,
           playbackKey: result.playbackKey,
           mediaUrl: result.playbackUrl,
@@ -296,6 +300,15 @@ export class PostRepository {
       { returnDocument: 'after', session }
     ).populate('user', USER_SELECT);
 
+    if (post && originalId && currentPost) {
+      const owner = currentPost.user;
+      const creator = await User.findById(owner).select('username').session(session ?? null).lean();
+      await Sound.create([{ _id: originalId, owner, originalPost: post._id, source: 'upload', isOriginal: true,
+        title: 'Original sound', artist: creator?.username || 'Creator', duration: duration ?? 0,
+        audioUrl: result.originalSoundUrl, coverUrl: result.thumbnailUrl, license: 'Original video audio' }], { session });
+      post.set('sound', originalId);
+      await post.populate('sound', '_id title artist audioUrl coverUrl duration source');
+    }
     // Invalidate only this specific post's cached detail — feeds expire via TTL
     if (!session) await cacheService.del([cacheKeys.post(postId)]);
 

@@ -43,6 +43,7 @@ test('sound eligibility on a disposable replica', {
     uploads++;
     return {
       playbackUrl: 'https://fixture.invalid/master.m3u8', playbackKey: 'fixture/master.m3u8',
+      originalSoundUrl: options.soundUrl ? undefined : 'https://fixture.invalid/original.m4a',
       thumbnailUrl: null, duration: 3, previewUrl: null, variants: [],
     };
   });
@@ -94,6 +95,18 @@ test('sound eligibility on a disposable replica', {
     t.diagnostic(JSON.stringify({ encodes: render.mock.callCount() - before, observed }));
     assert.equal(render.mock.callCount(), before);
     assert.deepEqual(observed, Array(5).fill('failed'));
+  });
+
+  await t.test('a soundtrack-free video gets exactly one linked original on publication', async () => {
+    const post = await Post.create({ user, mediaType: 'video', storageKey: sourceKey,
+      media: [{ url: sourceUrl, processingStatus: 'queued' }], mediaProcessingStatus: 'queued' });
+    await queueService.enqueueVideoProcessing({ postId: String(post._id), userId: String(user),
+      sourceKey, sourceUrl, soundId: null, contentType: 'video/mp4', isReel: true, originalName: 'clip.mp4' });
+    await dispatch();
+    const result = await Post.findById(post._id);
+    assert.equal(result?.mediaProcessingStatus, 'ready');
+    assert.ok(result?.sound);
+    assert.equal(await Sound.countDocuments({ owner: user, originalPost: post._id }), 1);
   });
 
   await t.test('licensed and owner-uploaded sounds still publish, including older jobs', async () => {

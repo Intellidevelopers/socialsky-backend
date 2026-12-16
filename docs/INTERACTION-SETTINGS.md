@@ -27,6 +27,10 @@ The profile responses include `canViewFollowing` and `canViewLikedVideos`, witho
 
 The endpoint chooses the lowest-bandwidth published HLS rendition or an already published progressive MP4. Equal bitrates favor the smaller named rendition on mobile and in download grants. The standard delivery fixture advertised both source and 480p at 2,660,000 bps. The source used 1,536,899 media bytes versus 1,123,581 for 480p, saving 413,318 bytes (26.9%) in this fixture. The mobile regression test initially chose source and now chooses 480p regardless of order. Both selectors retain the lower bitrate when rates differ. It never falls back to the pre-edit source, which might contain private frames or original audio. Mobile accepts only the app's ordered, completed fMP4 variant layout. It writes the initialization fragment followed by each numbered media fragment without loading the full video in memory. The default transfer ceiling is 100 MiB, with lower limits available to the offline store. Cancellation, invalid playlists, size overruns and failed requests remove incomplete files. Other HLS layouts cannot be saved with this implementation.
 
+A disabled creator setting returns `DOWNLOAD_DISABLED`. An eligible viewer of a restricted post or private account can receive `DOWNLOAD_AUDIENCE`. Other errors do not imply that the creator disabled saving. For older video records without variant metadata the app can resolve one level of Kruviq's master playlist, choosing the lowest bandwidth among recognized same-directory renditions.
+
+The reuse switch also controls new uses of original sounds from public videos. Permission is checked at selection, submission and again by the video worker. Removing the source or restricting its audience prevents new third-party use.
+
 The download switch governs new in-app copies. Existing copies, captured screens, third-party access to already delivered playback assets and older clients with direct asset URLs remain outside its control. This feature does not revoke media previously delivered to another device.
 
 ## Rollout

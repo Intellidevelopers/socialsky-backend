@@ -93,6 +93,8 @@ test('stored HLS and preview decode with the selected mix, rotation, VFR and sho
     writes.length = 0;
     const result = await hlsService.processToHls(input, name, { ...settings, contentType: 'video/mp4' });
     assert.equal(writes.length, new Set(writes).size, name);
+    assert.equal(Boolean(result.originalSoundUrl), original && !song, name);
+    assert.equal(writes.includes(name + '/original.m4a'), original && !song, name);
     assert.equal(writes[writes.length - 1], result.playbackKey);
     assert.ok(['large', 'medium', 'small'].every(size => writes.includes(`${name}/${size}.webp`)));
     const master = await fs.readFile(file(result.playbackKey), 'utf8');

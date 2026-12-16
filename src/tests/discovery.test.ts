@@ -143,4 +143,10 @@ test('Explore preferences, privacy, creator variety and combined metadata budget
   const gallery = (await call(explore)).data.items;
   assert.ok(gallery.some((row:any)=>row._id===String(photo._id)));
   assert.ok(!JSON.stringify(gallery).includes('original.jpg'));
+  const posted = 'https://media.invalid/post.webp';
+  await Post.updateOne({_id:photo._id},{$set:{media:[{ url:posted }],mediaThumbnail:null}});
+  const image = async () => (await call(explore)).data.items.find((item:any)=>item._id===String(photo._id));
+  assert.equal((await image()).thumbnail,posted);
+  await Post.updateOne({_id:photo._id},{$set:{'thumbnails.small':'https://media.invalid/small.webp'}});
+  assert.equal((await image()).thumbnail,'https://media.invalid/small.webp');
 });

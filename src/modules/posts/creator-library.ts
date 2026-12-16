@@ -1,3 +1,4 @@
+import { postThumbnail } from './post-thumbnail';
 import { Types } from 'mongoose';
 import { visibleFeedPosts } from '../../shared/services/audience.service';
 import { AppError, NotFoundError, ValidationError } from '../../shared/errors/app-error';
@@ -72,11 +73,11 @@ function usableSource(user: Types.ObjectId, key?: string | null, url?: string | 
 export async function publicationHistory(user: Types.ObjectId, query: FeedQueryDto) {
   const { limit, cursor } = page(query);
   const rows = await Post.find({ user, isDeleted: false, ...(cursor ? { _id: { $lt: cursor } } : {}) })
-    .select('text mediaType createdAt visibility mediaProcessingStatus playbackUrl mediaUrl mediaDuration mediaRetryCount manualRetryAt storageKey originalMediaUrl media')
+    .select('text mediaType createdAt visibility mediaProcessingStatus playbackUrl mediaUrl mediaDuration mediaRetryCount manualRetryAt storageKey originalMediaUrl media mediaThumbnail thumbnails')
     .sort({ _id: -1 }).limit(limit + 1).lean();
   return {
     items: rows.slice(0, limit).map(p => ({
-      postId: p._id, text: p.text?.slice(0, 120), mediaType: p.mediaType, visibility: p.visibility,
+      postId: p._id, thumbnail: postThumbnail(p), text: p.text?.slice(0, 120), mediaType: p.mediaType, visibility: p.visibility,
       createdAt: p.createdAt, duration: p.mediaDuration, retried: (p.mediaRetryCount ?? 0) > 0,
       status: isVideoReadyForPlayback(p) ? 'ready' : p.mediaProcessingStatus,
       canRetry: p.mediaType === 'video' && p.mediaProcessingStatus === 'failed' && !p.manualRetryAt &&
@@ -104,7 +105,7 @@ export async function retryPublication(user: Types.ObjectId, postId: string) {
     }
     const sound = post.sound ? await soundService.getSoundById(post.sound) : null;
     if (post.sound && !sound) throw new ValidationError('Sound unavailable');
-    if (sound) soundService.assertCanUseSound(sound, user);
+    if (sound) await soundService.assertCanUseSound(sound, user, session);
     const payload = recoveryPayload(post, sound?.audioUrl);
     if (!usableSource(user, payload.sourceKey, payload.sourceUrl)) throw new ValidationError('Original file unavailable');
     const changed = await Post.updateOne({ ...filter, mediaProcessingStatus: 'failed', manualRetryAt: null }, {
