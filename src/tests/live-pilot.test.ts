@@ -278,10 +278,10 @@ test('closed LIVE cohort, two API nodes and a simulated LiveKit control plane', 
   present.add(one);
   assert.equal(await event(one),204);
   assert.ok(!present.has(one),'replayed provider admission after logout');
-  await User.updateOne({_id:ids[3]},{$set:{'devices.0.isActivated':false}});
+  await User.updateOne({_id:ids[3]},{$set:{devices:[]}});
   assert.equal((await action(hostId,'sync')).viewerCount,0);
   assert.ok(!present.has(brief));
-  await User.updateOne({_id:ids[3]},{$set:{'devices.0.isActivated':true}});
+  await User.updateOne({_id:ids[3]},{$set:{devices:[{_id:ids[3]}]}});
   await action(brief,'join');
   present.add(brief);
   await User.updateOne({_id:ids[0]},{$inc:{tokenVersion:1}});

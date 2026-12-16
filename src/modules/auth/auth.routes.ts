@@ -3,8 +3,7 @@ import { Router } from 'express';
 import * as AuthController from './auth.controller';
 import { validate } from '../../shared/middleware/validate.middleware';
 import { body } from 'express-validator';
-import { activateDevice, resendActivation } from './auth.service';
-import { allowPendingDevice, authenticate } from '../../shared/middleware/auth.middleware';
+import { authenticate } from '../../shared/middleware/auth.middleware';
 import { imageUpload } from '../../shared/middleware/upload.middleware';
 import {
   loginSchema,
@@ -37,23 +36,13 @@ router.get('/public-profile/username/:username', authenticate, validate(publicPr
 // Protected routes
 router.get('/me', authenticate, AuthController.getProfile);
 router.get('/viewers', authenticate, AuthController.getViewers);
-router.post('/activate-device', allowPendingDevice, validate([body('otp').isString().matches(/^\d{6}$/)]), async (req, res, next) => {
-  try {
-    res.json({ status: 'success', data: await activateDevice((req as any).user, req.body.otp) });
-  } catch (error) { next(error); }
-});
-router.post('/resend-activation', allowPendingDevice, async (req, res, next) => {
-  try {
-    res.json({ status: 'success', data: await resendActivation((req as any).user) });
-  } catch (error) { next(error); }
-});
 router.post('/delete-account', authenticate, validate([
   body('password').isString().isLength({ min: 1, max: 512 }),
 ]), async (req, res) => {
   const data = await requestErasure((req as any).user, req.body.password);
   res.status(202).json({ status: 'success', data });
 });
-router.post('/logout', allowPendingDevice, AuthController.logout);
+router.post('/logout', authenticate, AuthController.logout);
 router.post('/push-token', authenticate, validate(pushTokenSchema), AuthController.registerPushToken);
 router.patch(
   '/profile',

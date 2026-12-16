@@ -169,6 +169,7 @@ test('creator library, audience and recovery', {
     }, undefined, 1);
     const recovered = (await data('/me/publications?limit=1')).items[0];
     assert.equal(recovered.thumbnail, 'https://media.invalid/small.webp');
+    assert.equal(recovered.fallbackThumbnail, 'https://media.invalid/large.webp');
     assert.equal(recovered.retried, true);
     assert.equal(recovered.status, 'ready');
     assert.equal(recovered.duration, 1.75);

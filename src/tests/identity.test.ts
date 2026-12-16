@@ -79,7 +79,7 @@ async function register(name: string) {
   assert.deepEqual(stored?.staffCapabilities, []);
   assert.equal(stored?.tokenVersion, 1);
   const verified = await request('POST', '/auth/verify-otp', undefined, { email, otp: codes.get(email), device });
-  assert.ok(verified.device.isActivated);
+  assert.ok(verified.device.id);
   return { ...verified, id: verified.user.id as string, email };
 }
 
@@ -138,7 +138,7 @@ integration('OTP consumption is atomic and purpose-bound with rate and attempt b
   await assert.rejects(OTPService.storeOTP(email, code), { statusCode: 429 });
   const stored = await mongoose.connection.collection('otps').findOne({ email });
   assert.ok(stored?.digest && !stored.otp && stored.digest !== code);
-  assert.equal(await OTPService.verifyOTP(email, code, 'activation'), false);
+  assert.equal(await OTPService.verifyOTP(email, code, 'password'), false);
   const uses = await Promise.all(Array.from({ length: 20 }, () => OTPService.verifyOTP(email, code)));
   assert.equal(uses.filter(Boolean).length, 1);
   await OTPService.storeOTP(email, code);
@@ -175,7 +175,8 @@ integration('verified password login registers the device immediately, rotation 
   const first = await register('activation');
   const signIn = () => request('POST', '/auth/login', undefined, { email: first.email, password, device: { deviceId: 'second' } });
   const initial = await signIn();
-  assert.equal(initial.device.isActivated, true);
+  assert.ok(initial.device.id);
+  assert.equal('isActivated' in initial.device, false);
   assert.equal(initial.user.username, 'activation');
   await request('GET', '/auth/me', initial.token);
   const login = await signIn();
@@ -184,10 +185,14 @@ integration('verified password login registers the device immediately, rotation 
   await request('GET', '/auth/me', login.token);
   const saved = await User.findById(first.id).lean();
   assert.equal(saved?.devices.filter(d => d.deviceId === 'second').length, 1);
+  await request('POST', '/auth/push-token', first.token, {pushToken:'fixture-push-one'});
+  assert.equal(String((await User.findById(first.id).select('+pushSessionId'))?.pushSessionId), first.device.id);
   const socket = await connectSocket(login.token, true);
   assert.ok(socket?.connected);
   await request('DELETE', '/settings/devices/' + login.device.id, first.token);
   assert.equal(socket.connected, false);
+  assert.equal((await User.findById(first.id))?.pushToken,'fixture-push-one');
+  await request('POST', '/auth/push-token', login.token, {pushToken:'revoked'}, 401);
   await request('GET', '/auth/me', login.token, undefined, 401);
   await connectSocket(login.token, false);
   await request('GET', '/auth/me', first.token);
@@ -197,6 +202,7 @@ integration('verified password login registers the device immediately, rotation 
     await request('GET', '/auth/me', first.token, undefined, 503);
   } finally { TokenBlacklistService.has = has; }
   await request('POST', '/auth/logout', first.token);
+  assert.ok(!(await User.findById(first.id))?.pushToken);
   await request('GET', '/auth/me', first.token, undefined, 401);
 });
 
@@ -221,7 +227,7 @@ integration('two-factor challenge is bound to the selected method and account, t
   const challenge = { tempToken: login.tempToken, code: codes.get(first.email) };
   await request('POST', '/security/2fa/app/verify', undefined, challenge, 400);
   const device = await request('POST', '/security/2fa/email/verify', undefined, challenge);
-  assert.ok(device.device.isActivated);
+  assert.ok(device.device.id);
   await request('POST', '/security/2fa/email/verify', undefined, challenge, 400);
   await request('POST', '/security/change-password', device.token, { currentPassword: password, newPassword: 'a-new-fixture-password' });
   await request('GET', '/auth/me', first.token, undefined, 401);

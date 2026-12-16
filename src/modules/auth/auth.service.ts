@@ -106,7 +106,7 @@ export const login = async (credentials: LoginDTO, req?: Request) => {
 
 const deviceSummary = (device: IDevice) => ({
   id: String(device._id), name: device.name, type: device.type,
-  isActivated: device.isActivated, isFirstDevice: device.isFirstDevice,
+  isFirstDevice: device.isFirstDevice,
 });
 
 export const completeLogin = async (user: IUser, req: Request | undefined, info: LoginDTO['device']) => {
@@ -143,29 +143,6 @@ const notifyLogin = (user: IUser) => {
   }).catch(() => console.warn('Login audit failed'));
 };
 
-type PendingSession = { id: string; sid: string; activated: boolean };
-
-export const resendActivation = async ({ id, sid, activated }: PendingSession) => {
-  const user = await AuthRepository.findUserById(id);
-  if (!user) throw new AuthenticationError();
-  if (activated) return { activated, user: profileFields(user) };
-  const otp = OTPService.generateOTP();
-  await OTPService.storeOTP(user.email, otp, 'activation', sid);
-  await EmailService.sendTwoFactorEmailCode(user.email, otp);
-  return { activated: false };
-};
-
-export const activateDevice = async ({ id, sid, activated }: PendingSession, otp: string) => {
-  const user = await AuthRepository.findUserById(id);
-  if (!user) throw new AuthenticationError();
-  if (!activated) {
-    if (!(await OTPService.verifyOTP(user.email, otp, 'activation', sid))) throw new ValidationError('Invalid or expired OTP');
-    await DeviceManagementRepository.activateDevice(id, sid);
-    notifyLogin(user);
-  }
-  return { user: profileFields(user), activated: true };
-};
-
 export const forgotPassword = async (data: ForgotPasswordDTO) => {
   const user = await AuthRepository.findUserByEmail(data.email);
   if (user && user.isEmailVerified && !user.deletedAt && !user.suspendedAt) {
@@ -199,13 +176,8 @@ export const resetPassword = async ({ email, resetToken, password }: ResetPasswo
   return { message: 'Password reset successfully' };
 };
 
-export const registerPushToken = async (userId: string, pushToken: string) => {
-  
-  const user = await AuthRepository.updatePushToken(userId, pushToken);
-  if (!user) {
-    throw new Error('User not found');
-  }
-  
+export const registerPushToken = async (userId: string, sid: string, pushToken: string) => {
+  if (!await AuthRepository.updatePushToken(userId, sid, pushToken)) throw new AuthenticationError();
   return { message: 'Push token registered successfully' };
 };
 

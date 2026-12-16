@@ -1,6 +1,10 @@
 # Account access, financial containment and safety
 
-## Acceptance and measurements
+## Current device sessions
+
+A successful login immediately issues a signed session for the installation. The app performs push registration in the background. Push tokens are delivery addresses and do not authenticate requests. Session checks still enforce the signature, expiry, token version, account eligibility, revocation list and matching device ID. HTTP, sockets and LIVE use the same device membership rule. Older activation flags have no effect. The device OTP routes have been removed. Email confirmation and configured two-factor challenges still apply.
+
+## Historical acceptance and measurements
 
 These checks use an isolated loopback MongoDB replica set, real Express and Socket.IO polling requests, a test mail adapter and in-memory native storage adapters. The before column uses the previous route registrations and serializer behavior. No production account, email or payment was used.
 
@@ -25,8 +29,8 @@ The profile byte comparison uses JSON for the user field alone. The test reconst
 
 Use a coordinated API and mobile release. Verify SMTP delivery, the shared signing key on all API replicas, the unique OTP email and purpose index, OTP TTL, receipt indexes, job deduplication and a running cleanup worker on a replica set before rollout. No deployment or production migration ran in these tests.
 
-- Existing unbound tokens and older pending device records require a fresh sign-in. Old plaintext OTPs cannot authenticate. Wait for the existing ten-minute OTP lifetime to pass before checking that plaintext rows have expired. Password-only sign-ins receive a restricted session. Users request an email code on the activation screen. Verified registration or a successful second factor already proves the additional step. Password reset clients must pass the one-use reset grant returned by verification.
+- Existing tokens without a server session ID require fresh sign-in. Password reset clients must pass the one-use reset grant. Release the updated API and app together.
 - Existing accounts default to no staff capabilities. An authorized operator assigns `ads:moderate` and `reports:moderate` independently on the server. Each request reads current privileges from MongoDB. No public endpoint grants staff access. Keep demo setup, LIVE, ad delivery and billing routes unmounted until those services have their own verified release gates.
 - Staff use `GET /reports/admin/pending` and `POST /reports/admin/:id/decision`. A dismissed report records the decision. A resolved report suspends the reported account or removes the reported content in the same transaction. Reporters can submit a single appeal via `POST /reports/:id/appeal`. A different staff reviewer handles the appeal. This is a reporter appeal workflow. Sanctioned-account recovery and staffing procedures still need operational review.
 - `POST /auth/delete-account` verifies the password and commits access revocation, a receipt and the `erase-account` job together. A 202 response acknowledges the request. The cleanup worker inventories external references without URL query strings, removes local account records and owned content, then marks the receipt `review_required`. Review `ErasureReceipt.outstanding` and matching `ErasureAsset` records. Storage ownership, CDN invalidation, backups, shared or licensed media and safety or financial retention require operator verification. A stored URL alone cannot establish ownership. No provider deletion or retention exception was confirmed.
-- Monitor pending receipts, failed and dead jobs, 401/403/503 counts and activation completion. Pause rollout if users cannot receive codes. Preserve session revocations and receipts during rollback. Do not restore the former authentication middleware, public mutations or billing simulation.
+- Monitor pending receipts, failed and dead jobs, 401/403/503 counts and login completion. Pause rollout if users cannot receive codes. Preserve session revocations and receipts during rollback. Do not restore the former authentication middleware, public mutations or billing simulation.

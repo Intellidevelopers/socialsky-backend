@@ -95,7 +95,7 @@ export const registerPushToken = async (req: Request, res: Response, next: NextF
     const userId = (req as any).user.id;
     
     
-    const result = await AuthService.registerPushToken(userId, pushToken);
+    const result = await AuthService.registerPushToken(userId, (req as any).user.sid, pushToken);
     res.status(200).json({
       status: 'success',
       data: result,

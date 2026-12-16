@@ -96,20 +96,16 @@ export const markEmailAsVerified = async (email: string) => {
   return User.findOneAndUpdate({ email, isEmailVerified: false, deletedAt: null, suspendedAt: null }, { isEmailVerified: true }, { returnDocument: 'after' });
 };
 
-export const updatePushToken = async (userId: string, pushToken: string) => {
-  // First, clear this token from any other user to prevent multiple accounts getting the same push
-  await User.updateMany(
-    { pushToken, _id: { $ne: userId } },
-    { pushToken: null }
+export const updatePushToken = async (userId: string, sid: string, pushToken: string) => {
+  // The authenticated session owns the delivery address. A push token is
+  // never a credential, and a late registration cannot revive a revoked device.
+  const result = await User.updateOne(
+    { _id: userId, 'devices._id': sid, deletedAt: null, suspendedAt: null },
+    { $set: { pushToken, pushSessionId: new Types.ObjectId(sid), 'devices.$.lastActive': new Date() } }
   );
-  
-  const user = await User.findByIdAndUpdate(
-    userId, 
-    { pushToken }, 
-    { returnDocument: 'after' }
-  );
-  
-  return user;
+  if (!result.matchedCount) return false;
+  await User.updateMany({ pushToken, _id: { $ne: userId } }, { $unset: { pushToken: 1, pushSessionId: 1 } });
+  return true;
 };
 
 export const clearPushToken = async (userId: string) => {

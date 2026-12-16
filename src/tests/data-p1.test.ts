@@ -65,7 +65,7 @@ integration('session projection selects one device and retains capability and re
   const selected = await User.findById(viewer, sessionProjection(String(devices[37]._id))).lean();
   assert.equal(selected?.tokenVersion, 13);
   assert.deepEqual(selected?.staffCapabilities, ['reports:moderate']);
-  assert.deepEqual(selected?.devices, [{ _id: devices[37]._id, isActivated: true }]);
+  assert.deepEqual(selected?.devices, [{ _id: devices[37]._id }]);
   assert.ok(!JSON.stringify(selected).includes('private'));
   t.diagnostic('auth database projection bytes before=' + Buffer.byteLength(JSON.stringify(before))
     + ', after=' + Buffer.byteLength(JSON.stringify(selected)));

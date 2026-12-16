@@ -47,7 +47,6 @@ const deviceSchema = new Schema<IDevice>({
   deviceId: { type: String, default: null },
   ipAddress: { type: String, default: null },
   userAgent: { type: String, default: null },
-  isActivated: { type: Boolean, default: false },
   isFirstDevice: { type: Boolean, default: false },
 });
 
@@ -98,6 +97,7 @@ const userSchema = new Schema<IUser>(
     password: { type: String, required: true },
     isEmailVerified: { type: Boolean, default: false },
     pushToken: { type: String, default: null },
+    pushSessionId: { type: Schema.Types.ObjectId, select: false },
     profilePhoto: { type: String, default: null },
     bio: { type: String, default: null },
     location: {

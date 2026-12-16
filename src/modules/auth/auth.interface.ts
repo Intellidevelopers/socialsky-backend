@@ -41,7 +41,6 @@ export interface IDevice {
   deviceId?: string;
   ipAddress?: string;
   userAgent?: string;
-  isActivated: boolean;
   isFirstDevice: boolean;
 }
 
@@ -92,6 +91,7 @@ export interface IUser extends Document {
   password: string;
   isEmailVerified: boolean;
   pushToken?: string;
+  pushSessionId?: Types.ObjectId;
   profilePhoto?: string;
   bio?: string;
   location?: {

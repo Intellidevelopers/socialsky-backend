@@ -3,7 +3,7 @@ import mongoose, { Schema } from 'mongoose';
 import { env } from '../../config/env';
 import { RateLimitError } from '../errors/app-error';
 
-type OtpType = 'auth' | 'password' | '2fa-email' | 'login-2fa' | 'activation';
+type OtpType = 'auth' | 'password' | '2fa-email' | 'login-2fa';
 const OtpSchema = new Schema({
   email: { type: String, required: true, lowercase: true, trim: true },
   type: { type: String, required: true },

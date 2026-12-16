@@ -1,4 +1,4 @@
-import { postThumbnail } from './post-thumbnail';
+import { publicationCovers } from './post-thumbnail';
 import { Types } from 'mongoose';
 import { visibleFeedPosts } from '../../shared/services/audience.service';
 import { AppError, NotFoundError, ValidationError } from '../../shared/errors/app-error';
@@ -70,14 +70,19 @@ function usableSource(user: Types.ObjectId, key?: string | null, url?: string | 
   return key?.startsWith('uploads/') ? key.startsWith('uploads/' + user + '/source/') : trustedVideoUrl(url ?? '');
 }
 
+function historyCover(post: unknown) {
+  const covers = publicationCovers(post);
+  return { thumbnail: covers[0], fallbackThumbnail: covers[covers.length - 1] !== covers[0] ? covers[covers.length - 1] : undefined };
+}
+
 export async function publicationHistory(user: Types.ObjectId, query: FeedQueryDto) {
   const { limit, cursor } = page(query);
   const rows = await Post.find({ user, isDeleted: false, ...(cursor ? { _id: { $lt: cursor } } : {}) })
-    .select('text mediaType createdAt visibility mediaProcessingStatus playbackUrl mediaUrl mediaDuration mediaRetryCount manualRetryAt storageKey originalMediaUrl media mediaThumbnail thumbnails')
+    .select('text mediaType createdAt visibility mediaProcessingStatus playbackUrl mediaUrl mediaDuration mediaRetryCount manualRetryAt storageKey originalMediaUrl media mediaThumbnail thumbnails thumbnailUrl thumbnail mediaAsset.thumbnailUrl')
     .sort({ _id: -1 }).limit(limit + 1).lean();
   return {
     items: rows.slice(0, limit).map(p => ({
-      postId: p._id, thumbnail: postThumbnail(p), text: p.text?.slice(0, 120), mediaType: p.mediaType, visibility: p.visibility,
+      postId: p._id, ...historyCover(p), text: p.text?.slice(0, 120), mediaType: p.mediaType, visibility: p.visibility,
       createdAt: p.createdAt, duration: p.mediaDuration, retried: (p.mediaRetryCount ?? 0) > 0,
       status: isVideoReadyForPlayback(p) ? 'ready' : p.mediaProcessingStatus,
       canRetry: p.mediaType === 'video' && p.mediaProcessingStatus === 'failed' && !p.manualRetryAt &&

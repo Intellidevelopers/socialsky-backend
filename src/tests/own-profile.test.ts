@@ -95,9 +95,9 @@ test('the two private profile aliases read current stats in three commands witho
   const story = lookups.find((stage:any)=>stage.$lookup.as==='story');
   assert.ok(story.totalDocsExamined < 10, 'avoid counting all 100 active stories');
   t.diagnostic(JSON.stringify({commands:3, indexedLookups:lookups.length, storiesExamined:story.totalDocsExamined}));
-  await User.updateOne({_id:owner},{$set:{'devices.0.isActivated':false}});
-  await read('users',403);
-  await User.updateOne({_id:owner},{$set:{'devices.0.isActivated':true,tokenVersion:2}});
+  await User.collection.updateOne({_id:owner},{$set:{'devices.0.isActivated':false}});
+  await read('users');
+  await User.updateOne({_id:owner},{$set:{tokenVersion:2}});
   await read('auth',401);
   await User.updateOne({_id:owner},{$set:{tokenVersion:1}});
   await TokenBlacklistService.add(token, 60);

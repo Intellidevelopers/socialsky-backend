@@ -70,7 +70,7 @@ export async function createLivePilot({ hostId, viewerIds, media }: Pilot) {
         _id: actor,
         ...(grant.version === 1 ? { $or: [{tokenVersion:1}, {tokenVersion:{$exists:false}}] }
           : { tokenVersion:grant.version }),
-        devices: { $elemMatch: { _id: grant.sid, isActivated: true } },
+        'devices._id': grant.sid,
       });
     }
     if (!clauses.length) return new Set<string>();
