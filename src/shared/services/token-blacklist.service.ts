@@ -21,7 +21,7 @@ TokenBlacklistSchema.index({ expiresAt: 1 }, { expireAfterSeconds: 0 });
 const TokenBlacklist = mongoose.models.TokenBlacklist
   || mongoose.model<TokenBlacklistRecord>('TokenBlacklist', TokenBlacklistSchema);
 
-const hashToken = (token: string) => crypto.createHash('sha256').update(token).digest('hex');
+export const hashToken = (token: string) => crypto.createHash('sha256').update(token).digest('hex');
 
 export class TokenBlacklistService {
   static async add(token: string, ttlSeconds: number): Promise<void> {
@@ -35,6 +35,13 @@ export class TokenBlacklistService {
       },
       { upsert: true }
     );
+  }
+
+  static async revokedHashes(hashes: string[]): Promise<Set<string>> {
+    const rows = await TokenBlacklist.distinct('tokenHash', {
+      tokenHash: { $in: hashes }, expiresAt: { $gt: new Date() },
+    });
+    return new Set(rows);
   }
 
   static async has(token: string): Promise<boolean> {

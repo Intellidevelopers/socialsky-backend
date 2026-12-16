@@ -4,17 +4,7 @@ import * as DeviceManagementService from './device-management.service';
 export const getDevices = async (req: Request, res: Response, next: NextFunction) => {
   try {
     const userId = (req as any).user.id;
-    const result = await DeviceManagementService.getDevices(userId);
-    res.status(200).json({ status: 'success', data: result });
-  } catch (error) {
-    next(error);
-  }
-};
-
-export const addDevice = async (req: Request, res: Response, next: NextFunction) => {
-  try {
-    const userId = (req as any).user.id;
-    const result = await DeviceManagementService.addDevice(userId, req.body);
+    const result = await DeviceManagementService.getDevices(userId, (req as any).user.sid);
     res.status(200).json({ status: 'success', data: result });
   } catch (error) {
     next(error);
@@ -35,18 +25,7 @@ export const logoutDevice = async (req: Request, res: Response, next: NextFuncti
 export const logoutAllDevices = async (req: Request, res: Response, next: NextFunction) => {
   try {
     const userId = (req as any).user.id;
-    const result = await DeviceManagementService.logoutAllDevices(userId);
-    res.status(200).json({ status: 'success', data: result });
-  } catch (error) {
-    next(error);
-  }
-};
-
-export const activateDevice = async (req: Request, res: Response, next: NextFunction) => {
-  try {
-    const userId = (req as any).user.id;
-    const deviceId = req.params.deviceId as string;
-    const result = await DeviceManagementService.activateDevice(userId, deviceId);
+    const result = await DeviceManagementService.logoutAllDevices(userId, (req as any).user.sid);
     res.status(200).json({ status: 'success', data: result });
   } catch (error) {
     next(error);

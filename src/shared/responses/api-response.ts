@@ -36,7 +36,7 @@ export const errorEnvelope = (error: AppError, includeDetails = true): ApiErrorE
   error: {
     code: error.code || ErrorCode.INTERNAL_ERROR,
     message: error.expose ? error.message : 'Internal Server Error',
-    ...(includeDetails && error.details ? { details: error.details } : {}),
+    ...(includeDetails && error.expose && error.details ? { details: error.details } : {}),
   },
 });
 

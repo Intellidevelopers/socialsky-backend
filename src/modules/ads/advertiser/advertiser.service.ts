@@ -49,7 +49,7 @@ export const updateAdvertiser = async (
     throw new Error('Advertiser account not found');
   }
 
-  return AdvertiserRepository.updateAdvertiser(advertiser._id, data);
+  return AdvertiserRepository.updateAdvertiser(advertiser._id, { ...data, verificationStatus: 'pending', status: 'under_review' });
 };
 
 export const submitVerification = async (userId: string | Types.ObjectId) => {
@@ -59,6 +59,7 @@ export const submitVerification = async (userId: string | Types.ObjectId) => {
   }
 
   return AdvertiserRepository.updateAdvertiser(advertiser._id, {
-    verificationStatus: 'approved',
+    verificationStatus: 'pending',
+    status: 'under_review',
   });
 };

@@ -1,3 +1,4 @@
+import { visibleAuthorIds, visiblePostIds } from '../../shared/services/audience.service';
 import { Types } from 'mongoose';
 import { Notification } from './notifications.schema';
 import { INotification } from './notifications.interface';
@@ -9,7 +10,11 @@ import {
 } from '../../shared/pagination/keyset-cursor';
 
 const USER_SELECT = '_id username fullName profilePhoto';
-const POST_SELECT = '_id text mediaUrl mediaType mediaThumbnail background';
+const POST_SELECT = '_id text mediaUrl playbackUrl mediaType mediaThumbnail background';
+const postPreview = (post: any) => post && ({
+  _id: post._id, text: post.text, mediaUrl: post.playbackUrl || post.mediaUrl,
+  mediaType: post.mediaType, mediaThumbnail: post.mediaThumbnail, background: post.background,
+});
 
 export class NotificationRepository {
   async create(data: CreateNotificationDto): Promise<INotification> {
@@ -18,10 +23,26 @@ export class NotificationRepository {
     
     const populated = await Notification.findById(notification._id)
       .populate('sender', USER_SELECT)
-      .populate('post', POST_SELECT)
+      .populate({ path: 'post', select: POST_SELECT, transform: postPreview })
       .lean();
       
     return populated as unknown as INotification;
+  }
+
+  async forDelivery(id: Types.ObjectId, recipient: Types.ObjectId) {
+    const row = await Notification.findOne({ _id: id, recipient }).lean();
+    if (!row) return null;
+    const post = row.post;
+    const [senders, posts] = await Promise.all([
+      visibleAuthorIds(String(recipient), [String(row.sender)]),
+      visiblePostIds(String(recipient), post ? [String(post)] : []),
+    ]);
+    if (!senders.has(String(row.sender)) || (post && !posts.has(String(post)))) return null;
+    await Notification.populate(row, [
+      { path: 'sender', select: USER_SELECT, options: { lean: true } },
+      { path: 'post', select: POST_SELECT, transform: postPreview, options: { lean: true } },
+    ]);
+    return row.sender && (!post || row.post) ? row : null;
   }
 
   async findOne(filter: any): Promise<INotification | null> {
@@ -43,15 +64,14 @@ export class NotificationRepository {
       ...buildDescendingKeysetFilter('createdAt', cursor),
     };
 
-    const [rows, total] = await Promise.all([
-      Notification.find(filter)
+    const rows = await Notification.find(filter)
         .populate('sender', USER_SELECT)
-        .populate('post', POST_SELECT)
+        // Retain a missing reference for the visibility check. Otherwise an
+        // alert for a removed post would look like a post-free follow.
+        .populate({ path: 'post', select: POST_SELECT, transform: (post, id) => post ? postPreview(post) : id })
         .sort({ createdAt: -1, _id: -1 })
         .limit(limit + 1)
-        .lean(),
-      cursor ? Promise.resolve(null) : Notification.countDocuments({ recipient: recipientId }),
-    ]);
+        .lean();
 
     const hasNextPage = rows.length > limit;
     const notifications = rows.slice(0, limit);
@@ -61,7 +81,7 @@ export class NotificationRepository {
 
     return {
       notifications: notifications as INotification[],
-      total,
+      total: null,
       pageInfo: {
         limit,
         nextCursor,
@@ -93,7 +113,18 @@ export class NotificationRepository {
   }
   
   async findUnreadCount(recipientId: Types.ObjectId): Promise<number> {
-    return Notification.countDocuments({ recipient: recipientId, isRead: false });
+    // Count only deliverable rows. Keep each projection and policy lookup bounded.
+    let count = 0;
+    const cursor = Notification.find({ recipient: recipientId, isRead: false })
+      .select('sender post').lean().cursor();
+    await cursor.eachAsync(async rows => {
+      const [senders, posts] = await Promise.all([
+        visibleAuthorIds(String(recipientId), rows.map(row => String(row.sender))),
+        visiblePostIds(String(recipientId), rows.map(row => String(row.post))),
+      ]);
+      count += rows.filter(row => senders.has(String(row.sender)) && (!row.post || posts.has(String(row.post)))).length;
+    }, { batchSize: 100 });
+    return count;
   }
 }
 

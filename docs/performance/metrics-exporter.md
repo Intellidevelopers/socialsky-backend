@@ -2,6 +2,8 @@
 
 `GET /metrics` exposes Prometheus text format for the current backend runtime.
 
+The collector must supply the configured bearer token. Worker gauges use the latest fresh heartbeat from each worker process. The export checker requires numeric samples and a dead-job series. See [P1 operations evidence](P1-OPERATIONS.md) for freshness, counter semantics and the loopback test.
+
 ## Required series
 
 - `socialsky_service_up`

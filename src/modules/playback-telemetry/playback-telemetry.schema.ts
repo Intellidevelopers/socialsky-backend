@@ -1,5 +1,5 @@
 import mongoose, { Schema } from 'mongoose';
-import { IPlaybackTelemetry, PLAYBACK_EVENT_TYPES } from './playback-telemetry.types';
+import { IPlaybackTelemetry, PLAYBACK_EVENT_TYPES, PLAYBACK_OUTCOMES } from './playback-telemetry.types';
 
 const PlaybackTelemetrySchema = new Schema<IPlaybackTelemetry>(
   {
@@ -33,6 +33,8 @@ const PlaybackTelemetrySchema = new Schema<IPlaybackTelemetry>(
       maxlength: 160,
     },
     playbackPositionMs: { type: Number, min: 0 },
+    watchDurationMs: { type: Number, min: 0, max: 86_400_000 },
+    outcome: { type: String, enum: PLAYBACK_OUTCOMES },
     durationMs: { type: Number, min: 0 },
     startupLatencyMs: { type: Number, min: 0 },
     bufferDurationMs: { type: Number, min: 0 },
@@ -45,6 +47,9 @@ const PlaybackTelemetrySchema = new Schema<IPlaybackTelemetry>(
     errorCode: { type: String, trim: true, maxlength: 120 },
     errorMessage: { type: String, trim: true, maxlength: 500 },
     playerState: { type: String, trim: true, maxlength: 80 },
+    // New events expire by server receipt time. Existing rows have no
+    // expiresAt and require a separate retention decision before cleanup.
+    expiresAt: { type: Date, default: () => new Date(Date.now() + 14 * 86_400_000) },
     metadata: {
       type: Schema.Types.Mixed,
       default: undefined,
@@ -59,6 +64,7 @@ const PlaybackTelemetrySchema = new Schema<IPlaybackTelemetry>(
   { timestamps: true }
 );
 
+PlaybackTelemetrySchema.index({ expiresAt: 1 }, { expireAfterSeconds: 0 });
 PlaybackTelemetrySchema.index({ user: 1, eventId: 1 }, { unique: true, sparse: true });
 PlaybackTelemetrySchema.index({ post: 1, occurredAt: -1 });
 PlaybackTelemetrySchema.index({ eventType: 1, occurredAt: -1 });

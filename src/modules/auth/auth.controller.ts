@@ -17,7 +17,7 @@ export const register = async (req: Request, res: Response, next: NextFunction) 
 export const verifyOTP = async (req: Request, res: Response, next: NextFunction) => {
   try {
     const { email, otp } = req.body;
-    const result = await AuthService.verifyOTP(email, otp);
+    const result = await AuthService.verifyOTP(email, otp, req);
     res.status(200).json({
       status: 'success',
       data: result,
@@ -94,7 +94,6 @@ export const registerPushToken = async (req: Request, res: Response, next: NextF
     const { pushToken } = req.body;
     const userId = (req as any).user.id;
     
-    console.log('[PUSH-TOKEN-ENDPOINT] Received:', { userId, pushToken });
     
     const result = await AuthService.registerPushToken(userId, pushToken);
     res.status(200).json({
@@ -193,7 +192,7 @@ export const getPublicProfileByUsername = async (req: Request, res: Response, ne
 export const checkUsername = async (req: Request, res: Response, next: NextFunction) => {
   try {
     const { username } = req.query;
-    if (!username) {
+    if (typeof username !== 'string' || !username) {
       throw new Error('Username is required');
     }
     const result = await AuthService.checkUsername(username as string);

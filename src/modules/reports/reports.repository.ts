@@ -13,7 +13,7 @@ export class ReportRepository {
   }
 
   async findByReporter(reporterId: Types.ObjectId): Promise<IReport[]> {
-    return Report.find({ reporter: reporterId }).sort({ createdAt: -1 });
+    return Report.find({ reporter: reporterId }).select('-reviewer -appeal.reviewer').sort({ createdAt: -1 });
   }
 
   async updateStatus(id: Types.ObjectId, status: IReport['status']): Promise<IReport | null> {

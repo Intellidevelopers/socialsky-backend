@@ -55,6 +55,10 @@ export const validate = (validations: ValidationChain[]) => {
       return next();
     }
 
-    return next(new ValidationError('Validation failed', errors.array()));
+    return next(new ValidationError('Validation failed', errors.array().map(error =>
+      error.type === 'field'
+        ? { type: error.type, path: error.path, location: error.location, msg: error.msg }
+        : { type: error.type, msg: 'Invalid value' }
+    )));
   };
 };

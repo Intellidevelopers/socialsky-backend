@@ -3,6 +3,7 @@
 const fs = require('fs');
 const path = require('path');
 
+const smokeRequest = require('./smoke-request');
 const argValue = (name, fallback = '') => {
   const inline = process.argv.find((arg) => arg.startsWith(`--${name}=`));
   if (inline) return inline.slice(name.length + 3);
@@ -48,7 +49,7 @@ const fetchJson = async (route, options = {}) => {
   if (options.body !== undefined) headers['Content-Type'] = 'application/json';
 
   const startedAt = performance.now();
-  const response = await fetch(`${baseUrl}${route}`, {
+  const response = await smokeRequest(`${baseUrl}${route}`, {
     method: options.method || 'GET',
     headers,
     body: options.body === undefined ? undefined : JSON.stringify(options.body),
@@ -105,7 +106,7 @@ addTest('metrics.surface', async () => {
 addTest('queue.outage.degraded-metrics', async () => {
   const metrics = metricsSnapshot || (await fetchJson('/health/metrics')).data;
   const queues = Object.values(metrics?.queues || {});
-  assert(queues.some((queue) => queue && queue.error), 'Queue outage was expected but no queue metric exposed an error');
+  assert(metrics?.workerHealth?.healthy === false || queues.some(queue => queue?.error), 'Expected a stale worker heartbeat or a queue error');
   return result('queue.outage.degraded-metrics', 'passed', { queueCount: queues.length });
 }, expectations.queueOutage, 'set EXPECT_QUEUE_OUTAGE=true while the MongoDB job worker is intentionally unavailable');
 
@@ -163,40 +164,40 @@ addTest('playback.duplicate-event', async () => {
 
 addTest('transcode.failure.metrics', async () => {
   const metrics = metricsSnapshot || (await fetchJson('/health/metrics')).data;
-  const workers = metrics?.workers || {};
-  const failedVideoWorker = Object.entries(workers).find(([name, worker]) =>
-    String(name).toLowerCase().includes('video') && Number(worker?.failed || 0) > 0
+  const queue = Object.entries(metrics?.queues || {}).find(([name, row]) =>
+    name === (process.env.VIDEO_PROCESSING_QUEUE || 'video-processing') &&
+    (Number(row?.dead) > 0 || Number(row?.failed) > 0)
   );
-  assert(Boolean(failedVideoWorker), 'expected a video/transcode worker failure metric but none was present');
-  return result('transcode.failure.metrics', 'passed', { worker: failedVideoWorker?.[0] });
+  assert(queue, 'Expected a persisted failed or dead video job');
+  return result('transcode.failure.metrics', 'passed', { queue: queue[0] });
 }, expectations.transcodeFailure, 'set EXPECT_TRANSCODE_FAILURE=true after intentionally running a failing transcode job');
 
 addTest('socket.reconnect', async () => {
   const connectOnce = async () => {
-    const openResponse = await fetch(`${baseUrl}/socket.io/?EIO=4&transport=polling&t=${Date.now()}`);
+    const openResponse = await smokeRequest(`${baseUrl}/socket.io/?EIO=4&transport=polling&t=${Date.now()}`);
     const openText = await openResponse.text();
     assert(openResponse.ok, `socket polling open failed with ${openResponse.status}`);
-    assert(openText.startsWith('0'), `unexpected Engine.IO open packet: ${openText.slice(0, 80)}`);
+    assert(openText.startsWith('0'), `unexpected Engine.IO open packet`);
     const openPacket = JSON.parse(openText.slice(1));
     const sid = openPacket.sid;
     assert(sid, 'Engine.IO open packet did not include sid');
 
     const sidParam = encodeURIComponent(sid);
-    const connectResponse = await fetch(`${baseUrl}/socket.io/?EIO=4&transport=polling&sid=${sidParam}`, {
+    const connectResponse = await smokeRequest(`${baseUrl}/socket.io/?EIO=4&transport=polling&sid=${sidParam}`, {
       method: 'POST',
       headers: { 'Content-Type': 'text/plain;charset=UTF-8' },
       body: `40${JSON.stringify({ token: authToken })}`,
     });
     const connectAck = await connectResponse.text();
-    assert(connectResponse.ok, `socket auth connect failed with ${connectResponse.status}: ${connectAck}`);
+    assert(connectResponse.ok, `socket auth connect failed with ${connectResponse.status}`);
 
-    const pollResponse = await fetch(`${baseUrl}/socket.io/?EIO=4&transport=polling&sid=${sidParam}&t=${Date.now()}`);
+    const pollResponse = await smokeRequest(`${baseUrl}/socket.io/?EIO=4&transport=polling&sid=${sidParam}&t=${Date.now()}`);
     const pollText = await pollResponse.text();
-    assert(pollResponse.ok, `socket connect poll failed with ${pollResponse.status}: ${pollText}`);
-    assert(pollText.includes('40'), `socket did not emit a connect ack: ${pollText.slice(0, 120)}`);
-    assert(!pollText.includes('44'), `socket connect returned an error packet: ${pollText.slice(0, 120)}`);
+    assert(pollResponse.ok, `socket connect poll failed with ${pollResponse.status}`);
+    assert(pollText.includes('40'), `socket did not emit a connect ack`);
+    assert(!pollText.includes('44'), `socket connect returned an error packet`);
 
-    await fetch(`${baseUrl}/socket.io/?EIO=4&transport=polling&sid=${sidParam}`, {
+    await smokeRequest(`${baseUrl}/socket.io/?EIO=4&transport=polling&sid=${sidParam}`, {
       method: 'POST',
       headers: { 'Content-Type': 'text/plain;charset=UTF-8' },
       body: '41',
@@ -207,7 +208,8 @@ addTest('socket.reconnect', async () => {
 
   const firstSocketId = await connectOnce();
   const secondSocketId = await connectOnce();
-  return result('socket.reconnect', 'passed', { firstSocketId, secondSocketId });
+  assert(firstSocketId !== secondSocketId, 'socket did not reconnect');
+  return result('socket.reconnect', 'passed');
 }, Boolean(authToken), 'set AUTH_TOKEN to verify socket reconnect behavior');
 
 const run = async () => {
@@ -220,10 +222,13 @@ const run = async () => {
       continue;
     }
 
+    const started = performance.now();
     try {
       results.push(await test.fn());
     } catch (error) {
       results.push(result(test.name, 'failed', { error: error.message }));
+    } finally {
+      results.at(-1).durationMs = Math.round(performance.now() - started);
     }
   }
 

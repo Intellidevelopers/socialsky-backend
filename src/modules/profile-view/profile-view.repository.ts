@@ -18,7 +18,8 @@ export class ProfileViewRepository {
 
   async getViewsByOwner(profileOwner: Types.ObjectId, limit: number = 20): Promise<IProfileView[]> {
     return ProfileView.find({ profileOwner })
-      .populate('viewer', '_id username fullName profilePhoto')
+      .populate({ path: 'viewer', select: '_id username fullName profilePhoto',
+        match: { 'privacy.profileViews': { $ne: false } } })
       .sort({ createdAt: -1 })
       .limit(limit);
   }

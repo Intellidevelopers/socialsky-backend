@@ -1,9 +1,12 @@
+import { hasConsent } from '../chat/message-requests';
+import { canMessage, idOf, filterPeople, requireVisiblePost, visibleAuthorIds } from '../../shared/services/audience.service';
 import mongoose, { Schema, Types } from 'mongoose';
 import { chatRepository } from '../chat/chat.repository';
 import { shareRepository } from './share.repository';
 import Post from '../posts/posts.schema';
 import { User } from '../auth/auth.schema';
 import { env } from '../../config/env';
+import { messageView } from '../chat/message-view';
 import { Message, Chat } from '../chat/chat.schema';
 import { Follow } from '../follow/follow.schema';
 import { SocketService } from '../../shared/services/socket.service';
@@ -56,7 +59,7 @@ export class ShareService {
       };
     }).filter((suggestion: any) => suggestion.recipient);
 
-    if (suggestions.length >= limit) return suggestions;
+    if (suggestions.length >= limit) return filterPeople(String(userId), suggestions, item => idOf(item.recipient));
 
     const selectedRecipientIds = new Set(suggestions.map((item: any) => item.recipient._id.toString()));
     const followRows = await Follow.find({
@@ -98,7 +101,7 @@ export class ShareService {
       }
     }
 
-    return suggestions.slice(0, limit);
+    return filterPeople(String(userId), suggestions.slice(0, limit), item => idOf(item.recipient));
   }
 
   async shareToChat(
@@ -113,6 +116,7 @@ export class ShareService {
     const { type, targetId, chatIds, message } = data;
     const targetObjectId = new Types.ObjectId(targetId);
 
+    await this.assertShareTarget(type, targetObjectId, userId);
     let shareContent: any = {};
     if (type === 'post' || type === 'reel') {
       const post = await Post.findById(targetObjectId).lean();
@@ -140,10 +144,11 @@ export class ShareService {
     for (const chatId of chatIds) {
       try {
         const chat = await Chat.findById(chatId);
-        if (!chat) continue;
+        if (!chat || chat.isDeleted || chat.participants.length !== 2 || !await hasConsent(chat) || !chat.participants.some(p => String(p) === String(userId))) continue;
 
         const recipientId = chat.participants.find(p => p.toString() !== userId.toString());
-        if (!recipientId) continue;
+        if (!recipientId || !(await canMessage(String(userId), String(recipientId)))) continue;
+        await this.assertShareTarget(type, targetObjectId, recipientId);
 
         // Create message in chat
         const newMessage = new Message({
@@ -186,9 +191,10 @@ export class ShareService {
           .populate('sender', '_id username fullName profilePhoto')
           .lean();
 
-        chat.participants.forEach(p => {
-          SocketService.emitToUser(p.toString(), 'new_message', populatedMsg);
-        });
+        for (const participant of chat.participants) {
+          const preview = (await messageView(participant, [populatedMsg])).format(populatedMsg);
+          if (preview) SocketService.emitToUser(String(participant), 'new_message', preview);
+        }
 
         // Push notification
         const recipient = await User.findById(recipientId);
@@ -197,7 +203,7 @@ export class ShareService {
           sendPushNotification(recipient.pushToken,
             `${sender?.fullName || 'Someone'} shared a ${type}`,
             message || `Check out this ${type}`,
-            { type: 'share', targetId, shareType: type, chatId: chat._id.toString() }
+            { type: 'share', messageId: String(newMessage._id), recipientId: String(recipientId), senderId: String(userId), postId: type === 'profile' ? undefined : targetId, targetId, shareType: type, chatId: chat._id.toString() }
           ).catch(e => logger.error('Share push error:', e));
         }
 
@@ -230,7 +236,7 @@ export class ShareService {
     data: { type: ShareType; targetId: string; channel?: ShareChannel }
   ) {
     const targetObjectId = new Types.ObjectId(data.targetId);
-    await this.assertShareTarget(data.type, targetObjectId);
+    await this.assertShareTarget(data.type, targetObjectId, userId);
 
     const share = await shareRepository.create({
       sender: userId,
@@ -251,7 +257,7 @@ export class ShareService {
     data: { type: ShareType; targetId: string; channel?: ShareChannel }
   ) {
     const targetObjectId = new Types.ObjectId(data.targetId);
-    await this.assertShareTarget(data.type, targetObjectId);
+    await this.assertShareTarget(data.type, targetObjectId, userId);
 
     const channel = data.channel || 'external';
     const share = await shareRepository.create({
@@ -290,15 +296,11 @@ export class ShareService {
     return `${baseUrl}${path}`;
   }
 
-  private async assertShareTarget(type: ShareType, targetId: Types.ObjectId) {
-    if (type === 'post' || type === 'reel') {
-      const post = await Post.findOne({ _id: targetId, isDeleted: false }).select('_id').lean();
-      if (!post) throw new Error(`${type} not found`);
-      return;
+  private async assertShareTarget(type: ShareType, targetId: Types.ObjectId, viewer: Types.ObjectId) {
+    if (type === 'post' || type === 'reel') return requireVisiblePost(String(viewer), String(targetId));
+    if (!(await visibleAuthorIds(String(viewer), [String(targetId)])).has(String(targetId))) {
+      throw new Error('User unavailable');
     }
-
-    const user = await User.findById(targetId).select('_id').lean();
-    if (!user) throw new Error('User not found');
   }
 
   private async incrementShareCountIfNeeded(

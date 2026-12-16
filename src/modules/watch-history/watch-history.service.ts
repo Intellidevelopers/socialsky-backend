@@ -1,3 +1,5 @@
+import { ValidationError } from '../../shared/errors/app-error';
+import { requireVisiblePost } from '../../shared/services/audience.service';
 import * as WatchHistoryRepository from './watch-history.repository';
 import { AddToWatchHistoryDTO } from './watch-history.types';
 
@@ -14,13 +16,14 @@ export const addToWatchHistory = async (
   userId: string, 
   data: AddToWatchHistoryDTO
 ) => {
-  const item = await WatchHistoryRepository.addToWatchHistory(
-    userId, 
-    data.postId, 
-    data.progress,
-    data.watchedSeconds,
-    data.completed
-  );
+  if (typeof data?.postId !== 'string' || !/^[a-f0-9]{24}$/i.test(data.postId) ||
+      (data.eventId !== undefined && (typeof data.eventId !== 'string' || !data.eventId.trim() || data.eventId.length > 128)) ||
+      (data.completed !== undefined && typeof data.completed !== 'boolean') ||
+      [data.progress, data.watchedSeconds].some(value => value !== undefined &&
+        (!Number.isFinite(value) || value < 0 || value > 86_400)) ||
+      (data.eventId && data.completed && !data.watchedSeconds)) throw new ValidationError('Invalid watch history event');
+  await requireVisiblePost(userId, data.postId);
+  const item = await WatchHistoryRepository.addToWatchHistory(userId, data);
   return { item };
 };
 

@@ -1,4 +1,4 @@
-type SocketAdapterMode = 'uninitialized' | 'memory';
+type SocketAdapterMode = 'uninitialized' | 'memory' | 'mongo-stream' | 'recovering';
 
 type SocketMetricsState = {
   adapterMode: SocketAdapterMode;

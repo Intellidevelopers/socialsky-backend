@@ -6,6 +6,7 @@ export interface CreateNotificationDto {
   sender: Types.ObjectId;
   type: NotificationType;
   post?: Types.ObjectId;
+  storyId?: Types.ObjectId;
   comment?: Types.ObjectId;
   reply?: Types.ObjectId;
   text?: string;

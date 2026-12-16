@@ -1,3 +1,9 @@
+import { contactAccess, hasConsent, resolveDirectChat } from './message-requests';
+import { User } from '../auth/auth.schema';
+import { createReadStream } from 'node:fs';
+import { messageView, chatPreview } from './message-view';
+import { canMessage, filterPeople, idOf } from '../../shared/services/audience.service';
+import { NotFoundError } from '../../shared/errors/app-error';
 import { Types } from 'mongoose';
 import { chatRepository } from './chat.repository';
 import { SendMessageDto, ChatQueryDto, MessageQueryDto, ReactToMessageDto } from './chat.types';
@@ -27,13 +33,43 @@ const sweepInMemoryOrphans = () => {
   }
 };
 
+async function assertChat(userId: Types.ObjectId, chatId: string) {
+  const chat = Types.ObjectId.isValid(chatId) && await Chat.findOne({
+    _id: chatId, participants: userId, isDeleted: false,
+  }).select('participants deletedFor requestState lastMessage').lean();
+  if (!chat || chat.participants.length !== 2 || !await hasConsent(chat)) throw new NotFoundError('Chat unavailable');
+  const peer = chat.participants.find(p => String(p) !== String(userId));
+  if (!peer || !(await canMessage(String(userId), String(peer)))) throw new NotFoundError('Chat unavailable');
+  return chat;
+}
+
+async function assertMessage(userId: Types.ObjectId, id: string, chatId?: string) {
+  const row = Types.ObjectId.isValid(id) && await Message.findById(id).select('chat isDeleted deletedFor metadata').lean();
+  if (!row || row.isDeleted || row.deletedFor?.some(p => String(p) === String(userId)) ||
+      (chatId && String(row.chat) !== chatId)) throw new NotFoundError('Message unavailable');
+  await assertChat(userId, String(row.chat));
+  if (!(await messageView(userId, [row])).allowed(row)) throw new NotFoundError('Message unavailable');
+}
+
 export class ChatService {
+  // An Inbox page can omit the thread targeted by an older notification.
+  // Resolve only the approved peer before loading messages or marking read.
+  async getChatPeer(userId: Types.ObjectId, chatId: string) {
+    const chat = await assertChat(userId, chatId);
+    if (chat.deletedFor?.some(id => String(id) === String(userId))) {
+      throw new NotFoundError('Chat unavailable');
+    }
+    const peerId = chat.participants.find(id => String(id) !== String(userId));
+    const peer = await User.findById(peerId).select('_id username fullName profilePhoto').lean();
+    if (!peer) throw new NotFoundError('Chat unavailable');
+    return peer;
+  }
+
   // ── Online Status (Socket process memory) ─────────────────────────────────
 
   async setUserOnline(userId: string, socketId: string) {
     const now = Date.now();
     onlineUsersInMemory.set(userId, { socketId, lastSeen: now });
-    SocketService.emitToAll('user_online', { userId });
   }
 
   async touchUserOnline(userId: string) {
@@ -46,7 +82,6 @@ export class ChatService {
 
   async setUserOffline(userId: string) {
     onlineUsersInMemory.delete(userId);
-    SocketService.emitToAll('user_offline', { userId });
   }
 
   async isUserOnline(userId: string): Promise<boolean> {
@@ -66,7 +101,7 @@ export class ChatService {
 
     const boundedUserIds = userIds.slice(0, maxLimit);
     const users = await authRepository.findUsersByIds(boundedUserIds);
-    return users.map(user => ({
+    return (await filterPeople(String(userId), users)).map(user => ({
       _id: user._id,
       username: user.username,
       fullName: user.fullName,
@@ -86,22 +121,13 @@ export class ChatService {
 
   // ── Helpers ────────────────────────────────────────────────────────────────
 
-  private formatMessage(msg: any, userId: Types.ObjectId): IPopulatedMessage {
-    return {
-      ...msg,
-      reactions: (msg.reactions || []).map((r: any) => ({
-        emoji: r.emoji,
-        count: r.users?.length || 0,
-        hasReacted: r.users?.map(String).includes(userId.toString()) || false,
-      })),
-    };
-  }
-
   async getChatByRecipient(userId: Types.ObjectId, recipientId: string): Promise<any> {
+    if (!(await canMessage(String(userId), recipientId))) throw new NotFoundError('Chat unavailable');
     const recipientObjectId = new Types.ObjectId(recipientId);
-    let chat = await chatRepository.findChatByParticipants([userId, recipientObjectId]);
+    const chat = await chatRepository.findChatByParticipants([userId, recipientObjectId]);
+    const access = await contactAccess(userId, recipientObjectId, chat);
     
-    if (!chat) {
+    if (access !== 'open' || !chat || !await hasConsent(chat) || chat.deletedFor.some(id => String(id) === String(userId))) {
       const recipient = await authRepository.findUserById(recipientId);
       if (!recipient) throw new Error('Recipient not found');
 
@@ -118,6 +144,7 @@ export class ChatService {
         ],
         unreadCount: 0,
         messages: [],
+        access,
         isNewChat: true
       };
     }
@@ -127,31 +154,31 @@ export class ChatService {
       .populate('participants', '_id username fullName profilePhoto')
       .populate({
         path: 'lastMessage',
+        match: { isDeleted: false, deletedFor: { $ne: userId } },
         populate: { path: 'sender', select: '_id username fullName profilePhoto' },
       })
       .lean();
 
-    return {
-      ...populated,
-      unreadCount,
-    };
+    if (!populated) throw new NotFoundError('Chat unavailable');
+    return chatPreview(populated, await messageView(userId, [populated.lastMessage]), unreadCount);
   }
 
   // ── Chat Operations ────────────────────────────────────────────────────────
 
   async getChats(userId: Types.ObjectId, query: ChatQueryDto) {
-    const { chats, total, pageInfo } = await chatRepository.getChats(userId, query);
+    const { chats: rows, pageInfo } = await chatRepository.getChats(userId, query);
+    const chats = await filterPeople(String(userId), rows, row =>
+      idOf(row.participants.find((person: any) => idOf(person) !== String(userId))));
     
     // Batch lookup unread counts in a single aggregation query (no N+1 loop)
     const chatIds = chats.map((c: any) => c._id);
-    const unreadMap = await chatRepository.getUnreadCountsByChatIds(chatIds, userId);
-
-    const enrichedChats = chats.map((chat: any) => ({
-      ...chat,
-      unreadCount: unreadMap.get(chat._id.toString()) || 0,
-    }));
+    const [unreadMap, view] = await Promise.all([
+      chatRepository.getUnreadCountsByChatIds(chatIds, userId),
+      messageView(userId, chats.map(chat => chat.lastMessage)),
+    ]);
+    const enrichedChats = chats.map(chat => chatPreview(chat, view, unreadMap.get(String(chat._id)) || 0));
     const page = Number(query.page) || 1;
-    const totalForCompatibility = total ?? enrichedChats.length + (pageInfo.hasNextPage ? 1 : 0);
+    const totalForCompatibility = enrichedChats.length + (pageInfo.hasNextPage ? 1 : 0);
 
     return {
       data: enrichedChats,
@@ -159,7 +186,7 @@ export class ChatService {
         total: totalForCompatibility,
         page,
         limit: pageInfo.limit,
-        totalPages: total === null ? (pageInfo.hasNextPage ? page + 1 : page) : Math.ceil(total / pageInfo.limit) || 0,
+        totalPages: pageInfo.hasNextPage ? page + 1 : page,
         hasNextPage: pageInfo.hasNextPage,
         hasPrevPage: pageInfo.hasPrevPage || page > 1,
         cursor: query.cursor || null,
@@ -176,14 +203,18 @@ export class ChatService {
       };
     }
     const chatObjectId = new Types.ObjectId(chatId);
-    const { messages, total, pageInfo } = await chatRepository.getMessages(chatObjectId, userId, query);
+    await assertChat(userId, chatId);
+    const { messages, pageInfo } = await chatRepository.getMessages(chatObjectId, userId, query);
     
+    const view = await messageView(userId, messages);
+    const accessible = messages.filter(view.allowed);
     // Mark as read
-    await chatRepository.markMessagesAsRead(chatObjectId, userId);
+    const receipts = !!await User.exists({ _id: userId, 'privacy.readReceipts': { $ne: false } });
+    await chatRepository.markMessagesAsRead(chatObjectId, userId, receipts, accessible.map(row => row._id));
 
     // Notify participants about seen status
     const chat = await chatRepository.findChatById(chatObjectId);
-    if (chat) {
+    if (receipts && chat && accessible.some(row => String(row.sender?._id) !== String(userId))) {
       chat.participants.forEach(participantId => {
         if (participantId.toString() !== userId.toString()) {
           SocketService.emitToUser(participantId.toString(), 'messages_seen', {
@@ -196,15 +227,15 @@ export class ChatService {
     }
 
     const page = Number(query.page) || 1;
-    const totalForCompatibility = total ?? messages.length + (pageInfo.hasNextPage ? 1 : 0);
+    const totalForCompatibility = accessible.length + (pageInfo.hasNextPage ? 1 : 0);
 
     return {
-      data: messages.map(m => this.formatMessage(m, userId)),
+      data: accessible.map(view.history).filter(Boolean),
       pagination: {
         total: totalForCompatibility,
         page,
         limit: pageInfo.limit,
-        totalPages: total === null ? (pageInfo.hasNextPage ? page + 1 : page) : Math.ceil(total / pageInfo.limit) || 0,
+        totalPages: pageInfo.hasNextPage ? page + 1 : page,
         hasNextPage: pageInfo.hasNextPage,
         hasPrevPage: pageInfo.hasPrevPage || page > 1,
         cursor: query.cursor || null,
@@ -214,8 +245,10 @@ export class ChatService {
   }
 
   async markMessageAsSeen(messageId: string, userId: Types.ObjectId) {
-    const message = await chatRepository.markMessageAsSeen(new Types.ObjectId(messageId), userId);
-    if (message) {
+    await assertMessage(userId, messageId);
+    const receipts = !!await User.exists({ _id: userId, 'privacy.readReceipts': { $ne: false } });
+    const message = await chatRepository.markMessageAsSeen(new Types.ObjectId(messageId), userId, receipts);
+    if (receipts && message) {
       const chat = await chatRepository.findChatById(message.chat);
       if (chat) {
         chat.participants.forEach(participantId => {
@@ -230,7 +263,7 @@ export class ChatService {
         });
       }
     }
-    return message;
+    return message ? (await messageView(userId, [message])).format(message) : null;
   }
 
   async sendMessage(
@@ -252,24 +285,28 @@ export class ChatService {
 
     // 1. Try to find chat by chatId if provided
     if (chatId) {
+      await assertChat(userId, chatId);
       chat = await chatRepository.findChatById(new Types.ObjectId(chatId));
     }
 
     // 2. If chat not found by chatId, or chatId not provided, try to find/create by recipientId
     if (!chat && recipientId) {
-      const recipientObjectId = new Types.ObjectId(recipientId);
-      chat = await chatRepository.findChatByParticipants([userId, recipientObjectId]);
-      
-      if (!chat) {
-        chat = await chatRepository.createChat([userId, recipientObjectId]);
-      }
+      chat = await resolveDirectChat(userId, new Types.ObjectId(recipientId));
       chatId = chat._id.toString();
     }
 
     if (!chat) throw new Error('Chat ID or recipient ID is required to send a message');
 
     const chatObjectId = chat._id;
+    if (parsedMetadata) {
+      const draft = { metadata: parsedMetadata };
+      for (const participant of chat.participants) {
+        if (!(await messageView(participant, [draft])).allowed(draft)) throw new NotFoundError('Shared item unavailable');
+      }
+    }
 
+    if (replyToId) await assertMessage(userId, String(replyToId), String(chatObjectId));
+    if (forwardFromMessageId) await assertMessage(userId, String(forwardFromMessageId));
     // 2. Handle media uploads
     const mediaItems: any[] = [];
     if (files && files.length > 0) {
@@ -281,10 +318,11 @@ export class ChatService {
         };
 
         const result: any = await new Promise((resolve, reject) => {
-          cloudinary.uploader.upload_stream(uploadOptions, (error, result) => {
+          const target = cloudinary.uploader.upload_stream(uploadOptions, (error, result) => {
             if (error) reject(error);
             else resolve(result);
-          }).end(file.buffer);
+          });
+          createReadStream(file.path).on("error", reject).pipe(target);
         });
 
         mediaItems.push({
@@ -299,7 +337,7 @@ export class ChatService {
     // Handle forward
     let forwardFrom: any = undefined;
     if (forwardFromMessageId) {
-      const originalMessage = await Message.findById(forwardFromMessageId).populate('sender');
+      const originalMessage = await Message.findById(forwardFromMessageId).select('sender');
       if (originalMessage) {
         forwardFrom = {
           user: originalMessage.sender._id,
@@ -311,6 +349,9 @@ export class ChatService {
     // 3. Save message
     const messageData: Partial<IMessage> = {
       chat: chatObjectId,
+      // Allow only the sending account to reconcile an optimistic row
+      // when a different API process handles its socket.
+      tempId: typeof tempId === 'string' && tempId.length <= 128 ? tempId : undefined,
       sender: userId,
       text: text,
       metadata: parsedMetadata,
@@ -337,15 +378,16 @@ export class ChatService {
       })
       .lean();
 
-    const formatted = {
-      ...this.formatMessage(populated, userId),
-      tempId,
-    };
+    const mine = (await messageView(userId, [populated])).format(populated);
+    if (!mine) throw new NotFoundError('Message unavailable');
+    const formatted = { ...mine, tempId };
 
-    // 4. Socket real-time delivery
-    chat.participants.forEach((participantId: Types.ObjectId) => {
-      SocketService.emitToUser(participantId.toString(), 'new_message', formatted);
-    });
+    // Each party has its own quote, target and read-receipt permissions.
+    for (const participant of chat.participants) {
+      const payload = String(participant) === String(userId) ? formatted
+        : (await messageView(participant, [populated])).format(populated);
+      if (payload) SocketService.emitToUser(String(participant), 'new_message', payload);
+    }
 
     // 5. Push Notification to recipients
     const sender = await authRepository.findUserById(userId.toString());
@@ -364,9 +406,10 @@ export class ChatService {
           : text || (forwardFrom ? 'Forwarded a message' : mediaItems.length > 0 ? 'Sent an attachment' : 'New message');
         
         sendPushNotification(recipient.pushToken, title, body, {
-          type: isStoryInteraction ? `story_${storyAction}` : 'chat_message',
+          type: isStoryInteraction ? (storyAction === 'like' ? 'story_like' : 'story_reply') : 'chat_message',
           chatId,
           messageId: message._id.toString(),
+          recipientId: String(recipientId), senderId: String(userId),
           storyId: isStoryInteraction ? parsedMetadata.shareTargetId : undefined,
         }).catch(err => logger.error('[Chat] Push error:', err));
       }
@@ -376,6 +419,7 @@ export class ChatService {
   }
 
   async deleteMessage(messageId: string, userId: Types.ObjectId) {
+    await assertMessage(userId, messageId);
     const success = await chatRepository.deleteMessage(new Types.ObjectId(messageId), userId);
     if (!success) throw new Error('Message not found or unauthorized');
 
@@ -391,6 +435,7 @@ export class ChatService {
   }
 
   async deleteMessageForMe(messageId: string, userId: Types.ObjectId) {
+    await assertMessage(userId, messageId);
     const success = await chatRepository.deleteMessageForMe(new Types.ObjectId(messageId), userId);
     if (!success) throw new Error('Message not found');
 
@@ -402,6 +447,7 @@ export class ChatService {
   }
 
   async editMessage(messageId: string, userId: Types.ObjectId, text: string) {
+    await assertMessage(userId, messageId);
     if (!text) throw new Error('Message text is required');
     
     // First update the message
@@ -422,18 +468,19 @@ export class ChatService {
       
     if (!populated) throw new Error('Message not found or unauthorized');
 
-    const formatted = this.formatMessage(populated, userId);
-
-    // Notify participants via socket
+    const formatted = (await messageView(userId, [populated])).format(populated);
+    if (!formatted) throw new NotFoundError('Message unavailable');
     const chat = await Chat.findById(populated.chat);
-    chat?.participants.forEach((p: Types.ObjectId) => {
-      SocketService.emitToUser(p.toString(), 'message_edited', formatted);
-    });
-
+    for (const participant of chat?.participants || []) {
+      const payload = String(participant) === String(userId) ? formatted
+        : (await messageView(participant, [populated])).format(populated);
+      if (payload) SocketService.emitToUser(String(participant), 'message_edited', payload);
+    }
     return formatted;
   }
 
   async reactToMessage(messageId: string, userId: Types.ObjectId, emoji: string) {
+    await assertMessage(userId, messageId);
     if (!emoji) throw new Error('Emoji is required');
     
     await chatRepository.reactToMessage(new Types.ObjectId(messageId), userId, emoji);
@@ -453,30 +500,31 @@ export class ChatService {
     if (!populated) throw new Error('Message not found');
 
     const chat = await Chat.findById(populated.chat);
-    chat?.participants.forEach((p: Types.ObjectId) => {
-      // Skip the reactor — they already get the update via the HTTP response
-      if (p.toString() === userId.toString()) return;
-
-      const formattedForThisUser = this.formatMessage(populated, p);
-      SocketService.emitToUser(p.toString(), 'message_reacted', { 
-        messageId, 
-        chatId: populated.chat,
-        userId,
-        reactions: formattedForThisUser.reactions
+    for (const participant of chat?.participants || []) {
+      if (String(participant) === String(userId)) continue;
+      const peer = (await messageView(participant, [populated])).format(populated);
+      if (peer) SocketService.emitToUser(String(participant), 'message_reacted', {
+        messageId, chatId: populated.chat, userId, reactions: peer.reactions,
       });
-    });
-
-    const formatted = this.formatMessage(populated, userId);
-    return formatted;
+    }
+    return (await messageView(userId, [populated])).format(populated);
   }
 
   async markChatAsSeen(chatId: string, userId: Types.ObjectId) {
+    await assertChat(userId, chatId);
     const chatObjectId = new Types.ObjectId(chatId);
-    await chatRepository.markMessagesAsRead(chatObjectId, userId);
+    const receipts = !!await User.exists({ _id: userId, 'privacy.readReceipts': { $ne: false } });
+    const unread = await Message.find({
+      chat: chatObjectId, sender: { $ne: userId }, readBy: { $ne: userId }, deletedFor: { $ne: userId }, isDeleted: false,
+    }).select('metadata').lean();
+    const view = await messageView(userId, unread);
+    const visible = unread.filter(view.allowed);
+    if (!visible.length) return;
+    await chatRepository.markMessagesAsRead(chatObjectId, userId, receipts, visible.map(row => row._id));
 
     // Notify participants
     const chat = await chatRepository.findChatById(chatObjectId);
-    if (chat) {
+    if (receipts && chat) {
       chat.participants.forEach(participantId => {
         if (participantId.toString() !== userId.toString()) {
           SocketService.emitToUser(participantId.toString(), 'messages_seen', {
@@ -490,6 +538,7 @@ export class ChatService {
   }
 
   async deleteChat(chatId: string, userId: Types.ObjectId) {
+    await assertChat(userId, chatId);
     const success = await chatRepository.deleteChat(new Types.ObjectId(chatId), userId);
     if (!success) throw new Error('Chat not found or unauthorized');
     return { success: true };

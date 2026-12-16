@@ -104,6 +104,11 @@ export interface IComment extends Document {
 
 // ── Post ───────────────────────────────────────────────────────────────────────
 export interface IPost extends Document {
+  submissionKey?: string;
+  submissionHash?: string;
+  processingDeadlineAt?: Date;
+  manualRetryAt?: Date;
+  publicationNotifiedAt?: Date;
   _id: Types.ObjectId;
   user: Types.ObjectId;
 
@@ -134,6 +139,7 @@ export interface IPost extends Document {
 
   // Sound / Audio Track
   sound?: Types.ObjectId | null;
+  videoEdit?: import('./video-edit').VideoEdit;
   audioSettings?: IAudioSettings;
 
   // In-Content Text Overlays & Visual Templates
@@ -197,6 +203,7 @@ export interface IPopulatedReply {
 }
 
 export interface IPopulatedComment {
+  nextReplyCursor?: number | null;
   _id: Types.ObjectId;
   user: IPopulatedUser;
   text: string;

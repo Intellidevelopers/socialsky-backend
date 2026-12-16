@@ -2,6 +2,46 @@ import { ScoredCandidate } from './ranking.interface';
 import { RANKING_CONFIG } from './ranking.config';
 
 export class DiversityService {
+  // Both the serving rules and the offline challenger use this exact
+  // ordering pass. Only the candidate scores differ in shadow evaluation.
+  orderForYou(scored: ScoredCandidate[], limit: number, isAnonymous: boolean) {
+    // 3. Sort by final score descending
+    scored.sort((a, b) => b.finalScore - a.finalScore);
+
+    // 4. Exploration Injection: intersperse cold-start discovery posts
+    //    (skip exploration injection for anonymous to keep anon feeds)
+    const explorationItems = scored.filter(c => c.isExploration);
+    const mainItems = scored.filter(c => !c.isExploration);
+
+    const exploreSlots = isAnonymous
+      ? 0
+      : Math.floor(limit * RANKING_CONFIG.exploration.rate);
+
+    // Build interleaved list: inject exploration items every ~10 positions
+    const merged: typeof scored = [];
+    let mainIdx = 0;
+    let exploreIdx = 0;
+    let slot = 0;
+
+    while (merged.length < scored.length && (mainIdx < mainItems.length || exploreIdx < explorationItems.length)) {
+      if (slot % 10 === 9 && exploreIdx < explorationItems.length && exploreSlots > 0) {
+        merged.push(explorationItems[exploreIdx++]);
+      } else if (mainIdx < mainItems.length) {
+        merged.push(mainItems[mainIdx++]);
+      } else if (exploreIdx < explorationItems.length) {
+        merged.push(explorationItems[exploreIdx++]);
+      } else {
+        break;
+      }
+      slot++;
+    }
+
+    // 5. Creator & media-type diversity controls across the whole ranked session
+    const diversified = this.enforceCreatorDiversity(merged);
+    const hashtagDiversified = this.enforceHashtagDiversity(diversified);
+    return this.enforceMediaTypeDiversity(hashtagDiversified);
+  }
+
   /**
    * Enforce creator saturation & diversity rules on a ranked list.
    * Guarantees: max N consecutive posts from same creator, and creator cannot

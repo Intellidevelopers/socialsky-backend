@@ -1,3 +1,4 @@
+import { audienceAllows } from '../../modules/privacy-safety/interactions';
 import { Types } from 'mongoose';
 import { User } from '../../modules/auth/auth.schema';
 import { Follow } from '../../modules/follow/follow.schema';
@@ -45,6 +46,8 @@ export const resolveMentionedUsers = async (
     _id: { $ne: actorId, $nin: (actor as any)?.blockedUsers || [] },
     blockedUsers: { $ne: actorId },
     'privacy.profileDiscovery': { $ne: false },
+    'privacy.mentions': { $ne: 'nobody' },
+    isEmailVerified: true, suspendedAt: null, deletedAt: null,
   })
     .select('_id username fullName privacy')
     .lean();
@@ -56,7 +59,8 @@ export const resolveMentionedUsers = async (
   const followedIds = new Set(followed.map((entry: any) => entry.following.toString()));
 
   return users.filter((user: any) =>
-    !user.privacy?.privateAccount || followedIds.has(user._id.toString())
+    (!user.privacy?.privateAccount || followedIds.has(user._id.toString())) &&
+    audienceAllows(user.privacy?.mentions, followedIds.has(String(user._id)))
   ).map((user: any) => ({
     _id: user._id,
     username: user.username,

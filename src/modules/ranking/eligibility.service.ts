@@ -1,6 +1,10 @@
 ﻿import { Types } from 'mongoose';
 import { isVideoReadyForPlayback } from '../posts/video-readiness';
 
+function includesAuthor(ids: Types.ObjectId[] | ReadonlySet<string>, id: string) {
+  return Array.isArray(ids) ? ids.some(other => String(other) === id) : ids.has(id);
+}
+
 export class EligibilityService {
   /**
    * Centralized eligibility checker.
@@ -9,8 +13,8 @@ export class EligibilityService {
   isPostEligible(
     post: any,
     viewerId?: Types.ObjectId,
-    followingIds: Types.ObjectId[] = [],
-    blockedUserIds: Types.ObjectId[] = []
+    followingIds: Types.ObjectId[] | ReadonlySet<string> = [],
+    blockedUserIds: Types.ObjectId[] | ReadonlySet<string> = []
   ): boolean {
     if (!post) return false;
 
@@ -31,11 +35,12 @@ export class EligibilityService {
     }
 
     // 3. Blocked users check
-    if (blockedUserIds.some(id => id.toString() === postAuthorIdStr)) {
+    if (includesAuthor(blockedUserIds, postAuthorIdStr)) {
       return false;
     }
 
     // 4. "Not Interested" negative feedback filter
+    if (viewerId && post.hiddenByViewer) return false;
     if (viewerId && Array.isArray(post.notInterestedBy)) {
       if (post.notInterestedBy.some((id: any) => id.toString() === viewerIdStr)) {
         return false;
@@ -50,7 +55,7 @@ export class EligibilityService {
 
     if (visibility === 'friends') {
       // Must follow the creator
-      if (!followingIds.some(id => id.toString() === postAuthorIdStr)) {
+      if (!includesAuthor(followingIds, postAuthorIdStr)) {
         return false;
       }
     }

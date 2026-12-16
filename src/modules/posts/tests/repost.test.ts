@@ -103,14 +103,14 @@ test('authenticated repost and undo reach the real HTTP routes', async () => {
   await new Promise<void>((resolve) => server.once('listening', resolve));
   try {
     (TokenBlacklistService as any).has = async () => false;
-    (User as any).findById = async () => ({ tokenVersion: 1 });
+    (User as any).findById = async () => ({ tokenVersion: 1, isEmailVerified: true, devices: [{ _id: actor, isActivated: true }] });
     (postService as any).setRepost = async (postId: string, userId: Types.ObjectId, enabled: boolean) => {
       assert.equal(postId, String(id));
       assert.equal(String(userId), String(actor));
       active = enabled;
       return { isReposted: active, repostsCount: active ? 1 : 0 };
     };
-    const token = jwt.sign({ id: String(actor), tokenVersion: 1 }, env.JWT.SECRET);
+    const token = jwt.sign({ id: String(actor), sid: String(actor), tokenVersion: 1 }, env.JWT.SECRET, { expiresIn: '1m' });
     const address = server.address();
     assert.ok(address && typeof address !== 'string');
     const url = `http://127.0.0.1:${address.port}/api/v1/posts/${id}/repost`;

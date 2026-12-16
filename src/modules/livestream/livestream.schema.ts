@@ -4,6 +4,18 @@ import { ILiveStream } from './livestream.interface';
 const LiveStreamSchema = new Schema<ILiveStream>(
   {
     host: { type: Schema.Types.ObjectId, ref: 'User', required: true, index: true },
+    // Arrays belong only to the invite-only, size-limited pilot.
+    pilot: {
+      type: new Schema({
+        openHost: Schema.Types.ObjectId, closingAt: Date, hostMissingAt: Date,
+        sessions: {
+          type: Map, of: new Schema({ sid: String, version: Number, exp: Number, hash: String }, { _id: false }),
+          select: false, default: undefined,
+        },
+        granted: [String], seen: [String], muted: [String], banned: [String],
+      }, { _id: false }),
+      default: undefined,
+    },
     title: { type: String, required: true, trim: true, maxlength: 120 },
     description: { type: String, trim: true, maxlength: 1000, default: '' },
     thumbnail: { type: String, default: null },
@@ -31,6 +43,7 @@ const LiveStreamSchema = new Schema<ILiveStream>(
   { timestamps: true, toJSON: { virtuals: true }, toObject: { virtuals: true } }
 );
 
+LiveStreamSchema.index({ 'pilot.openHost': 1 }, { unique: true, sparse: true });
 LiveStreamSchema.index({ status: 1, createdAt: -1, _id: -1 });
 LiveStreamSchema.index({ category: 1, status: 1, createdAt: -1, _id: -1 });
 LiveStreamSchema.index({ host: 1, status: 1, startedAt: -1, _id: -1 });

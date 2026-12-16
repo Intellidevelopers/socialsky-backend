@@ -1,159 +1,117 @@
+import mongoose, { Types } from 'mongoose';
 import { User } from '../auth/auth.schema';
-import Post from '../posts/posts.schema';
 import { IWatchHistoryItem } from '../auth/auth.interface';
-import { Types } from 'mongoose';
-import { WatchHistoryResponseItem } from './watch-history.types';
-import { buildMediaContract } from '../posts/media-contract';
+import Post from '../posts/posts.schema';
+import { WatchHistoryResponseItem, AddToWatchHistoryDTO } from './watch-history.types';
+import { WatchHistoryItem, WatchHistoryEvent } from './watch-history.schema';
+import { publicPost } from '../../shared/services/public-post';
+import { visiblePostIds } from '../../shared/services/audience.service';
+import { NotFoundError } from '../../shared/errors/app-error';
 
-const formatWatchHistoryPost = (post: any) => {
-  const mediaAsset = buildMediaContract(post);
+// Additive copy on first history access. Taking the marker inside the transaction
+// serializes concurrent conversions. It commits only after verifying parity.
+export async function migrateWatchHistory(userId: string) {
+  const filter = { _id: userId, deletedAt: null, watchHistoryMigrated: { $ne: true }, 'watchHistory.0': { $exists: true } };
+  if (!await User.exists(filter)) return;
+  await mongoose.connection.transaction(async session => {
+    const legacy = await User.findOneAndUpdate(filter, { $set: { watchHistoryMigrated: true } },
+      { returnDocument: 'before', projection: { watchHistory: 1 }, session }).lean();
+    if (!legacy?.watchHistory?.length) return;
+    const latest = new Map<string, IWatchHistoryItem>();
+    for (const row of legacy.watchHistory) {
+      const old = latest.get(String(row.postId));
+      if (!old || row.watchedAt > old.watchedAt) latest.set(String(row.postId), row);
+    }
+    const items = [...latest.values()];
+    for (let i = 0; i < items.length; i += 250) {
+      await WatchHistoryItem.bulkWrite(items.slice(i, i + 250).map(row => ({
+        updateOne: {
+          filter: { userId: new Types.ObjectId(userId), postId: row.postId },
+          update: { $setOnInsert: { ...row, watchedAt: row.watchedAt || new Date(0) } }, upsert: true,
+        },
+      })), { session });
+    }
+    const copied = await WatchHistoryItem.countDocuments({ userId, postId: { $in: items.map(row => row.postId) } }).session(session);
+    if (copied !== latest.size) throw new Error("Watch history migration failed the distinct post ID check");
+  });
+}
 
-  return {
-    _id: post._id,
-    user: post.user,
-    mediaType: post.mediaType,
-    mediaUrl: post.mediaUrl,
-    mediaThumbnail: post.mediaThumbnail,
-    thumbnails: post.thumbnails || {},
-    media: post.media || [],
-    views: post.views || 0,
-    thumbnail: mediaAsset.thumbnailUrl,
-    previewUrl: post.previewUrl,
-    mediaAsset,
-    text: post.text || '',
-    background: post.background,
-  };
-};
+const fields = '_id postId watchedAt progress';
+const order = { watchedAt: -1, _id: -1 } as const;
+export async function recentPostIds(userId: Types.ObjectId, limit: number) {
+  const rows = await WatchHistoryItem.find({ userId }).select('postId').sort(order).limit(limit).lean();
+  return rows.map(item => String(item.postId));
+}
 
 export const getWatchHistory = async (
-  userId: string, 
-  limit: number = 50, 
-  offset: number = 0
+  userId: string, limit = 50, offset = 0
 ): Promise<WatchHistoryResponseItem[]> => {
-  const user = await User.findById(userId, {
-    watchHistory: { $slice: [offset, limit] }
-  });
-  
-  if (!user || !(user.watchHistory || []).length) return [];
-  
-  // Extract post IDs to fetch
-  const postIds = (user.watchHistory || []).map(item => item.postId);
-  
-  // Fetch posts
-  const posts = await Post.find({ _id: { $in: postIds } })
-    .select('_id mediaType mediaUrl originalMediaUrl playbackUrl playbackKey storageKey mediaThumbnail mediaDuration mediaProcessingStatus mediaVariants media thumbnails views user previewUrl text background')
-    .populate('user', '_id fullName username profilePhoto');
-  
-  // Create map for quick lookup with formatted post
-  const postMap = new Map(
-    posts.map(post => [post._id.toString(), formatWatchHistoryPost(post)])
-  );
-  
-  // Merge watch history with post data
-  const historyWithPosts = (user.watchHistory || []).map(item => ({
-    _id: item._id,
-    postId: item.postId,
-    watchedAt: item.watchedAt,
-    progress: item.progress,
-    post: postMap.get(item.postId.toString()) || undefined
+  await migrateWatchHistory(userId);
+  const history = await WatchHistoryItem.find({ userId }).select(fields).sort(order)
+    .skip(Math.max(0, offset || 0)).limit(Math.min(100, Math.max(1, limit || 50))).lean();
+  const allowed = await visiblePostIds(userId, history.map(item => String(item.postId)));
+  if (!allowed.size) return [];
+  const posts = await Post.find({ _id: { $in: [...allowed] }, isDeleted: false })
+    .select('_id mediaType mediaUrl playbackUrl mediaThumbnail mediaDuration mediaProcessingStatus mediaVariants media thumbnails views user previewUrl text background')
+    .populate('user', '_id fullName username profilePhoto').lean();
+  const postMap = new Map(posts.map(post => [String(post._id), publicPost(post, userId)]));
+  return history.filter(row => postMap.has(String(row.postId))).map(row => ({
+    ...row, post: postMap.get(String(row.postId)),
   }));
-  
-  return historyWithPosts;
 };
 
-export const addToWatchHistory = async (
-  userId: string,
-  postId: string,
-  progress: number = 0,
-  watchedSeconds?: number,
-  completed?: boolean
-): Promise<IWatchHistoryItem> => {
-  const existingUser = await User.findOne({
-    _id: userId,
-    'watchHistory.postId': new Types.ObjectId(postId)
-  });
-
-  if (existingUser) {
-    // Update existing entry
-    const user = await User.findOneAndUpdate(
-      { _id: userId, 'watchHistory.postId': new Types.ObjectId(postId) },
-      {
-        $set: {
-          'watchHistory.$.watchedAt': new Date(),
-          'watchHistory.$.progress': progress
-        }
-      },
-      { returnDocument: 'after' }
-    );
-    if (!user) throw new Error('User not found');
-    const item = (user.watchHistory || []).find(
-      h => h.postId.toString() === postId
-    );
-    if (!item) throw new Error('Watch history item not found');
-
-    // Accumulate watch time and completion signals on Post for ranking
-    if (watchedSeconds || completed) {
-      const postUpdate: Record<string, any> = {};
-      if (watchedSeconds && watchedSeconds > 0) {
-        postUpdate.$inc = { totalWatchTimeSeconds: Math.round(watchedSeconds) };
-      }
-      if (completed) {
-        postUpdate.$inc = { ...postUpdate.$inc, completedViews: 1 };
-      }
-      if (Object.keys(postUpdate).length > 0) {
-        await Post.updateOne({ _id: new Types.ObjectId(postId) }, postUpdate);
-      }
+export const addToWatchHistory = async (userId: string, data: AddToWatchHistoryDTO) => {
+  await migrateWatchHistory(userId);
+  const { postId, progress = 0, eventId, watchedSeconds = 0, completed } = data;
+  const key = { userId, postId };
+  const record = () => mongoose.connection.transaction(async session => {
+    if (!await User.exists({ _id: userId, deletedAt: null }).session(session)) throw new NotFoundError();
+    if (eventId) {
+      const receipt = await WatchHistoryEvent.updateOne({ userId, eventId },
+        { $setOnInsert: { createdAt: new Date() } }, { upsert: true, session });
+      if (!receipt.upsertedCount) return WatchHistoryItem.findOne(key).select(fields).session(session).lean();
     }
-
+    const item = await WatchHistoryItem.findOneAndUpdate(key, { $set: { progress, watchedAt: new Date() } },
+      { upsert: true, returnDocument: 'after', projection: fields, session }).lean();
+    if (watchedSeconds > 0 || completed) {
+      const updated = await Post.updateOne({ _id: postId, isDeleted: false }, { $inc: {
+        ...(watchedSeconds > 0 && { totalWatchTimeSeconds: watchedSeconds }),
+        ...(completed && { completedViews: 1 }),
+      } }, { session });
+      if (!updated.matchedCount) throw new NotFoundError('Post unavailable');
+    }
     return item;
-  } else {
-    // Add new entry
-    const newItem = {
-      _id: new Types.ObjectId(),
-      postId: new Types.ObjectId(postId),
-      watchedAt: new Date(),
-      progress: progress
-    };
-    const user = await User.findByIdAndUpdate(
-      userId,
-      { $push: { watchHistory: { $each: [newItem], $position: 0 } } },
-      { returnDocument: 'after' }
-    );
-    if (!user) throw new Error('User not found');
-
-    // Record first-time watch time and completion signals on Post for ranking
-    if (watchedSeconds || completed) {
-      const postUpdate: Record<string, any> = {};
-      if (watchedSeconds && watchedSeconds > 0) {
-        postUpdate.$inc = { totalWatchTimeSeconds: Math.round(watchedSeconds) };
-      }
-      if (completed) {
-        postUpdate.$inc = { ...postUpdate.$inc, completedViews: 1 };
-      }
-      if (Object.keys(postUpdate).length > 0) {
-        await Post.updateOne({ _id: new Types.ObjectId(postId) }, postUpdate);
-      }
-    }
-
-    return (user.watchHistory || [])[0];
+  });
+  try {
+    return await record();
+  } catch (error: any) {
+    // Two first writes can race on a unique upsert. Re-read the winning
+    // receipt in a fresh transaction, rather than applying its counters twice.
+    if (error?.code !== 11000) throw error;
+    return record();
   }
 };
 
-export const removeFromWatchHistory = async (
-  userId: string, 
-  historyItemId: string
-): Promise<boolean> => {
-  const result = await User.updateOne(
-    { _id: userId },
-    { $pull: { watchHistory: { _id: new Types.ObjectId(historyItemId) } } }
-  );
-  return result.modifiedCount > 0;
+export const removeFromWatchHistory = async (userId: string, historyItemId: string) => {
+  await migrateWatchHistory(userId);
+  return mongoose.connection.transaction(async session => {
+    const item = await WatchHistoryItem.findOneAndDelete({ userId, _id: historyItemId }, { session }).lean();
+    let postId = item?.postId;
+    if (!postId) {
+      // A client may still hold a pre-conversion ID for an older duplicate.
+      const legacy = await User.findOne({ _id: userId, 'watchHistory._id': historyItemId },
+        { 'watchHistory.$': 1 }).session(session).lean();
+      postId = legacy?.watchHistory?.[0]?.postId;
+      if (!postId) return false;
+      await WatchHistoryItem.deleteOne({ userId, postId }, { session });
+    }
+    await User.updateOne({ _id: userId }, { $pull: { watchHistory: { postId } } }, { session });
+    return true;
+  });
 };
 
-export const clearWatchHistory = async (userId: string): Promise<boolean> => {
-  const result = await User.updateOne(
-    { _id: userId },
-    { $set: { watchHistory: [] } }
-  );
-  return result.modifiedCount > 0;
-};
+export const clearWatchHistory = async (userId: string) => mongoose.connection.transaction(async session => {
+  const legacy = await User.updateOne({ _id: userId }, { $set: { watchHistoryMigrated: true }, $unset: { watchHistory: 1 } }, { session });
+  const result = await WatchHistoryItem.deleteMany({ userId }, { session });
+  return result.deletedCount > 0 || legacy.modifiedCount > 0;
+});

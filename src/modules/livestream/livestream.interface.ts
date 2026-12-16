@@ -4,6 +4,16 @@ export type LiveStreamStatus = 'scheduled' | 'live' | 'ended';
 
 export interface ILiveStream extends Document {
   host: Types.ObjectId;
+  pilot?: {
+    openHost?: Types.ObjectId;
+    closingAt?: Date;
+    hostMissingAt?: Date | null;
+    sessions?: Map<string, { sid: string; version: number; exp: number; hash: string }>;
+    granted: string[];
+    seen: string[];
+    muted: string[];
+    banned: string[];
+  };
   title: string;
   description?: string;
   thumbnail?: string;

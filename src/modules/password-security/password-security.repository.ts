@@ -4,13 +4,6 @@ import { IUser } from '../auth/auth.interface';
 import { ISecurityEmail } from './password-security.interface';
 import { Types } from 'mongoose';
 
-export const changePassword = async (userId: string, newPassword: string): Promise<IUser | null> => {
-  const user = await User.findById(userId);
-  if (!user) return null;
-  user.password = newPassword;
-  return user.save();
-};
-
 export const updateTwoFactorSettings = async (
   userId: string, 
   settings: Partial<IUser['passwordSecurity']>
@@ -43,6 +36,7 @@ export const updateSecurityEmailSettings = async (
 ): Promise<IUser | null> => {
   const updateObj: any = {};
   for (const [key, value] of Object.entries(settings)) {
+    if (!['loginAlerts','passwordChanges','twoFactorChanges','suspiciousActivity'].includes(key) || typeof value !== 'boolean') continue;
     updateObj[`passwordSecurity.securityEmails.${key}`] = value;
   }
   return User.findByIdAndUpdate(userId, { $set: updateObj }, { returnDocument: 'after' });
@@ -51,7 +45,7 @@ export const updateSecurityEmailSettings = async (
 export const getUserPasswordSecurity = async (
   userId: string
 ): Promise<IUser['passwordSecurity'] | null> => {
-  const user = await User.findById(userId).select('passwordSecurity');
+  const user = await User.findById(userId).select('passwordSecurity.twoFactorEnabled passwordSecurity.twoFactorMethod passwordSecurity.securityEmails');
   return user?.passwordSecurity || null;
 };
 

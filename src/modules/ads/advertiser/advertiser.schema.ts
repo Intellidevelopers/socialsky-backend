@@ -13,13 +13,13 @@ const advertiserAccountSchema = new Schema<IAdvertiserAccount>(
     verificationStatus: {
       type: String,
       enum: ['pending', 'approved', 'rejected'],
-      default: 'approved',
+      default: 'pending',
     },
     verificationNotes: { type: String, default: null },
     status: {
       type: String,
       enum: ['active', 'suspended', 'under_review'],
-      default: 'active',
+      default: 'under_review',
     },
   },
   { timestamps: true }

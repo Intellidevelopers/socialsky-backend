@@ -29,5 +29,7 @@ const WalletTransactionSchema = new Schema<IWalletTransaction>(
   { timestamps: true }
 );
 
+WalletTransactionSchema.index({ user: 1, _id: -1 });
+
 export const Wallet = mongoose.model<IWallet>('Wallet', WalletSchema);
 export const WalletTransaction = mongoose.model<IWalletTransaction>('WalletTransaction', WalletTransactionSchema);

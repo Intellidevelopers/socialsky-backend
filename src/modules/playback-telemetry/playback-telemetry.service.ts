@@ -1,5 +1,4 @@
 import { Types } from 'mongoose';
-import logger from '../../shared/logger';
 import { PlaybackTelemetryInput } from './playback-telemetry.types';
 import { playbackTelemetryRepository } from './playback-telemetry.repository';
 import {
@@ -8,24 +7,22 @@ import {
   recordPlaybackTelemetryRejected,
 } from './playback-telemetry.metrics';
 
-const MAX_BATCH_EVENTS = 50;
-const MAX_METADATA_BYTES = 4096;
-
-const toObjectId = (id: string | Types.ObjectId) => new Types.ObjectId(id.toString());
+const safeLabel = (value?: string) => value && /^[\w:.-]{1,80}$/.test(value) ? value : undefined;
 
 export class PlaybackTelemetryService {
   async recordEvent(userId: string, input: PlaybackTelemetryInput) {
     const payload = this.toPayload(userId, input);
-
     try {
       const event = await playbackTelemetryRepository.create(payload);
       recordPlaybackTelemetryAccepted(input);
       return { event, duplicate: false };
     } catch (error: any) {
-      if (error?.code === 11000 && input.eventId) {
-        const event = await playbackTelemetryRepository.findByUserEventId(userId, input.eventId);
-        recordPlaybackTelemetryDuplicate(input);
-        return { event, duplicate: true };
+      if (error?.code === 11000 && payload.eventId) {
+        const event = await playbackTelemetryRepository.findByUserEventId(userId, payload.eventId);
+        if (event) {
+          recordPlaybackTelemetryDuplicate();
+          return { event, duplicate: true };
+        }
       }
       recordPlaybackTelemetryRejected(input, error);
       throw error;
@@ -33,78 +30,68 @@ export class PlaybackTelemetryService {
   }
 
   async recordBatch(userId: string, inputs: PlaybackTelemetryInput[]) {
-    const events = inputs.slice(0, MAX_BATCH_EVENTS).map((input) => this.toPayload(userId, input));
-
+    if (inputs.length < 1 || inputs.length > 50) throw new RangeError('Invalid playback batch size');
+    const events = inputs.map(input => this.toPayload(userId, input));
     try {
-      const inserted = await playbackTelemetryRepository.insertMany(events);
-      inputs.slice(0, inserted.length).forEach((input) => recordPlaybackTelemetryAccepted(input));
-      return {
-        accepted: inserted.length,
-        duplicates: 0,
-      };
+      await playbackTelemetryRepository.insertMany(events);
+      inputs.forEach(recordPlaybackTelemetryAccepted);
+      return { accepted: events.length, duplicates: 0 };
     } catch (error: any) {
-      if (error?.code === 11000 || error?.writeErrors) {
-        const duplicateCount = Array.isArray(error?.writeErrors)
-          ? error.writeErrors.filter((writeError: any) => writeError?.code === 11000).length
-          : 0;
-        const insertedCount = Number(error?.result?.insertedCount || error?.insertedDocs?.length || 0);
-        logger.warn('Playback telemetry batch contained duplicate events:', { duplicateCount });
-        inputs.slice(0, insertedCount).forEach((input) => recordPlaybackTelemetryAccepted(input));
-        for (let index = 0; index < duplicateCount; index += 1) {
-          recordPlaybackTelemetryDuplicate();
-        }
-        return {
-          accepted: insertedCount,
-          duplicates: duplicateCount,
-        };
+      // Unordered inserts can accept any subset. Match preassigned IDs rather
+      // than assuming successes are the first N rows. Do not swallow outages.
+      const inserted = new Set<string>((error?.insertedDocs ?? []).map((doc: any) => String(doc._id)));
+      const duplicates = new Set<number>();
+      for (const failure of error?.writeErrors ?? []) {
+        if ((failure.code ?? failure.err?.code) === 11000 && events[failure.index]?.eventId) duplicates.add(failure.index);
       }
-      recordPlaybackTelemetryRejected(inputs[0], error);
-      throw error;
+      let accepted = 0;
+      let rejected = 0;
+      events.forEach((event, index) => {
+        if (inserted.has(String(event._id))) {
+          recordPlaybackTelemetryAccepted(inputs[index]);
+          accepted++;
+        } else if (duplicates.has(index)) recordPlaybackTelemetryDuplicate();
+        else {
+          recordPlaybackTelemetryRejected(inputs[index], error);
+          rejected++;
+        }
+      });
+      if (rejected || !duplicates.size) throw error;
+      return { accepted, duplicates: duplicates.size };
     }
   }
 
   private toPayload(userId: string, input: PlaybackTelemetryInput) {
+    // Explicit allowlist: older clients include a signed asset URL in source
+    // and send native errors that can contain paths, headers or query strings.
+    const { platform, surface } = input.metadata ?? {};
     return {
-      user: toObjectId(userId),
-      post: toObjectId(input.postId),
+      _id: new Types.ObjectId(),
+      user: new Types.ObjectId(userId),
+      post: new Types.ObjectId(input.postId),
       eventType: input.eventType,
-      sessionId: input.sessionId?.trim() || undefined,
-      eventId: input.eventId?.trim() || undefined,
-      playbackPositionMs: this.optionalNumber(input.playbackPositionMs),
-      durationMs: this.optionalNumber(input.durationMs),
-      startupLatencyMs: this.optionalNumber(input.startupLatencyMs),
-      bufferDurationMs: this.optionalNumber(input.bufferDurationMs),
-      rebufferCount: this.optionalNumber(input.rebufferCount),
-      bitrate: this.optionalNumber(input.bitrate),
-      rendition: input.rendition?.trim() || undefined,
-      networkType: input.networkType?.trim() || undefined,
-      cdnProvider: input.cdnProvider?.trim() || undefined,
-      cdnLatencyMs: this.optionalNumber(input.cdnLatencyMs),
-      errorCode: input.errorCode?.trim() || undefined,
-      errorMessage: input.errorMessage?.trim() || undefined,
-      playerState: input.playerState?.trim() || undefined,
-      metadata: this.sanitizeMetadata(input.metadata),
+      sessionId: safeLabel(input.sessionId),
+      eventId: input.eventId?.trim() || new Types.ObjectId().toString(),
+      playbackPositionMs: input.playbackPositionMs,
+      durationMs: input.durationMs,
+      startupLatencyMs: input.startupLatencyMs,
+      bufferDurationMs: input.bufferDurationMs,
+      rebufferCount: input.rebufferCount,
+      watchDurationMs: input.eventType === 'VIDEO_SESSION_ENDED' ? input.watchDurationMs : undefined,
+      outcome: input.eventType === 'VIDEO_SESSION_ENDED' ? input.outcome : undefined,
+      bitrate: input.bitrate,
+      rendition: safeLabel(input.rendition),
+      networkType: safeLabel(input.networkType),
+      cdnProvider: safeLabel(input.cdnProvider),
+      cdnLatencyMs: input.cdnLatencyMs,
+      errorCode: safeLabel(input.errorCode),
+      playerState: safeLabel(input.playerState),
+      metadata: {
+        platform: typeof platform === 'string' ? safeLabel(platform) : undefined,
+        surface: typeof surface === 'string' ? safeLabel(surface) : undefined,
+      },
       occurredAt: input.occurredAt ? new Date(input.occurredAt) : new Date(),
     };
-  }
-
-  private optionalNumber(value: unknown) {
-    const numberValue = Number(value);
-    return Number.isFinite(numberValue) ? numberValue : undefined;
-  }
-
-  private sanitizeMetadata(value: unknown) {
-    if (!value || typeof value !== 'object' || Array.isArray(value)) return undefined;
-
-    const encoded = JSON.stringify(value);
-    if (Buffer.byteLength(encoded, 'utf8') > MAX_METADATA_BYTES) {
-      return {
-        truncated: true,
-        reason: `metadata exceeded ${MAX_METADATA_BYTES} bytes`,
-      };
-    }
-
-    return value as Record<string, unknown>;
   }
 }
 

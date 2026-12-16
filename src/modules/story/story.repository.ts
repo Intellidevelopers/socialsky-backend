@@ -6,6 +6,20 @@ import { Follow } from '../follow/follow.schema';
 const USER_SELECT = '_id username fullName profilePhoto';
 
 export class StoryRepository {
+  // The caller checks current author visibility. Match the active tray's
+  // follow requirement too, and bind a mention to the intended account.
+  async canOpenNotification(storyId: string, author: string, viewer: string, mention: boolean) {
+    if (![storyId, author, viewer].every(id => Types.ObjectId.isValid(id))) return false;
+    const [active, follows] = await Promise.all([
+      Story.exists({
+        _id: storyId, user: author, isArchived: false, isDeleted: false, expiresAt: { $gt: new Date() },
+        ...(mention && { mentions: viewer }),
+      }),
+      Follow.exists({ follower: viewer, following: author }),
+    ]);
+    return !!active && !!follows;
+  }
+
   async createStory(data: Partial<IStory>): Promise<IStory> {
     const story = new Story(data);
     return story.save();

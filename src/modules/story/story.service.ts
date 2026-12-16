@@ -1,3 +1,5 @@
+import { createReadStream } from 'node:fs';
+import { visibleAuthorIds, filterPeople } from '../../shared/services/audience.service';
 import { Types } from 'mongoose';
 import { storyRepository } from './story.repository';
 import { CreateStoryDto } from './story.types';
@@ -49,10 +51,11 @@ export class StoryService {
       };
 
       const result: any = await new Promise((resolve, reject) => {
-        cloudinary.uploader.upload_stream(uploadOptions, (error, result) => {
+        const target = cloudinary.uploader.upload_stream(uploadOptions, (error, result) => {
           if (error) reject(error);
           else resolve(result);
-        }).end(file.buffer);
+        });
+          createReadStream(file.path).on("error", reject).pipe(target);
       });
 
       mediaUrl = result.secure_url;
@@ -95,12 +98,12 @@ export class StoryService {
     }
 
     // Notify followers who have enabled notifications for this user
-    this.notifyFollowers(userId).catch(err => logger.error('Error notifying followers about story:', err));
+    this.notifyFollowers(userId, String(story._id)).catch(err => logger.error('Error notifying followers about story:', err));
 
     return story;
   }
 
-  private async notifyFollowers(creatorId: Types.ObjectId) {
+  private async notifyFollowers(creatorId: Types.ObjectId, storyId: string) {
     const creator = await User.findById(creatorId);
     if (!creator) return;
 
@@ -111,12 +114,12 @@ export class StoryService {
     });
 
     for (const sub of subscribers) {
-      if (sub.pushToken) {
+      if (sub.pushToken && (await visibleAuthorIds(String(sub._id), [String(creatorId)])).has(String(creatorId))) {
         sendPushNotification(
           sub.pushToken,
           'New Story',
           `${creator.username} shared a new story!`,
-          { type: 'new_story', userId: creatorId.toString() }
+          { type: 'new_story', storyId, senderId: String(creatorId), recipientId: String(sub._id), userId: creatorId.toString() }
         ).catch(err => logger.error(`Error sending story push to ${sub._id}:`, err));
       }
     }
@@ -138,7 +141,7 @@ export class StoryService {
     // Background task to archive expired stories
     storyRepository.archiveExpiredStories().catch(err => logger.error('Error auto-archiving stories:', err));
 
-    const rawGroups = await storyRepository.getFeedStories(userId);
+    const rawGroups = await filterPeople(String(userId), await storyRepository.getFeedStories(userId), g => String(g.userId));
     const targetUserIds = rawGroups.map(g => g.userId.toString());
     const onlineSet = new Set<string>();
 
@@ -156,6 +159,7 @@ export class StoryService {
     return rawGroups.map(group => {
       const stories = group.stories.map((s: any) => ({
         ...s,
+        seenBy: undefined,
         isSeen: s.seenBy.some((id: Types.ObjectId) => id.toString() === userId.toString()),
         viewsCount: s.seenBy.length
       }));
@@ -173,6 +177,10 @@ export class StoryService {
   }
 
   async markAsSeen(storyId: string, userId: Types.ObjectId): Promise<void> {
+    const story = await storyRepository.findActiveStoryById(new Types.ObjectId(storyId));
+    if (!story || !(await visibleAuthorIds(String(userId), [String(story.user)])).has(String(story.user))) {
+      throw new NotFoundError('Story unavailable');
+    }
     await storyRepository.markAsSeen(new Types.ObjectId(storyId), userId);
   }
 

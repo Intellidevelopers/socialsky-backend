@@ -1,3 +1,4 @@
+import { audienceAllows } from '../privacy-safety/interactions';
 import { Types } from 'mongoose';
 import { User } from '../auth/auth.schema';
 import { Follow } from '../follow/follow.schema';
@@ -50,10 +51,11 @@ export class MentionService {
           recipient: user._id,
           sender: input.actorId,
           type: mentionNotificationType(input.sourceType) as any,
+          storyId: input.sourceType === 'story' ? input.sourceId : undefined,
           post: input.postId || (input.sourceType === 'post' || input.sourceType === 'reel' ? input.sourceId : undefined),
           comment: input.commentId || undefined,
           reply: input.replyId || undefined,
-          text: input.text,
+          text: input.sourceType === 'story' ? undefined : input.text,
         }).catch((error) => logger.error('Mention notification failed:', error));
       } catch (error: any) {
         if (error?.code !== 11000) logger.error('Mention creation failed:', error);
@@ -70,6 +72,8 @@ export class MentionService {
     const filter: any = {
       _id: { $ne: actorId, $nin: (actor as any)?.blockedUsers || [] },
       'privacy.profileDiscovery': { $ne: false },
+      'privacy.mentions': { $ne: 'nobody' },
+      isEmailVerified: true, suspendedAt: null, deletedAt: null,
       blockedUsers: { $ne: actorId },
     };
 
@@ -91,7 +95,8 @@ export class MentionService {
     const followedIds = new Set(followed.map((entry: any) => entry.following.toString()));
 
     return candidates
-      .filter((user: any) => !user.privacy?.privateAccount || followedIds.has(user._id.toString()))
+      .filter(user => (!user.privacy?.privateAccount || followedIds.has(String(user._id))) &&
+        audienceAllows(user.privacy?.mentions, followedIds.has(String(user._id))))
       .sort((a: any, b: any) => Number(followedIds.has(b._id.toString())) - Number(followedIds.has(a._id.toString())))
       .slice(0, pageSize)
       .map(({ privacy: _privacy, ...user }: any) => user);

@@ -4,11 +4,9 @@ import * as ContentPreferencesController from './content-preferences.controller'
 
 const router = Router();
 
-router.use(authenticate);
-
-router.get('/content-preferences', ContentPreferencesController.getContentPreferences);
-router.patch('/content-preferences', ContentPreferencesController.updateContentPreferences);
-router.post('/content-preferences/filter-keywords', ContentPreferencesController.addFilterKeyword);
-router.delete('/content-preferences/filter-keywords', ContentPreferencesController.removeFilterKeyword);
+router.get('/content-preferences', authenticate, ContentPreferencesController.getContentPreferences);
+router.patch('/content-preferences', authenticate, ContentPreferencesController.updateContentPreferences);
+router.post('/content-preferences/filter-keywords', authenticate, ContentPreferencesController.addFilterKeyword);
+router.delete('/content-preferences/filter-keywords', authenticate, ContentPreferencesController.removeFilterKeyword);
 
 export default router;

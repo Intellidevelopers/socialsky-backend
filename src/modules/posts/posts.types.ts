@@ -2,6 +2,7 @@ import { MediaType, Visibility, ITextOverlay, IAudioSettings } from './posts.int
 
 // ── Create Post DTO ────────────────────────────────────────────────────────────
 export interface CreatePostDto {
+  videoEdit?: import('./video-edit').VideoEdit;
   text?: string;
   mediaType: MediaType;
 

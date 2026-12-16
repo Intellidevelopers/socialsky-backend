@@ -4,6 +4,16 @@ import { chatService } from './chat.service';
 import logger from '../../shared/logger';
 
 export class ChatController {
+  getChatPeer = async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const userId = new Types.ObjectId((req as any).user.id);
+      const data = await chatService.getChatPeer(userId, req.params.chatId as string);
+      res.status(200).json({ status: 'success', data });
+    } catch (error) {
+      next(error);
+    }
+  };
+
   getChats = async (req: Request, res: Response, next: NextFunction) => {
     try {
       const userId = (req as any).user.id;

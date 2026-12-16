@@ -42,8 +42,9 @@ export const buildMediaContract = (post: any): IMediaPlaybackContract => {
     (type === 'video' ? 'queued' : 'none')
   ) as MediaProcessingStatus;
 
-  const sourceUrl = post?.mediaUrl || media?.url || null;
-  const playbackUrl = post?.playbackUrl || media?.playbackUrl || (type === 'video' ? sourceUrl : null);
+  const pending = type === 'video' && !isVideoReadyForPlayback(post);
+  const sourceUrl = pending ? null : (type === 'video' && post?.playbackUrl) || post?.mediaUrl || media?.url || null;
+  const playbackUrl = pending ? null : post?.playbackUrl || media?.playbackUrl || (type === 'video' ? sourceUrl : null);
   const thumbnails = normalizeThumbnails(
     Object.keys(post?.thumbnails || {}).length > 0 ? post.thumbnails : media?.thumbnails
   );
@@ -74,9 +75,9 @@ export const buildMediaContract = (post: any): IMediaPlaybackContract => {
     durationSeconds,
     variants,
     thumbnails,
-    originalUrl: post?.originalMediaUrl || media?.originalUrl || null,
-    storageKey: post?.storageKey || media?.storageKey || null,
-    playbackKey: post?.playbackKey || media?.playbackKey || null,
+    originalUrl: null,
+    storageKey: null,
+    playbackKey: null,
     isPlayable: type === 'video'
       ? isVideoReadyForPlayback(post) && Boolean(playbackUrl)
       : Boolean(sourceUrl || post?.text || post?.background),

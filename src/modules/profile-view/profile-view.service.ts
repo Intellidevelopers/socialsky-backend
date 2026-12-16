@@ -1,3 +1,4 @@
+import { User } from '../auth/auth.schema';
 import { Types } from 'mongoose';
 import { profileViewRepository } from './profile-view.repository';
 import { notificationService } from '../notifications/notifications.service';
@@ -12,6 +13,13 @@ export class ProfileViewService {
     }
 
     try {
+      // Both parties must participate. Recheck before each new visit.
+      const count = await User.countDocuments({
+        _id: { $in: [viewerId, profileOwnerId] }, 'privacy.profileViews': { $ne: false },
+        isEmailVerified: true, deletedAt: null, suspendedAt: null,
+        blockedUsers: { $nin: [viewerId, profileOwnerId] },
+      });
+      if (count !== 2) return;
       // 1. Log the view
       await profileViewRepository.create(viewerId, profileOwnerId);
 
@@ -34,7 +42,8 @@ export class ProfileViewService {
   }
 
   async getProfileViews(profileOwnerId: Types.ObjectId) {
-    return profileViewRepository.getViewsByOwner(profileOwnerId);
+    if (!await User.exists({ _id: profileOwnerId, 'privacy.profileViews': { $ne: false } })) return [];
+    return (await profileViewRepository.getViewsByOwner(profileOwnerId)).filter(row => row.viewer);
   }
 }
 

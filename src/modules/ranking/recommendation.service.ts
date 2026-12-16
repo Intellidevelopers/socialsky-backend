@@ -1,3 +1,5 @@
+import { publicPost } from '../../shared/services/public-post';
+import { filterVisiblePosts, filterPeople, idOf, requireVisiblePost } from '../../shared/services/audience.service';
 ﻿import { Types } from 'mongoose';
 import { Follow } from '../follow/follow.schema';
 import Post from '../posts/posts.schema';
@@ -36,6 +38,10 @@ export class RecommendationService {
    * Recommend creators the viewer might want to follow.
    * Signals: mutual connections (follows-of-follows), interest overlap, content quality.
    */
+  private creators(viewer: Types.ObjectId, rows: RecommendedCreator[]) {
+    return filterPeople(String(viewer), rows, row => idOf(row.user), true);
+  }
+
   async getRecommendedCreators(
     viewerId: Types.ObjectId,
     limit = 10
@@ -45,7 +51,7 @@ export class RecommendationService {
     const dismissedIds = ((viewerDoc as any)?.dismissedSuggestions || []).map((id: any) => id.toString());
     const cached = await cacheService.getJson(cacheKey);
     if (cached) {
-      return (cached as RecommendedCreator[]).filter((creator) => !dismissedIds.includes(creator.user._id.toString()));
+      return this.creators(viewerId, (cached as RecommendedCreator[]).filter((creator) => !dismissedIds.includes(creator.user._id.toString())));
     }
 
     // Fetch viewer data
@@ -59,7 +65,7 @@ export class RecommendationService {
       // Cold-start: return globally popular creators not already followed
       const popularCreators = await this.getPopularCreators(viewerId, [...blockedIds, ...dismissedIds], limit);
       await cacheService.setJson(cacheKey, popularCreators, RANKING_CONFIG.cacheTtl.recommendations);
-      return popularCreators;
+      return this.creators(viewerId, popularCreators);
     }
 
     // Fetch 2nd-degree connections (follows-of-follows)
@@ -88,7 +94,7 @@ export class RecommendationService {
     if (connectionFreq.size === 0) {
       const popularCreators = await this.getPopularCreators(viewerId, [...blockedIds, ...dismissedIds], limit);
       await cacheService.setJson(cacheKey, popularCreators, RANKING_CONFIG.cacheTtl.recommendations);
-      return popularCreators;
+      return this.creators(viewerId, popularCreators);
     }
 
     // Fetch candidate creator profiles
@@ -167,7 +173,7 @@ export class RecommendationService {
     const result = scored.slice(0, limit);
 
     await cacheService.setJson(cacheKey, result, RANKING_CONFIG.cacheTtl.recommendations);
-    return result;
+    return this.creators(viewerId, result);
   }
 
   /**
@@ -179,9 +185,10 @@ export class RecommendationService {
     referencePostId: string,
     limit = 10
   ): Promise<any[]> {
-    const cacheKey = `ranking:rec:content:${referencePostId}:${limit}`;
+    await requireVisiblePost(String(viewerId), referencePostId);
+    const cacheKey = `ranking:rec:content:${viewerId}:${referencePostId}:${limit}`;
     const cached = await cacheService.getJson(cacheKey);
-    if (cached) return cached as any[];
+    if (cached) return (await filterVisiblePosts(String(viewerId), cached as any[])).map(post => publicPost(post, String(viewerId)));
 
     const refPost = await Post.findById(referencePostId)
       .select('hashtags user mediaType sound')
@@ -208,7 +215,7 @@ export class RecommendationService {
 
     const candidates = await Post.find(filter)
       .populate('user', '_id username fullName profilePhoto')
-      .populate('sound', '_id title artist audioUrl')
+      .populate('sound', '_id title artist audioUrl duration source')
       .sort({ views: -1, createdAt: -1 })
       .limit(RANKING_CONFIG.candidateLimits.recommendations)
       .lean();
@@ -241,7 +248,7 @@ export class RecommendationService {
     const result = diversified.slice(0, limit).map(c => c.post);
 
     await cacheService.setJson(cacheKey, result, RANKING_CONFIG.cacheTtl.recommendations);
-    return result;
+    return (await filterVisiblePosts(String(viewerId), result)).map(post => publicPost(post, String(viewerId)));
   }
 
   private async getPopularCreators(

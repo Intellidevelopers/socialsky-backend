@@ -1,4 +1,20 @@
+import { validVideoEdit } from './video-edit';
 import { body, query, param } from 'express-validator';
+
+const videoEditRule = () => body('videoEdit').optional().customSanitizer(v => {
+  if (typeof v !== 'string') return v;
+  try { return JSON.parse(v); } catch { return null; }
+}).custom((value, { req }) => req.body.mediaType === 'video' && validVideoEdit(value))
+  .withMessage('Choose up to 40 seconds and a cover inside the clip');
+
+const audioSettingsRule = () => body('audioSettings').optional().customSanitizer(value => {
+  if (typeof value !== 'string') return value;
+  try { return JSON.parse(value); } catch { return null; }
+}).custom(value => value && typeof value === 'object' && !Array.isArray(value) &&
+  Object.entries(value).every(([key, volume]) =>
+    ['originalAudioVolume', 'soundVolume'].includes(key) &&
+    typeof volume === 'number' && Number.isFinite(volume) && volume >= 0 && volume <= 1))
+  .withMessage('Audio volumes must be numbers between 0 and 1');
 
 const visibilityEnum = ['public', 'friends', 'private'];
 const mediaTypeEnum = ['image', 'video', 'text'];
@@ -13,7 +29,8 @@ export const createPostSchema = [
     .isBoolean()
     .withMessage('isReel must be a boolean'),
   body('soundId').optional().isMongoId().withMessage('Invalid sound ID'),
-  body('audioSettings').optional(),
+  videoEditRule(),
+  audioSettingsRule(),
   body('textOverlays').optional().customSanitizer((v) => {
     if (typeof v === 'string') {
       try { return JSON.parse(v); } catch { return []; }
@@ -41,13 +58,15 @@ export const signedUploadSchema = [
 ];
 
 export const completeSignedUploadSchema = [
+  body('isReel').optional().isBoolean().toBoolean(),
   body('storageKey').trim().notEmpty().withMessage('storageKey is required'),
   body('fileName').trim().notEmpty().withMessage('fileName is required'),
   body('contentType').trim().notEmpty().withMessage('contentType is required'),
   body('mediaType').isIn(['image', 'video']).withMessage('mediaType must be image or video'),
   body('text').optional().trim().isLength({ max: 2000 }).withMessage('Text too long'),
   body('soundId').optional().isMongoId().withMessage('Invalid sound ID'),
-  body('audioSettings').optional(),
+  videoEditRule(),
+  audioSettingsRule(),
   body('textOverlays').optional().customSanitizer((v) => {
     if (typeof v === 'string') {
       try { return JSON.parse(v); } catch { return []; }
@@ -66,7 +85,8 @@ export const completeSignedUploadSchema = [
     .isBoolean()
     .withMessage('allowComments must be a boolean'),
   body('background').optional().trim().isIn(backgroundEnum).withMessage('Invalid background'),
-  body('duration').optional().isFloat({ min: 0 }).toFloat(),
+  body('duration').optional().isFloat({ min: 0, max: 600 }).toFloat()
+    .custom((duration, { req }) => duration <= 40 || validVideoEdit(req.body.videoEdit)),
   body('thumbnailUrl').optional().isString().trim(),
   body('thumbnails').optional(),
 ];

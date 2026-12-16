@@ -9,7 +9,6 @@ type WorkerMetric = {
   lastStartedAt: string | null;
   lastCompletedAt: string | null;
   lastFailedAt: string | null;
-  lastFailure: string | null;
 };
 
 type WorkerMetricJob = {
@@ -35,7 +34,6 @@ const ensureMetric = (label: string): WorkerMetric => {
     lastStartedAt: null,
     lastCompletedAt: null,
     lastFailedAt: null,
-    lastFailure: null,
   };
   metrics.set(label, created);
   return created;
@@ -51,6 +49,8 @@ const jobDurationMs = (job?: WorkerMetricJob): number | null => {
 export const recordWorkerActive = (label: string, job?: WorkerMetricJob) => {
   const metric = ensureMetric(label);
   metric.active += 1;
+  // Count each retry exactly once, including one that loses its lease.
+  if ((job?.attemptsMade ?? 0) > 1) metric.retried++;
   metric.lastStartedAt = new Date(job?.processedOn || Date.now()).toISOString();
 };
 
@@ -67,23 +67,13 @@ export const recordWorkerCompleted = (label: string, job?: WorkerMetricJob) => {
     metric.durationMsMax = Math.max(metric.durationMsMax, durationMs);
   }
 
-  const attemptsMade = Number(job?.attemptsMade || 0);
-  if (attemptsMade > 1) {
-    metric.retried += attemptsMade - 1;
-  }
 };
 
-export const recordWorkerFailed = (label: string, job: WorkerMetricJob | undefined, error: unknown) => {
+export const recordWorkerFailed = (label: string, job: WorkerMetricJob | undefined, _error: unknown) => {
   const metric = ensureMetric(label);
   metric.active = Math.max(0, metric.active - 1);
   metric.failed += 1;
-  metric.lastFailedAt = new Date(Date.now()).toISOString();
-  metric.lastFailure = error instanceof Error ? error.message : String(error || 'Unknown worker failure');
-
-  const attemptsMade = Number(job?.attemptsMade || 0);
-  if (attemptsMade > 1) {
-    metric.retried += attemptsMade - 1;
-  }
+  metric.lastFailedAt = new Date(job?.finishedOn || Date.now()).toISOString();
 
   const durationMs = jobDurationMs(job);
   if (durationMs !== null) {
@@ -93,8 +83,34 @@ export const recordWorkerFailed = (label: string, job: WorkerMetricJob | undefin
   }
 };
 
-export const getWorkerMetrics = () => Object.fromEntries(
-  [...metrics.entries()].map(([label, metric]) => {
+export const registerWorker = (label: string) => { ensureMetric(label); };
+export type WorkerSample = WorkerMetric & { label: string };
+export const workerSamples = (): WorkerSample[] =>
+  [...metrics].map(([label, metric]) => ({ label, ...metric }));
+
+// Pool raw counts and duration sums rather than averaging worker averages.
+// The latest sample for each process replaces its previous heartbeat.
+export function combineWorkerSamples(samples: WorkerSample[]) {
+  const totals = new Map<string, WorkerMetric>();
+  for (const sample of samples) {
+    const total = totals.get(sample.label);
+    if (!total) {
+      totals.set(sample.label, { ...sample });
+      continue;
+    }
+    const latest = (m: WorkerMetric) => Math.max(
+      Date.parse(m.lastFailedAt ?? '') || 0, Date.parse(m.lastCompletedAt ?? '') || 0,
+    );
+    if (latest(sample) > latest(total)) total.lastDurationMs = sample.lastDurationMs;
+    for (const key of ['lastStartedAt', 'lastCompletedAt', 'lastFailedAt'] as const) {
+      if ((sample[key] ?? '') > (total[key] ?? '')) total[key] = sample[key];
+    }
+    for (const key of ['active', 'completed', 'failed', 'retried', 'durationMsTotal'] as const) {
+      total[key] += sample[key];
+    }
+    total.durationMsMax = Math.max(total.durationMsMax, sample.durationMsMax);
+  }
+  return Object.fromEntries([...totals].map(([label, metric]) => {
     const averageDurationMs = metric.completed + metric.failed > 0
       ? Number((metric.durationMsTotal / (metric.completed + metric.failed)).toFixed(2))
       : null;
@@ -114,8 +130,10 @@ export const getWorkerMetrics = () => Object.fromEntries(
         lastStartedAt: metric.lastStartedAt,
         lastCompletedAt: metric.lastCompletedAt,
         lastFailedAt: metric.lastFailedAt,
-        lastFailure: metric.lastFailure,
+        lastFailure: null,
       },
-    ];
-  })
-);
+    ] as const;
+  }));
+}
+
+export const getWorkerMetrics = () => combineWorkerSamples(workerSamples());

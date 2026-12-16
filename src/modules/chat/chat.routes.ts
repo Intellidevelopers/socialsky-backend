@@ -1,3 +1,7 @@
+import { body, query, param } from 'express-validator';
+import { Types } from 'mongoose';
+import { rateLimit } from '../../shared/middleware/rate-limit.middleware';
+import { decideRequest, listRequests, requestConversation } from './message-requests';
 import { Router } from 'express';
 import { chatController } from './chat.controller';
 import { authenticate } from '../../shared/middleware/auth.middleware';
@@ -18,8 +22,31 @@ const router = Router();
 
 router.use(authenticate);
 
+router.get('/requests', validate([query('before').optional().isString().isMongoId()]), async (req, res) => {
+  const data = await listRequests(new Types.ObjectId((req as any).user.id), req.query.before as string | undefined);
+  res.set('Cache-Control', 'private,no-store').json({ status: 'success', data });
+});
+
+router.post('/requests', rateLimit('chat-request', 10, 3600), validate([
+  body('recipientId').isString().isMongoId(),
+  body('note').isString().bail().trim().custom((note: string) => note.length > 0 && note.length <= 240),
+]), async (req, res) => {
+  const data = await requestConversation(new Types.ObjectId((req as any).user.id),
+    new Types.ObjectId(req.body.recipientId), req.body.note);
+  res.json({ status: 'success', data });
+});
+
+router.patch('/requests/:id', validate([
+  param('id').isMongoId(), body('decision').isString().isIn(['accept', 'decline']),
+]), async (req, res) => {
+  const data = await decideRequest(new Types.ObjectId((req as any).user.id),
+    new Types.ObjectId(String(req.params.id)), req.body.decision);
+  res.json({ status: 'success', data });
+});
+
 // ── Chats ────────────────────────────────────────────────────────────────────
 router.get('/', validate(chatQuerySchema), chatController.getChats);
+router.get('/:chatId/peer', validate(chatIdParamSchema), chatController.getChatPeer);
 router.get('/recipient/:recipientId', validate(recipientIdParamSchema), chatController.getChatByRecipient);
 router.delete('/:chatId', validate(chatIdParamSchema), chatController.deleteChat);
 

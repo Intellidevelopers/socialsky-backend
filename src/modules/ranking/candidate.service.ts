@@ -4,13 +4,34 @@ import { Follow } from '../follow/follow.schema';
 import { RANKING_CONFIG } from './ranking.config';
 import { eligibilityService } from './eligibility.service';
 
-// Fields required by FeatureService and client presentation
-const CANDIDATE_PROJECTION =
-  '_id text mediaType mediaUrl originalMediaUrl playbackUrl playbackKey storageKey ' +
-  'mediaThumbnail mediaDuration mediaProcessingStatus mediaVariants thumbnails media previewUrl ' +
-  'isReel sound audioSettings textOverlays textTemplateId ' +
-  'visibility allowComments background likes bookmarks reposts notInterestedBy views ' +
-  'totalWatchTimeSeconds completedViews sharesCount hashtags user comments createdAt updatedAt';
+// Do not transport thread bodies, interactions, media manifests or populated
+// documents just to score a candidate. These expressions preserve array counts
+// for legacy rows without relying on backfilled or denormalized counters.
+const rows = (field: string) => ({ $ifNull: ['$' + field, []] });
+const count = (field: string) => ({ $size: rows(field) });
+const activeComments = { $size: { $filter: {
+  input: rows('comments'), as: 'comment', cond: { $not: ['$$comment.isDeleted'] },
+} } };
+const includes = (field: string, id?: Types.ObjectId | null) =>
+  id ? { $in: [id, rows(field)] } : { $literal: false };
+
+export const scoreProjection = (viewerId?: Types.ObjectId | null): Record<string, unknown> => ({
+  _id: 1, user: 1, visibility: 1, createdAt: 1, mediaType: 1, mediaDuration: 1, mediaProcessingStatus: 1,
+  mediaUrl: 1, playbackUrl: 1, 'media.processingStatus': 1, 'media.url': 1, 'media.playbackUrl': 1,
+  views: 1, completedViews: 1, totalWatchTimeSeconds: 1, sharesCount: 1, hashtags: 1,
+  likesCount: count('likes'), commentsCount: activeComments, bookmarksCount: count('bookmarks'),
+  hiddenByViewer: includes('notInterestedBy', viewerId), notInterestedCount: count('notInterestedBy'),
+});
+
+const winnerProjection = (viewerId?: Types.ObjectId | null): Record<string, unknown> => ({
+  _id: 1, user: 1, visibility: 1, text: 1, mediaType: 1, mediaUrl: 1, playbackUrl: 1,
+  mediaThumbnail: 1, mediaDuration: 1, mediaProcessingStatus: 1, mediaVariants: 1, thumbnails: 1, media: 1,
+  previewUrl: 1, isReel: 1, sound: 1, audioSettings: 1, textOverlays: 1, textTemplateId: 1, textStyle: 1,
+  allowComments: 1, background: 1, views: 1, sharesCount: 1, hashtags: 1, createdAt: 1, updatedAt: 1,
+  likesCount: count('likes'), commentsCount: activeComments, bookmarksCount: count('bookmarks'), repostsCount: count('reposts'),
+  isLiked: includes('likes', viewerId), isBookmarked: includes('bookmarks', viewerId), isReposted: includes('reposts', viewerId),
+  hiddenByViewer: includes('notInterestedBy', viewerId),
+});
 
 export class CandidateService {
   /**
@@ -28,6 +49,8 @@ export class CandidateService {
     excludedPostIds: string[] = [],
     limit: number = RANKING_CONFIG.candidateLimits.forYou
   ): Promise<any[]> {
+    const followed = new Set(followingIds.map(String));
+    const blocked = new Set(blockedUserIds.map(String));
     const excludedObjectIds = this.toObjectIds(excludedPostIds);
     const baseMatch: Record<string, any> = {
       isDeleted: false,
@@ -60,17 +83,13 @@ export class CandidateService {
 
     const [freshCandidates, popularCandidates, interestCandidates] = await Promise.all([
       // 1. Fresh candidates
-      Post.find({ ...baseMatch, createdAt: { $gte: since } }, CANDIDATE_PROJECTION)
-        .populate('user', '_id username fullName profilePhoto')
-        .populate('sound', '_id title artist audioUrl duration')
+      Post.find({ ...baseMatch, createdAt: { $gte: since } }, scoreProjection(viewerId))
         .sort({ createdAt: -1 })
         .limit(freshLimit)
         .lean(),
 
       // 2. Popular candidates
-      Post.find(baseMatch, CANDIDATE_PROJECTION)
-        .populate('user', '_id username fullName profilePhoto')
-        .populate('sound', '_id title artist audioUrl duration')
+      Post.find(baseMatch, scoreProjection(viewerId))
         .sort({ views: -1, _id: -1 })
         .limit(popularLimit)
         .lean(),
@@ -79,10 +98,8 @@ export class CandidateService {
       interests.length > 0
         ? Post.find(
             { ...baseMatch, hashtags: { $in: interests.map(i => i.toLowerCase()) } },
-            CANDIDATE_PROJECTION
+            scoreProjection(viewerId)
           )
-            .populate('user', '_id username fullName profilePhoto')
-            .populate('sound', '_id title artist audioUrl duration')
             .sort({ views: -1, _id: -1 })
             .limit(interestLimit)
             .lean()
@@ -94,7 +111,7 @@ export class CandidateService {
     for (const post of [...freshCandidates, ...popularCandidates, ...interestCandidates]) {
       const idStr = post._id.toString();
       if (!candidateMap.has(idStr)) {
-        if (eligibilityService.isPostEligible(post, viewerId ?? undefined, followingIds, blockedUserIds)) {
+        if (eligibilityService.isPostEligible(post, viewerId ?? undefined, followed, blocked)) {
           candidateMap.set(idStr, post);
         }
       }
@@ -116,12 +133,12 @@ export class CandidateService {
   ): Promise<any[]> {
     if (followingIds.length === 0) return [];
 
-    const allowedFollowing = followingIds.filter(
-      id => !blockedUserIds.some(blocked => blocked.toString() === id.toString())
-    );
+    const blocked = new Set(blockedUserIds.map(String));
+    const allowedFollowing = followingIds.filter(id => !blocked.has(String(id)));
 
     if (allowedFollowing.length === 0) return [];
 
+    const followed = new Set(allowedFollowing.map(String));
     const excludedObjectIds = this.toObjectIds(excludedPostIds);
 
     const posts = await Post.find(
@@ -134,16 +151,16 @@ export class CandidateService {
         mediaProcessingStatus: { $in: ['ready', 'none', null] },
         ...(excludedObjectIds.length > 0 ? { _id: { $nin: excludedObjectIds } } : {}),
       },
-      CANDIDATE_PROJECTION
+      { ...scoreProjection(viewerId), repostedByFollowed: { $gt: [
+        { $size: { $setIntersection: [rows('reposts'), allowedFollowing] } }, 0,
+      ] } }
     )
-      .populate('user', '_id username fullName profilePhoto')
-      .populate('sound', '_id title artist audioUrl duration')
       .sort({ updatedAt: -1, createdAt: -1 })
       .limit(limit)
       .lean();
 
-    return posts.filter(post => eligibilityService.isPostEligible(post, viewerId, followingIds, blockedUserIds))
-      .map((post: any) => ({ ...post, repostedByFollowed: (post.reposts || []).some((id: any) => allowedFollowing.some(f => String(f) === String(id))) }));
+    return posts.filter(post => eligibilityService.isPostEligible(post, viewerId, followed, blocked))
+      .map((post: any) => ({ ...post, repostedByFollowed: post.repostedByFollowed ?? post.reposts?.some((id: any) => followed.has(String(id))) }));
   }
 
   /**
@@ -164,12 +181,14 @@ export class CandidateService {
       following: viewerId,
     }).select('follower').lean();
 
+    const blocked = new Set(blockedUserIds.map(String));
     const friendIds = mutualFollows
       .map((relationship: any) => relationship.follower as Types.ObjectId)
-      .filter((id: Types.ObjectId) => !blockedUserIds.some((blocked) => blocked.toString() === id.toString()));
+      .filter((id: Types.ObjectId) => !blocked.has(String(id)));
 
     if (friendIds.length === 0) return [];
 
+    const followed = new Set(followingIds.map(String));
     const excludedObjectIds = this.toObjectIds(excludedPostIds);
     const posts = await Post.find(
       {
@@ -179,16 +198,14 @@ export class CandidateService {
         mediaProcessingStatus: { $in: ['ready', 'none'] },
         ...(excludedObjectIds.length > 0 ? { _id: { $nin: excludedObjectIds } } : {}),
       },
-      CANDIDATE_PROJECTION
+      scoreProjection(viewerId)
     )
-      .populate('user', '_id username fullName profilePhoto')
-      .populate('sound', '_id title artist audioUrl duration')
       .sort({ createdAt: -1, _id: -1 })
       .limit(limit)
       .lean();
 
     return posts.filter(post =>
-      eligibilityService.isPostEligible(post, viewerId, followingIds, blockedUserIds)
+      eligibilityService.isPostEligible(post, viewerId, followed, blocked)
     );
   }
 
@@ -205,6 +222,8 @@ export class CandidateService {
     excludedPostIds: string[] = [],
     limit = 50
   ): Promise<any[]> {
+    const followed = new Set(followingIds.map(String));
+    const blocked = new Set(blockedUserIds.map(String));
     const excludedObjectIds = this.toObjectIds(excludedPostIds);
     const match: Record<string, any> = {
       isDeleted: false,
@@ -214,9 +233,7 @@ export class CandidateService {
       ...(blockedUserIds.length ? { user: { $nin: blockedUserIds } } : {}),
     };
 
-    const posts = await Post.find(match, CANDIDATE_PROJECTION)
-      .populate('user', '_id username fullName profilePhoto')
-      .populate('sound', '_id title artist audioUrl duration')
+    const posts = await Post.find(match, scoreProjection(viewerId))
       .sort({ createdAt: -1, _id: -1 })
       .limit(Math.min(limit, 100))
       .lean();
@@ -224,51 +241,17 @@ export class CandidateService {
     return posts.filter((post) => eligibilityService.isPostEligible(
       post,
       viewerId ?? undefined,
-      followingIds,
-      blockedUserIds
+      followed,
+      blocked
     ));
   }
 
-  /**
-   * Fetch a cached feed-session page by exact post IDs while preserving the
-   * precomputed ranking order from the first page request.
-   */
-  async getCandidatesByIds(
-    ids: string[],
-    viewerId: Types.ObjectId | null | undefined,
-    followingIds: Types.ObjectId[] = [],
-    blockedUserIds: Types.ObjectId[] = []
-  ): Promise<any[]> {
-    if (ids.length === 0) return [];
-
-    const objectIds = ids
-      .filter((id) => Types.ObjectId.isValid(id))
-      .map((id) => new Types.ObjectId(id));
-
-    if (objectIds.length === 0) return [];
-
-    const posts = await Post.find(
-      {
-        _id: { $in: objectIds },
-        isDeleted: false,
-        mediaProcessingStatus: { $in: ['ready', 'none', null] },
-      },
-      CANDIDATE_PROJECTION
-    )
+  async hydrateWinners(ids: string[], viewer?: Types.ObjectId | null): Promise<any[]> {
+    if (!ids.length) return [];
+    return Post.find({ _id: { $in: ids }, isDeleted: false }, winnerProjection(viewer))
       .populate('user', '_id username fullName profilePhoto')
-      .populate('sound', '_id title artist audioUrl duration')
+      .populate('sound', '_id title artist audioUrl duration source')
       .lean();
-
-    const byId = new Map(posts.map((post: any) => [post._id.toString(), post]));
-    return ids
-      .map((id) => byId.get(id))
-      .map((post: any) => post ? { ...post, repostedByFollowed: (post.reposts || []).some((id: any) => followingIds.some(f => String(f) === String(id))) } : post)
-      .filter((post) => post && eligibilityService.isPostEligible(
-        post,
-        viewerId ?? undefined,
-        followingIds,
-        blockedUserIds
-      ));
   }
 
   /**
@@ -287,10 +270,8 @@ export class CandidateService {
         visibility: 'public',
         mediaProcessingStatus: { $in: ['ready', 'none'] },
       },
-      CANDIDATE_PROJECTION
+      scoreProjection()
     )
-      .populate('user', '_id username fullName profilePhoto')
-      .populate('sound', '_id title artist audioUrl duration')
       .sort({ createdAt: -1 })
       .limit(limit)
       .lean();

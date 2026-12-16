@@ -1,3 +1,4 @@
+import { timingSafeEqual } from 'node:crypto';
 import express, { Application, Request, Response } from 'express';
 import cors from 'cors';
 import helmet from 'helmet';
@@ -40,6 +41,20 @@ app.get('/health', (req: Request, res: Response) => {
       database: isDbReady ? 'connected' : 'disconnected',
     },
   }, { statusCode });
+});
+
+// Keep the minimal liveness route public. Detailed samples require a separate
+// collector token, with no implicit trust in forwarded client addresses.
+app.use(['/health/metrics', '/metrics'], (req, res, next) => {
+  const token = process.env.METRICS_TOKEN;
+  const expected = Buffer.from('Bearer ' + token);
+  const sent = Buffer.from(req.headers.authorization || '');
+  if (!token || token.length < 32 || sent.length !== expected.length || !timingSafeEqual(sent, expected)) {
+    res.sendStatus(401);
+    return;
+  }
+  res.set('Cache-Control', 'no-store');
+  next();
 });
 
 app.get('/health/metrics', async (req: Request, res: Response) => {

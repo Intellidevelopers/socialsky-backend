@@ -16,7 +16,7 @@ export interface ForgotPasswordDTO {
 
 export interface ResetPasswordDTO {
   email: string;
-  otp: string;
+  resetToken: string;
   password: string;
 }
 

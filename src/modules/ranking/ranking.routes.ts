@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import { observeHomeBytes } from './home.metrics';
 import { rankingController } from './ranking.controller';
 import { authenticate } from '../../shared/middleware/auth.middleware';
 
@@ -7,7 +8,7 @@ const router = Router();
 router.use(authenticate);
 
 // Home feed variants
-router.get('/for-you', rankingController.getForYou);
+router.get('/for-you', observeHomeBytes('ranking'), rankingController.getForYou);
 router.get('/following', rankingController.getFollowing);
 
 // Recommendations

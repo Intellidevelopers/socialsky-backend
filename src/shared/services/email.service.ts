@@ -1,6 +1,7 @@
 import nodemailer from 'nodemailer';
 import { env } from '../../config/env';
 import logger from '../logger';
+import { AppError } from '../errors/app-error';
 
 export class EmailService {
   private static transporter = nodemailer.createTransport({
@@ -25,7 +26,7 @@ export class EmailService {
         html: `
           <div style="font-family: Arial, sans-serif; max-width: 600px; margin: auto; padding: 20px; border: 1px solid #ddd; border-radius: 10px;">
             <h2 style="color: #333;">Welcome to SocialSky!</h2>
-            <p>To verify your account, please use the following 4-digit verification code:</p>
+            <p>To verify your account, please use the following 6-digit verification code:</p>
             <div style="font-size: 32px; font-weight: bold; color: #007bff; letter-spacing: 5px; text-align: center; padding: 20px; background: #f9f9f9; border-radius: 5px; margin: 20px 0;">
               ${otp}
             </div>
@@ -38,10 +39,10 @@ export class EmailService {
       };
 
       await this.transporter.sendMail(mailOptions);
-      logger.info(`OTP email sent to ${email}`);
+      logger.info('Account email accepted');
     } catch (error) {
-      logger.error('Error sending OTP email:', error);
-      throw new Error('Could not send verification email');
+      logger.error('Account email delivery failed');
+      throw new AppError({ code: 'EMAIL_UNAVAILABLE', statusCode: 503, message: 'Unable to send email. Please try again.', expose: true });
     }
   }
 
@@ -57,7 +58,7 @@ export class EmailService {
         html: `
           <div style="font-family: Arial, sans-serif; max-width: 600px; margin: auto; padding: 20px; border: 1px solid #ddd; border-radius: 10px;">
             <h2 style="color: #333;">Password Reset Request</h2>
-            <p>You requested to reset your password. Please use the following 4-digit verification code:</p>
+            <p>You requested to reset your password. Please use the following 6-digit verification code:</p>
             <div style="font-size: 32px; font-weight: bold; color: #d9534f; letter-spacing: 5px; text-align: center; padding: 20px; background: #f9f9f9; border-radius: 5px; margin: 20px 0;">
               ${otp}
             </div>
@@ -70,10 +71,10 @@ export class EmailService {
       };
 
       await this.transporter.sendMail(mailOptions);
-      logger.info(`Password reset OTP email sent to ${email}`);
+      logger.info('Account email accepted');
     } catch (error) {
-      logger.error('Error sending password reset OTP email:', error);
-      throw new Error('Could not send password reset OTP email');
+      logger.error('Account email delivery failed');
+      throw new AppError({ code: 'EMAIL_UNAVAILABLE', statusCode: 503, message: 'Unable to send email. Please try again.', expose: true });
     }
   }
 
@@ -88,7 +89,7 @@ export class EmailService {
         subject: 'Welcome to SocialSky!',
         html: `
           <div style="font-family: Arial, sans-serif; max-width: 600px; margin: auto; padding: 20px; border: 1px solid #ddd; border-radius: 10px;">
-            <h2 style="color: #333;">Welcome, ${fullName}!</h2>
+            <h2 style="color: #333;">Welcome, ${fullName.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')}!</h2>
             <p>Your profile is all set. We're excited to have you in the SocialSky community!</p>
             <p>Start exploring reels, stories, and connect with your friends today.</p>
             <div style="text-align: center; margin: 30px 0;">
@@ -101,9 +102,9 @@ export class EmailService {
       };
 
       await this.transporter.sendMail(mailOptions);
-      logger.info(`Welcome email sent to ${email}`);
+      logger.info('Account email accepted');
     } catch (error) {
-      logger.error('Error sending welcome email:', error);
+      logger.error('Account email delivery failed');
     }
   }
 
@@ -132,9 +133,9 @@ export class EmailService {
       };
 
       await this.transporter.sendMail(mailOptions);
-      logger.info(`Login alert email sent to ${email}`);
+      logger.info('Account email accepted');
     } catch (error) {
-      logger.error('Error sending login alert email:', error);
+      logger.error('Account email delivery failed');
     }
   }
 
@@ -162,10 +163,10 @@ export class EmailService {
       };
 
       await this.transporter.sendMail(mailOptions);
-      logger.info(`Two-factor email code sent to ${email}`);
+      logger.info('Account email accepted');
     } catch (error) {
-      logger.error('Error sending two-factor email code:', error);
-      throw new Error('Could not send two-factor authentication email');
+      logger.error('Account email delivery failed');
+      throw new AppError({ code: 'EMAIL_UNAVAILABLE', statusCode: 503, message: 'Unable to send email. Please try again.', expose: true });
     }
   }
 }

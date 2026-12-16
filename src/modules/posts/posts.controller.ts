@@ -124,14 +124,16 @@ export class PostController {
   getPost = async (req: Request, res: Response, next: NextFunction) => {
     try {
       const userId = (req as any).user.id;
-      const { post, comments } = await postService.getPost(
+      const { commentLimit, before } = req.query;
+      const data = await postService.getPost(
         req.params.id as string,
-        new Types.ObjectId(userId)
+        new Types.ObjectId(userId),
+        commentLimit === undefined ? undefined : { limit: Number(commentLimit), before: before ? Number(before) : undefined }
       );
       res.status(200).json({
         status: 'success',
         message: 'Post retrieved',
-        data: { post, comments }
+        data
       });
     } catch (err) {
       logger.error('Error in getPost:', err);
@@ -166,7 +168,7 @@ export class PostController {
       );
       res.status(200).json({
         status: 'success',
-        data: { isCommentAllowed: post.allowComments }
+        data: { isCommentAllowed: post.isCommentAllowed }
       });
     } catch (err) {
       logger.error('Error in checkCommentsAllowed:', err);
@@ -180,14 +182,13 @@ export class PostController {
     try {
       const userId = (req as any).user.id;
       const files = req.files as Express.Multer.File[];
-      const post = await postService.createPost(new Types.ObjectId(userId), req.body, files);
+      const post = await postService.createPost(new Types.ObjectId(userId), req.body, files, req.header('Idempotency-Key'));
       res.status(201).json({
         status: 'success',
         message: 'Post created',
         data: { post }
       });
     } catch (err) {
-      logger.error('Error in createPost:', err);
       next(err);
     }
   };
@@ -205,7 +206,6 @@ export class PostController {
         }
       });
     } catch (err) {
-      logger.error('Error in createSignedUpload:', err);
       next(err);
     }
   };
@@ -213,14 +213,13 @@ export class PostController {
   completeSignedUpload = async (req: Request, res: Response, next: NextFunction) => {
     try {
       const userId = (req as any).user.id;
-      const post = await postService.completeSignedUpload(new Types.ObjectId(userId), req.body);
+      const post = await postService.completeSignedUpload(new Types.ObjectId(userId), req.body, req.header('Idempotency-Key'));
       res.status(201).json({
         status: 'success',
         message: 'Signed upload completed',
         data: { post }
       });
     } catch (err) {
-      logger.error('Error in completeSignedUpload:', err);
       next(err);
     }
   };

@@ -1,0 +1,1083 @@
+{
+  "scope": "Uncommitted P3 vs release candidate on 16 December 2026. No deployment.",
+  "environment": {
+    "node": "v22.23.4",
+    "platform": "win32",
+    "mongo": "8.2.6 loopback",
+    "backendInputs": 353,
+    "backendInputsSHA256": "eff8f0608e3b5371f306207a5b217d12e2d30370b0d2af237e47b765f22cd353",
+    "afterProfilingScriptExtensionSHA256": "67efb6a6d5b1547f2f6c3fb29ddb5c7fd44d58504467140d373b666827381d78"
+  },
+  "checks": {
+    "api": {
+      "tests": 138,
+      "pass": 138,
+      "fail": 0,
+      "skipped": 0,
+      "cancelled": 0
+    },
+    "mobile": {
+      "tests": 109,
+      "pass": 109,
+      "fail": 0,
+      "skipped": 0,
+      "cancelled": 0
+    },
+    "integration": {
+      "tests": 3,
+      "pass": 3,
+      "fail": 0,
+      "skipped": 0,
+      "cancelled": 0
+    },
+    "separateElectionDrill": 1,
+    "backendBuild": true,
+    "mobileTypecheck": true,
+    "androidExport": true
+  },
+  "profile": {
+    "provisionalMs": {
+      "p50": 80,
+      "p95": 200,
+      "p99": 500
+    },
+    "operationsP3": [
+      [
+        122,
+        309,
+        390
+      ],
+      [
+        111,
+        187,
+        323
+      ],
+      [
+        122,
+        207,
+        303
+      ],
+      [
+        104,
+        199,
+        215
+      ]
+    ],
+    "operations": [
+      {
+        "requests": 120,
+        "expected503": 4,
+        "p50": 48,
+        "p95": 73,
+        "p99": 114
+      },
+      {
+        "requests": 120,
+        "expected503": 4,
+        "p50": 38,
+        "p95": 68,
+        "p99": 125
+      },
+      {
+        "requests": 120,
+        "expected503": 4,
+        "p50": 42,
+        "p95": 58,
+        "p99": 117
+      },
+      {
+        "requests": 120,
+        "expected503": 4,
+        "p50": 47,
+        "p95": 78,
+        "p99": 117
+      }
+    ],
+    "profileTrials": [
+      {
+        "code": "P3",
+        "samples": [
+          {
+            "fixture": "empty",
+            "requests": 120,
+            "commands": {
+              "find:tokenblacklists": 120,
+              "find:users": 240,
+              "aggregate:follows": 240,
+              "aggregate:posts": 120,
+              "aggregate:stories": 120
+            },
+            "commandsPerRead": 7,
+            "bytesPerRead": 416,
+            "httpMs": {
+              "p50": 98.32,
+              "p95": 153.26,
+              "p99": 156.79
+            },
+            "serverMs": {
+              "p50": 72.64,
+              "p95": 117.14,
+              "p99": 134.1
+            },
+            "commandMs": {
+              "p50": 20,
+              "p95": 37,
+              "p99": 44
+            },
+            "nodeCpuMs": 3970
+          },
+          {
+            "fixture": "active",
+            "requests": 120,
+            "commands": {
+              "find:tokenblacklists": 120,
+              "find:users": 240,
+              "aggregate:follows": 240,
+              "aggregate:posts": 120,
+              "aggregate:stories": 120
+            },
+            "commandsPerRead": 7,
+            "bytesPerRead": 417.5,
+            "httpMs": {
+              "p50": 112.74,
+              "p95": 226.75,
+              "p99": 421.64
+            },
+            "serverMs": {
+              "p50": 80.92,
+              "p95": 172.73,
+              "p99": 388.36
+            },
+            "commandMs": {
+              "p50": 22,
+              "p95": 54,
+              "p99": 299
+            },
+            "nodeCpuMs": 3484
+          }
+        ]
+      },
+      {
+        "code": "candidate",
+        "samples": [
+          {
+            "fixture": "empty",
+            "requests": 120,
+            "commands": {
+              "find:tokenblacklists": 120,
+              "find:users": 120,
+              "aggregate:users": 120
+            },
+            "commandsPerRead": 3,
+            "bytesPerRead": 416,
+            "httpMs": {
+              "p50": 52.67,
+              "p95": 71.01,
+              "p99": 205.63
+            },
+            "serverMs": {
+              "p50": 35.87,
+              "p95": 44.93,
+              "p99": 113.27
+            },
+            "commandMs": {
+              "p50": 14,
+              "p95": 19,
+              "p99": 59
+            },
+            "nodeCpuMs": 2595
+          },
+          {
+            "fixture": "active",
+            "requests": 120,
+            "commands": {
+              "find:tokenblacklists": 120,
+              "find:users": 120,
+              "aggregate:users": 120
+            },
+            "commandsPerRead": 3,
+            "bytesPerRead": 417.5,
+            "httpMs": {
+              "p50": 45.48,
+              "p95": 54.57,
+              "p99": 57.95
+            },
+            "serverMs": {
+              "p50": 31.67,
+              "p95": 39.05,
+              "p99": 41.35
+            },
+            "commandMs": {
+              "p50": 12,
+              "p95": 18,
+              "p99": 20
+            },
+            "nodeCpuMs": 1953
+          }
+        ]
+      },
+      {
+        "code": "candidate",
+        "samples": [
+          {
+            "fixture": "empty",
+            "requests": 120,
+            "commands": {
+              "find:tokenblacklists": 120,
+              "find:users": 120,
+              "aggregate:users": 120
+            },
+            "commandsPerRead": 3,
+            "bytesPerRead": 416,
+            "httpMs": {
+              "p50": 41.13,
+              "p95": 58.22,
+              "p99": 66.89
+            },
+            "serverMs": {
+              "p50": 28.37,
+              "p95": 38.2,
+              "p99": 41.86
+            },
+            "commandMs": {
+              "p50": 11,
+              "p95": 16,
+              "p99": 18
+            },
+            "nodeCpuMs": 2203
+          },
+          {
+            "fixture": "active",
+            "requests": 120,
+            "commands": {
+              "find:tokenblacklists": 120,
+              "find:users": 120,
+              "aggregate:users": 120
+            },
+            "commandsPerRead": 3,
+            "bytesPerRead": 417.5,
+            "httpMs": {
+              "p50": 38.99,
+              "p95": 49.7,
+              "p99": 64.39
+            },
+            "serverMs": {
+              "p50": 27.75,
+              "p95": 33.61,
+              "p99": 43.64
+            },
+            "commandMs": {
+              "p50": 10,
+              "p95": 15,
+              "p99": 19
+            },
+            "nodeCpuMs": 1891
+          }
+        ]
+      },
+      {
+        "code": "P3",
+        "samples": [
+          {
+            "fixture": "empty",
+            "requests": 120,
+            "commands": {
+              "find:tokenblacklists": 120,
+              "find:users": 240,
+              "aggregate:follows": 240,
+              "aggregate:posts": 120,
+              "aggregate:stories": 120
+            },
+            "commandsPerRead": 7,
+            "bytesPerRead": 416,
+            "httpMs": {
+              "p50": 68.34,
+              "p95": 87.21,
+              "p99": 94.3
+            },
+            "serverMs": {
+              "p50": 51.57,
+              "p95": 70.04,
+              "p99": 77.22
+            },
+            "commandMs": {
+              "p50": 14,
+              "p95": 24,
+              "p99": 36
+            },
+            "nodeCpuMs": 3016
+          },
+          {
+            "fixture": "active",
+            "requests": 120,
+            "commands": {
+              "find:tokenblacklists": 120,
+              "find:users": 240,
+              "aggregate:follows": 240,
+              "aggregate:posts": 120,
+              "aggregate:stories": 120
+            },
+            "commandsPerRead": 7,
+            "bytesPerRead": 417.5,
+            "httpMs": {
+              "p50": 49.93,
+              "p95": 61.85,
+              "p99": 64.12
+            },
+            "serverMs": {
+              "p50": 37.69,
+              "p95": 48.91,
+              "p99": 51.32
+            },
+            "commandMs": {
+              "p50": 11,
+              "p95": 17,
+              "p99": 20
+            },
+            "nodeCpuMs": 2234
+          }
+        ]
+      },
+      {
+        "code": "P3",
+        "samples": [
+          {
+            "fixture": "empty",
+            "requests": 120,
+            "commands": {
+              "find:tokenblacklists": 120,
+              "find:users": 240,
+              "aggregate:follows": 240,
+              "aggregate:posts": 120,
+              "aggregate:stories": 120
+            },
+            "commandsPerRead": 7,
+            "bytesPerRead": 416,
+            "httpMs": {
+              "p50": 63.27,
+              "p95": 82.42,
+              "p99": 84.89
+            },
+            "serverMs": {
+              "p50": 47.27,
+              "p95": 64.87,
+              "p99": 66.99
+            },
+            "commandMs": {
+              "p50": 13,
+              "p95": 21,
+              "p99": 29
+            },
+            "nodeCpuMs": 2860
+          },
+          {
+            "fixture": "active",
+            "requests": 120,
+            "commands": {
+              "find:tokenblacklists": 120,
+              "find:users": 240,
+              "aggregate:follows": 240,
+              "aggregate:posts": 120,
+              "aggregate:stories": 120
+            },
+            "commandsPerRead": 7,
+            "bytesPerRead": 417.5,
+            "httpMs": {
+              "p50": 54.96,
+              "p95": 69.73,
+              "p99": 74.1
+            },
+            "serverMs": {
+              "p50": 40.41,
+              "p95": 55.79,
+              "p99": 60.21
+            },
+            "commandMs": {
+              "p50": 12,
+              "p95": 17,
+              "p99": 21
+            },
+            "nodeCpuMs": 2453
+          }
+        ]
+      },
+      {
+        "code": "candidate",
+        "samples": [
+          {
+            "fixture": "empty",
+            "requests": 120,
+            "commands": {
+              "find:tokenblacklists": 120,
+              "find:users": 120,
+              "aggregate:users": 120
+            },
+            "commandsPerRead": 3,
+            "bytesPerRead": 416,
+            "httpMs": {
+              "p50": 37.44,
+              "p95": 50.36,
+              "p99": 52.15
+            },
+            "serverMs": {
+              "p50": 25.94,
+              "p95": 34.87,
+              "p99": 36.56
+            },
+            "commandMs": {
+              "p50": 10,
+              "p95": 15,
+              "p99": 19
+            },
+            "nodeCpuMs": 1672
+          },
+          {
+            "fixture": "active",
+            "requests": 120,
+            "commands": {
+              "find:tokenblacklists": 120,
+              "find:users": 120,
+              "aggregate:users": 120
+            },
+            "commandsPerRead": 3,
+            "bytesPerRead": 417.5,
+            "httpMs": {
+              "p50": 30.85,
+              "p95": 42.15,
+              "p99": 46.51
+            },
+            "serverMs": {
+              "p50": 21.39,
+              "p95": 28.48,
+              "p99": 31.59
+            },
+            "commandMs": {
+              "p50": 9,
+              "p95": 12,
+              "p99": 14
+            },
+            "nodeCpuMs": 1578
+          }
+        ]
+      }
+    ],
+    "plan": {
+      "commands": 3,
+      "indexedLookups": 4,
+      "storiesExamined": 1
+    },
+    "skewTrials": [
+      {
+        "code": "P3",
+        "samples": [
+          {
+            "fixture": "empty",
+            "requests": 120,
+            "commands": {
+              "find:tokenblacklists": 120,
+              "find:users": 240,
+              "aggregate:follows": 240,
+              "aggregate:posts": 120,
+              "aggregate:stories": 120
+            },
+            "commandsPerRead": 7,
+            "bytesPerRead": 416,
+            "httpMs": {
+              "p50": 89.14,
+              "p95": 165.03,
+              "p99": 183.13
+            },
+            "serverMs": {
+              "p50": 64.52,
+              "p95": 129.78,
+              "p99": 161.96
+            },
+            "commandMs": {
+              "p50": 18,
+              "p95": 47,
+              "p99": 64
+            },
+            "nodeCpuMs": 3734
+          },
+          {
+            "fixture": "skew",
+            "requests": 120,
+            "commands": {
+              "find:tokenblacklists": 120,
+              "find:users": 240,
+              "aggregate:follows": 240,
+              "aggregate:posts": 120,
+              "aggregate:stories": 120
+            },
+            "commandsPerRead": 7,
+            "bytesPerRead": 419.75,
+            "httpMs": {
+              "p50": 78.85,
+              "p95": 98.88,
+              "p99": 103.33
+            },
+            "serverMs": {
+              "p50": 58.82,
+              "p95": 82.05,
+              "p99": 90.47
+            },
+            "commandMs": {
+              "p50": 15,
+              "p95": 32,
+              "p99": 41
+            },
+            "nodeCpuMs": 3219,
+            "largeMs": {
+              "p50": 79.84,
+              "p95": 100.34,
+              "p99": 103.57
+            },
+            "ordinaryMs": {
+              "p50": 78.57,
+              "p95": 98.88,
+              "p99": 103.33
+            }
+          }
+        ]
+      },
+      {
+        "code": "candidate",
+        "samples": [
+          {
+            "fixture": "empty",
+            "requests": 120,
+            "commands": {
+              "find:tokenblacklists": 120,
+              "find:users": 120,
+              "aggregate:users": 120
+            },
+            "commandsPerRead": 3,
+            "bytesPerRead": 416,
+            "httpMs": {
+              "p50": 54.84,
+              "p95": 107.3,
+              "p99": 162.78
+            },
+            "serverMs": {
+              "p50": 37.69,
+              "p95": 69.57,
+              "p99": 132.66
+            },
+            "commandMs": {
+              "p50": 15,
+              "p95": 30,
+              "p99": 64
+            },
+            "nodeCpuMs": 2438
+          },
+          {
+            "fixture": "skew",
+            "requests": 120,
+            "commands": {
+              "find:tokenblacklists": 120,
+              "find:users": 120,
+              "aggregate:users": 120
+            },
+            "commandsPerRead": 3,
+            "bytesPerRead": 419.75,
+            "httpMs": {
+              "p50": 42.34,
+              "p95": 76.81,
+              "p99": 116.69
+            },
+            "serverMs": {
+              "p50": 28.92,
+              "p95": 64.28,
+              "p99": 108.81
+            },
+            "commandMs": {
+              "p50": 11,
+              "p95": 35,
+              "p99": 44
+            },
+            "nodeCpuMs": 1969,
+            "largeMs": {
+              "p50": 58.02,
+              "p95": 116.69,
+              "p99": 135.39
+            },
+            "ordinaryMs": {
+              "p50": 38.61,
+              "p95": 76.81,
+              "p99": 102.71
+            }
+          }
+        ]
+      },
+      {
+        "code": "candidate",
+        "samples": [
+          {
+            "fixture": "empty",
+            "requests": 120,
+            "commands": {
+              "find:tokenblacklists": 120,
+              "find:users": 120,
+              "aggregate:users": 120
+            },
+            "commandsPerRead": 3,
+            "bytesPerRead": 416,
+            "httpMs": {
+              "p50": 44.28,
+              "p95": 61.34,
+              "p99": 75.7
+            },
+            "serverMs": {
+              "p50": 29.92,
+              "p95": 41.53,
+              "p99": 48.71
+            },
+            "commandMs": {
+              "p50": 12,
+              "p95": 19,
+              "p99": 23
+            },
+            "nodeCpuMs": 2078
+          },
+          {
+            "fixture": "skew",
+            "requests": 120,
+            "commands": {
+              "find:tokenblacklists": 120,
+              "find:users": 120,
+              "aggregate:users": 120
+            },
+            "commandsPerRead": 3,
+            "bytesPerRead": 419.75,
+            "httpMs": {
+              "p50": 33.04,
+              "p95": 75.9,
+              "p99": 96.16
+            },
+            "serverMs": {
+              "p50": 23.24,
+              "p95": 54.76,
+              "p99": 90.29
+            },
+            "commandMs": {
+              "p50": 9,
+              "p95": 28,
+              "p99": 43
+            },
+            "nodeCpuMs": 1562,
+            "largeMs": {
+              "p50": 45.1,
+              "p95": 96.16,
+              "p99": 108.88
+            },
+            "ordinaryMs": {
+              "p50": 30.96,
+              "p95": 71.56,
+              "p99": 81.03
+            }
+          }
+        ]
+      },
+      {
+        "code": "P3",
+        "samples": [
+          {
+            "fixture": "empty",
+            "requests": 120,
+            "commands": {
+              "find:tokenblacklists": 120,
+              "find:users": 240,
+              "aggregate:follows": 240,
+              "aggregate:posts": 120,
+              "aggregate:stories": 120
+            },
+            "commandsPerRead": 7,
+            "bytesPerRead": 416,
+            "httpMs": {
+              "p50": 72.01,
+              "p95": 131.9,
+              "p99": 140.81
+            },
+            "serverMs": {
+              "p50": 54.4,
+              "p95": 101.37,
+              "p99": 107.41
+            },
+            "commandMs": {
+              "p50": 16,
+              "p95": 29,
+              "p99": 36
+            },
+            "nodeCpuMs": 3562
+          },
+          {
+            "fixture": "skew",
+            "requests": 120,
+            "commands": {
+              "find:tokenblacklists": 120,
+              "find:users": 240,
+              "aggregate:follows": 240,
+              "aggregate:posts": 120,
+              "aggregate:stories": 120
+            },
+            "commandsPerRead": 7,
+            "bytesPerRead": 419.75,
+            "httpMs": {
+              "p50": 65.03,
+              "p95": 85.08,
+              "p99": 88.51
+            },
+            "serverMs": {
+              "p50": 51.86,
+              "p95": 69.81,
+              "p99": 73.72
+            },
+            "commandMs": {
+              "p50": 13,
+              "p95": 26,
+              "p99": 33
+            },
+            "nodeCpuMs": 2468,
+            "largeMs": {
+              "p50": 65.03,
+              "p95": 85.53,
+              "p99": 88.1
+            },
+            "ordinaryMs": {
+              "p50": 64.17,
+              "p95": 85.08,
+              "p99": 89.23
+            }
+          }
+        ]
+      }
+    ],
+    "budgetRecheck": {
+      "code": "candidate",
+      "samples": [
+        {
+          "fixture": "empty",
+          "requests": 120,
+          "commands": {
+            "find:tokenblacklists": 120,
+            "find:users": 120,
+            "aggregate:users": 120
+          },
+          "commandsPerRead": 3,
+          "bytesPerRead": 416,
+          "httpMs": {
+            "p50": 48.05,
+            "p95": 83.55,
+            "p99": 85.55
+          },
+          "serverMs": {
+            "p50": 31.12,
+            "p95": 56.12,
+            "p99": 58.89
+          },
+          "commandMs": {
+            "p50": 13,
+            "p95": 25,
+            "p99": 27
+          },
+          "nodeCpuMs": 2484
+        },
+        {
+          "fixture": "active",
+          "requests": 120,
+          "commands": {
+            "find:tokenblacklists": 120,
+            "find:users": 120,
+            "aggregate:users": 120
+          },
+          "commandsPerRead": 3,
+          "bytesPerRead": 417.5,
+          "httpMs": {
+            "p50": 34.33,
+            "p95": 44.29,
+            "p99": 45.48
+          },
+          "serverMs": {
+            "p50": 24.79,
+            "p95": 31.29,
+            "p99": 34.83
+          },
+          "commandMs": {
+            "p50": 10,
+            "p95": 14,
+            "p99": 16
+          },
+          "nodeCpuMs": 1359
+        }
+      ]
+    },
+    "alternating": {
+      "roundsPerVariant": 102,
+      "readersPerRound": 4,
+      "warmupRoundsPerVariant": 6,
+      "variants": [
+        {
+          "code": "p3",
+          "n": 102,
+          "largeMs": {
+            "p50": 64,
+            "p95": 137.7,
+            "p99": 158.24
+          },
+          "ordinaryMs": {
+            "p50": 62.34,
+            "p95": 133.68,
+            "p99": 156.19
+          },
+          "commands": 2856,
+          "commandMs": {
+            "p50": 13,
+            "p95": 30,
+            "p99": 49
+          },
+          "aggregateMs": {
+            "p50": 14,
+            "p95": 36,
+            "p99": 52
+          },
+          "findMs": {
+            "p50": 12,
+            "p95": 26,
+            "p99": 33
+          }
+        },
+        {
+          "code": "normal",
+          "n": 102,
+          "largeMs": {
+            "p50": 54.35,
+            "p95": 107.81,
+            "p99": 121.35
+          },
+          "ordinaryMs": {
+            "p50": 35.17,
+            "p95": 70.77,
+            "p99": 85
+          },
+          "commands": 1224,
+          "commandMs": {
+            "p50": 10,
+            "p95": 34,
+            "p99": 58
+          },
+          "aggregateMs": {
+            "p50": 10,
+            "p95": 45,
+            "p99": 72
+          },
+          "findMs": {
+            "p50": 10,
+            "p95": 20,
+            "p99": 24
+          }
+        },
+        {
+          "code": "split",
+          "n": 102,
+          "largeMs": {
+            "p50": 46.06,
+            "p95": 91.11,
+            "p99": 108.77
+          },
+          "ordinaryMs": {
+            "p50": 40.98,
+            "p95": 90.14,
+            "p99": 109.24
+          },
+          "commands": 1632,
+          "commandMs": {
+            "p50": 11,
+            "p95": 29,
+            "p99": 47
+          },
+          "aggregateMs": {
+            "p50": 11,
+            "p95": 32,
+            "p99": 53
+          },
+          "findMs": {
+            "p50": 11,
+            "p95": 25,
+            "p99": 33
+          }
+        }
+      ]
+    },
+    "skewPlan": {
+      "followers": {
+        "keys": 10001,
+        "documents": 0
+      },
+      "following": {
+        "keys": 1001,
+        "documents": 0
+      },
+      "likes": {
+        "keys": 1000,
+        "documents": 1000
+      },
+      "story": {
+        "keys": 1,
+        "documents": 1
+      }
+    },
+    "driverP95TargetMs": 25
+  },
+  "android": {
+    "p3Bytes": 14775289,
+    "files": 48,
+    "bytes": 14775956,
+    "hermesBytes": 8905097,
+    "fixtureBytes": 0,
+    "hermesSHA256": "2b1ea11364856f96ded304ae7b05731481d7d172068151d645f48f6c6d1de900"
+  },
+  "mobile": {
+    "accountInitial": [
+      4,
+      2
+    ],
+    "withFavorites": [
+      5,
+      3
+    ],
+    "overlappingProfile": [
+      3,
+      1
+    ],
+    "overlappingBadge": [
+      3,
+      1
+    ]
+  },
+  "ranking": {
+    "nestedTokenChecks": [
+      2,
+      1
+    ],
+    "nestedReads": [
+      15,
+      13
+    ],
+    "home20Bytes": [
+      23690,
+      20609
+    ],
+    "following20Bytes": [
+      23654,
+      20579
+    ],
+    "fullRun": {
+      "windowSize": 512,
+      "totals": {
+        "pages": 5,
+        "short": 3,
+        "empty": 3,
+        "eligible": 3,
+        "attempted": 2,
+        "failed": 0,
+        "added": 40,
+        "filled": 2,
+        "stillShort": 1,
+        "stillEmpty": 1
+      },
+      "durationMs": {
+        "scoring": {
+          "count": 5,
+          "p95": 8.28
+        },
+        "service": {
+          "count": 5,
+          "p95": 173.42
+        },
+        "refill": {
+          "count": 2,
+          "p95": 59.7
+        }
+      },
+      "bodyBytes": {
+        "compact": {
+          "count": 0,
+          "p95": 0
+        },
+        "legacy": {
+          "count": 0,
+          "p95": 0
+        },
+        "ranking": {
+          "count": 0,
+          "p95": 0
+        }
+      }
+    },
+    "localReserve": {
+      "noReuse": {
+        "n": 30,
+        "p50": 56.114700000000084,
+        "p95": 60.79669999999987,
+        "p99": 65.73600000000079
+      },
+      "reuse": {
+        "n": 30,
+        "p50": 47.62910000000011,
+        "p95": 54.63810000000012,
+        "p99": 58.46399999999994
+      }
+    },
+    "serving": "v4 rules",
+    "reserveEnabledByDefault": false
+  },
+  "realtime": {
+    "matchedFinds": [
+      180,
+      9
+    ],
+    "apiSettingsFinds": 18,
+    "receiptCountPerSocket": 20,
+    "authorizedSockets": 2,
+    "primaryElectionMs": 6656,
+    "recoveredMs": 6733,
+    "unauthorizedAlerts": 0,
+    "client": {
+      "refreshes": 1,
+      "recovered": 1,
+      "unread": 2,
+      "retryAfterLogout": false
+    },
+    "enabledByDefault": false
+  },
+  "live": {
+    "afterViewerLogout": [
+      2,
+      1
+    ],
+    "provider": "simulated",
+    "mobile": {
+      "httpRequests": 20,
+      "hostPublishes": 2,
+      "viewerPublishes": 0,
+      "distinctViewers": 1,
+      "presentAtEnd": 0
+    },
+    "public": false
+  },
+  "upload": {
+    "acceptedBytes": 10485777,
+    "puts": 3,
+    "promotions": 1,
+    "posts": 1,
+    "jobs": 1
+  },
+  "unverified": [
+    "Regional staging load and data skew",
+    "Historical signed application",
+    "Physical low-memory Android and mobile carriers",
+    "Native battery and background policy",
+    "Real media provider, replay protection, staffing and delivery budget",
+    "Real relevance and reserve demand"
+  ]
+}

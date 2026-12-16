@@ -1,0 +1,248 @@
+{
+  "phase": "P2",
+  "scope": [
+    "P2.1",
+    "P2.2",
+    "P2.3",
+    "P2.4"
+  ],
+  "comparison": "P1 working trees, including previous uncommitted work",
+  "environment": {
+    "platform": "Windows",
+    "node": "22.23.4",
+    "mongodb": "8.2.6 loopback replica",
+    "media": "real FFmpeg and FFprobe with synthetic sources",
+    "nativeMobile": "adapters",
+    "production": false
+  },
+  "checks": {
+    "mobile": {
+      "p1": 41,
+      "passed": 78,
+      "failed": 0,
+      "skipped": 0,
+      "cancelled": 0,
+      "typecheck": true,
+      "androidExport": true
+    },
+    "backend": {
+      "p1": 95,
+      "passed": 127,
+      "failed": 0,
+      "skipped": 0,
+      "cancelled": 0,
+      "build": true,
+      "offlineInstallPackages": 351,
+      "matchingBuildInputs": 336
+    },
+    "total": 205
+  },
+  "androidExport": {
+    "p1": {
+      "files": 48,
+      "totalBytes": 14659781,
+      "hermesBytes": 8788922,
+      "fixtureBytes": 0
+    },
+    "p2": {
+      "files": 48,
+      "totalBytes": 14757214,
+      "hermesBytes": 8886355,
+      "fixtureBytes": 0
+    },
+    "changeBytes": 97433
+  },
+  "explore": {
+    "control": {
+      "distinctMatchingCreators": 5,
+      "items": 20,
+      "jsonBytes": 27436
+    },
+    "p2": {
+      "distinctMatchingCreators": 12,
+      "items": 16,
+      "homeBytes": 23908,
+      "exploreBytes": 3023,
+      "combinedJsonBytes": 26931,
+      "duplicateCreators": 0,
+      "prohibitedResults": 0
+    }
+  },
+  "creator": {
+    "sourceSeconds": 3,
+    "selectedMs": [
+      1000,
+      2750
+    ],
+    "coverMs": 2250,
+    "before": {
+      "seconds": 3,
+      "firstRGB": [
+        254,
+        0,
+        0
+      ],
+      "coverRGB": [
+        254,
+        0,
+        0
+      ]
+    },
+    "after": {
+      "seconds": 1.75,
+      "firstRGB": [
+        0,
+        0,
+        255
+      ],
+      "coverRGB": [
+        1,
+        128,
+        1
+      ],
+      "verifiedPosterSizes": 3,
+      "originalGain": 0.25,
+      "trackGain": 0.5,
+      "concurrentRetryRequests": 2,
+      "newJobs": 1,
+      "fixtureRecovered": 1,
+      "fixtureFailedVideos": 1
+    },
+    "encodesOfDisallowedTracks": {
+      "before": 5,
+      "after": 0
+    }
+  },
+  "saved": {
+    "control": {
+      "requests": 2,
+      "requestedLimits": [
+        50,
+        50
+      ]
+    },
+    "p2": {
+      "requests": 1,
+      "requestedLimits": [
+        18
+      ],
+      "eligibleAcrossPages": 31
+    }
+  },
+  "strangers": {
+    "before": {
+      "messages": 2,
+      "inbox": 2,
+      "socketEvents": 4
+    },
+    "after": {
+      "messages": 0,
+      "inbox": 0,
+      "socketEvents": 0,
+      "concurrentAccepts": 2,
+      "notesSaved": 1
+    }
+  },
+  "optOut": {
+    "before": {
+      "pushJobs": 15,
+      "activity": 11,
+      "socketEvents": 11,
+      "prequeuedProviderCalls": 1
+    },
+    "after": {
+      "pushJobs": 0,
+      "activity": 0,
+      "socketEvents": 0,
+      "prequeuedProviderCalls": 0
+    }
+  },
+  "creatorInsights": {
+    "eligiblePublicPosts": 2,
+    "views": 30,
+    "likes": 3,
+    "comments": 2,
+    "minimumViewers": 10,
+    "indexKeysBefore": 1019,
+    "indexKeysAfter": 20
+  },
+  "commerce": {
+    "settlementEnabled": false,
+    "payoutsEnabled": false,
+    "remaining": "Business, provider, store and legal sign-off, sandbox reconciliation and independent clearance"
+  },
+  "openMeasurements": [
+    "Low-memory Android and impaired-network device trials",
+    "Real push and storage integration",
+    "Staging latency and mixed load",
+    "Session data, hides and real publishing completion"
+  ],
+  "localAuthHttp": {
+    "units": "milliseconds",
+    "percentiles": [
+      "p50",
+      "p95",
+      "p99"
+    ],
+    "targets": [
+      80,
+      200,
+      500
+    ],
+    "perRun": {
+      "accounts": 4,
+      "successes": 120,
+      "expected503": 4,
+      "unexpectedFailures": 0
+    },
+    "p1": {
+      "combined": [
+        75,
+        266,
+        339
+      ],
+      "separate": [
+        [
+          74,
+          118,
+          185
+        ],
+        [
+          78,
+          112,
+          182
+        ],
+        [
+          89,
+          134,
+          152
+        ]
+      ]
+    },
+    "p2": {
+      "combined": [
+        114,
+        234,
+        309
+      ],
+      "separate": [
+        [
+          93,
+          129,
+          198
+        ],
+        [
+          96,
+          150,
+          255
+        ],
+        [
+          65,
+          113,
+          167
+        ]
+      ]
+    },
+    "metOnEveryRun": false
+  }
+}

@@ -1,0 +1,163 @@
+{
+  "measured": "2026-12-15",
+  "scope": "Windows, synthetic data, loopback MongoDB replica, offline provider and native adapters. No physical device or production measurement.",
+  "node": "v22.23.4",
+  "mobile": {
+    "tests": 41,
+    "pass": 41,
+    "fail": 0,
+    "skipped": 0,
+    "cancelled": 0,
+    "typecheck": "pass",
+    "androidExport": {
+      "count": 48,
+      "totalBytes": 14659781,
+      "hermesBytes": 8788922,
+      "fixtureBytes": 0
+    },
+    "p0": {
+      "totalBytes": 14666489,
+      "hermesBytes": 8724303,
+      "fixtureBytes": 0
+    }
+  },
+  "api": {
+    "tests": 95,
+    "pass": 95,
+    "fail": 0,
+    "skipped": 0,
+    "cancelled": 0,
+    "offlineCleanInstall": true,
+    "build": "pass",
+    "comparedSourceFiles": 321
+  },
+  "rankingMs": {
+    "node": "v22.23.4",
+    "n": 50,
+    "before": {
+      "p50": 90.18080000000009,
+      "p95": 184.1980999999996
+    },
+    "after": {
+      "p50": 3.336699999999837,
+      "p95": 7.209199999999328
+    },
+    "reduction": 0.9608617026994343
+  },
+  "syntheticDelivery": [
+    {
+      "profile": "standard",
+      "encodeCpuSeconds": 14.5,
+      "wallMs": 7377,
+      "variants": [
+        {
+          "resolution": "source",
+          "bandwidth": 2660000,
+          "total": 1536899,
+          "first": 688991
+        },
+        {
+          "resolution": "480p",
+          "bandwidth": 2660000,
+          "total": 1123581,
+          "first": 500442
+        }
+      ],
+      "publishedBytes": 3004749,
+      "lowestBytesPerMinute": 7490540,
+      "firstResourcesModelMs": {
+        "A": 1401,
+        "B": 5204
+      }
+    },
+    {
+      "profile": "trial",
+      "encodeCpuSeconds": 20.594,
+      "wallMs": 9216,
+      "variants": [
+        {
+          "resolution": "source",
+          "bandwidth": 1399048,
+          "total": 1547329,
+          "first": 338409
+        },
+        {
+          "resolution": "480p",
+          "bandwidth": 1081132,
+          "total": 1136085,
+          "first": 233290
+        },
+        {
+          "resolution": "360p",
+          "bandwidth": 588980,
+          "total": 633147,
+          "first": 129666
+        },
+        {
+          "resolution": "240p",
+          "bandwidth": 331768,
+          "total": 353679,
+          "first": 73714
+        }
+      ],
+      "publishedBytes": 4017757,
+      "lowestBytesPerMinute": 2357860,
+      "firstResourcesModelMs": {
+        "A": 718,
+        "B": 1790
+      }
+    }
+  ],
+  "thread": {
+    "fullBytes": 296701,
+    "firstPageBytes": 9261,
+    "summaryBytes": 1245
+  },
+  "operations": {
+    "concurrentCalls": 2,
+    "singleCalls": 2,
+    "samples": 4,
+    "dead": 1
+  },
+  "fourAccountReadMs": {
+    "combined": {
+      "requests": 120,
+      "expected503": 4,
+      "p50": 75,
+      "p95": 266,
+      "p99": 339
+    },
+    "sequentialReruns": [
+      {
+        "requests": 120,
+        "expected503": 4,
+        "p50": 74,
+        "p95": 118,
+        "p99": 185
+      },
+      {
+        "requests": 120,
+        "expected503": 4,
+        "p50": 78,
+        "p95": 112,
+        "p99": 182
+      },
+      {
+        "requests": 120,
+        "expected503": 4,
+        "p50": 89,
+        "p95": 134,
+        "p99": 152
+      }
+    ]
+  },
+  "databaseEvidence": [
+    "auth database projection bytes before=10928, after=182",
+    "user lookup bytes including history=125199, default=182",
+    "chats=1, legacy fallback alone=2, full page with fallback=5",
+    "chats=50, legacy fallback alone=100, full page with fallback=5",
+    "campaigns=1, old=6, new=6",
+    "campaigns=20, old=63, new=6",
+    "search candidate documents examined before=40000, after=20000"
+  ]
+}

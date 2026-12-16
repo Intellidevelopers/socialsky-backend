@@ -1,0 +1,189 @@
+{
+  "date": "2026-12-16",
+  "scope": "Local Node, test Android Hermes export and disposable MongoDB replica. No external service, production database, native package or physical phone.",
+  "menu": {
+    "previousWorkspaceActions": 11,
+    "requested": 41,
+    "exactKeyTitleAndOrderMatch": true,
+    "rows": 41,
+    "screenLinks": 39,
+    "sections": 8,
+    "additionalLazyRoutes": 30
+  },
+  "verification": {
+    "suites": {
+      "mobile": {
+        "tests": 142,
+        "pass": 142,
+        "fail": 0,
+        "skipped": 0,
+        "cancelled": 0,
+        "todo": 0
+      },
+      "additionalScreenActions": {
+        "tests": 4,
+        "pass": 4,
+        "fail": 0,
+        "skipped": 0,
+        "cancelled": 0,
+        "todo": 0
+      },
+      "api": {
+        "tests": 158,
+        "pass": 158,
+        "fail": 0,
+        "skipped": 0,
+        "cancelled": 0,
+        "todo": 0
+      },
+      "integration": {
+        "tests": 4,
+        "pass": 4,
+        "fail": 0,
+        "skipped": 0,
+        "cancelled": 0,
+        "todo": 0
+      },
+      "decodedMedia": {
+        "tests": 1,
+        "pass": 1,
+        "fail": 0,
+        "skipped": 0,
+        "cancelled": 0,
+        "todo": 0
+      },
+      "pagingPlans": {
+        "tests": 1,
+        "pass": 1,
+        "fail": 0,
+        "skipped": 0,
+        "cancelled": 0,
+        "todo": 0
+      }
+    },
+    "passed": 310,
+    "note": "The four screen action tests were added and run separately after the 142 mobile checks. The updated settings integration run counts once. No repeated checks contribute to the total.",
+    "settingsClient": {
+      "requests": 45,
+      "accounts": 2,
+      "interactionPolicies": 8
+    },
+    "accountEndpoints": {
+      "requests": 68
+    },
+    "interactionHttpResponses": 62,
+    "livePilotWithSimulatedProvider": {
+      "httpRequests": 20,
+      "hostPublishes": 2,
+      "viewerPublishes": 0,
+      "distinctViewers": 1,
+      "presentAtEnd": 0
+    },
+    "resumedUpload": {
+      "acceptedBytes": 10485777,
+      "puts": 3,
+      "promotions": 1,
+      "posts": 1,
+      "jobs": 1
+    },
+    "alertRecovery": {
+      "refreshes": 1,
+      "recovered": 1,
+      "unread": 2,
+      "retryAfterLogout": false
+    },
+    "offlineMedia": {
+      "requests": 5,
+      "bytes": 359835,
+      "streams": [
+        {
+          "codec_name": "h264",
+          "nb_read_frames": "120"
+        },
+        {
+          "codec_name": "aac",
+          "nb_read_frames": "236"
+        }
+      ]
+    }
+  },
+  "authentication": {
+    "previousRouterTraversalCounts": {
+      "privacy": 1,
+      "devices": 2,
+      "watchHistory": 3,
+      "contentPreferences": 4,
+      "notifications": 5
+    },
+    "currentTokenRevocationChecksPerRead": 1,
+    "checkedRoutes": 8,
+    "note": "Before is derived from the order of the five routers. After is observed on authenticated requests."
+  },
+  "indexedPagePlans": {
+    "documentsPerCollection": 3000,
+    "matchesPerCollection": 120,
+    "results": [
+      {
+        "collection": "wallettransactions",
+        "limit": 21,
+        "before": 120,
+        "after": 21
+      },
+      {
+        "collection": "adcampaigns",
+        "limit": 21,
+        "before": 525,
+        "after": 21
+      },
+      {
+        "collection": "posts",
+        "limit": 25,
+        "before": 625,
+        "after": 25
+      }
+    ]
+  },
+  "ownerPosts": {
+    "rows": 20,
+    "bodyBytes": 4591,
+    "pages": [
+      20,
+      20,
+      1
+    ],
+    "note": "First page data as JSON, excluding HTTP envelope."
+  },
+  "equalRateVideo": {
+    "source": {
+      "resolution": "source",
+      "bandwidth": 2660000,
+      "total": 1536899,
+      "first": 688991
+    },
+    "selected": {
+      "resolution": "480p",
+      "bandwidth": 2660000,
+      "total": 1123581,
+      "first": 500442
+    },
+    "note": "Bytes on the standard delivery fixture. Results depend on the published variants."
+  },
+  "androidTestExport": {
+    "baseline": "performance/release-gates.json",
+    "before": {
+      "files": 48,
+      "totalBytes": 14775956,
+      "hermesBytes": 8905097,
+      "fixtureBytes": 0
+    },
+    "after": {
+      "files": 48,
+      "totalBytes": 14964181,
+      "hermesBytes": 9093322,
+      "fixtureBytes": 0,
+      "hermesSHA256": "c831582784d31dc5cdbc1e5b5aec45843bf1534ee5a5cd1637c3397ae335fd39"
+    },
+    "deltaBytes": 188225,
+    "deltaPercent": 1.27
+  }
+}

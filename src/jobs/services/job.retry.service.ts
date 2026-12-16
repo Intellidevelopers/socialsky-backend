@@ -1,3 +1,8 @@
+export class PermanentJobError extends Error {}
+export class LeaseLostError extends Error {
+  constructor() { super('Job lease is no longer current'); }
+}
+
 export const calculateRetryDelayMs = (
   attempts: number,
   baseDelayMs: number,

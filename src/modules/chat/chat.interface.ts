@@ -41,6 +41,10 @@ export interface IMessage extends Document {
 export interface IChat extends Document {
   _id: Types.ObjectId;
   participants: Types.ObjectId[];
+  pairKey?: string;
+  requestState?: 'pending' | 'declined' | 'accepted';
+  requestRecipient?: Types.ObjectId;
+  requestNote?: string;
   lastMessage?: Types.ObjectId;
   isDeleted: boolean;
   deletedFor: Types.ObjectId[];

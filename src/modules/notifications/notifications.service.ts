@@ -1,10 +1,10 @@
+import { visibleAuthorIds, visiblePostIds, idOf } from '../../shared/services/audience.service';
 import { Types } from 'mongoose';
 import { notificationRepository } from './notifications.repository';
 import { CreateNotificationDto, NotificationQueryDto } from './notifications.types';
-import { io } from '../../config/socket';
-import { sendPushNotification } from '../../shared/services/push-notification.service';
+import { SocketService } from '../../shared/services/socket.service';
+import { alertRecipient } from '../notifications-settings/delivery-policy';
 import { queueService } from '../../shared/queues/queue.service';
-import * as authRepository from '../auth/auth.repository';
 import logger from '../../shared/logger';
 
 export class NotificationService {
@@ -13,6 +13,12 @@ export class NotificationService {
    */
   async createNotification(dto: CreateNotificationDto) {
     try {
+      const recipientId = idOf(dto.recipient);
+      const senderId = idOf(dto.sender);
+      if (!(await visibleAuthorIds(recipientId, [senderId])).has(senderId)) return;
+      if (dto.post && !(await visiblePostIds(recipientId, [idOf(dto.post)])).has(idOf(dto.post))) return;
+      const recipient = await alertRecipient(recipientId, dto.type, senderId);
+      if (!recipient) return;
       // Prevent duplicate notifications within a short timeframe (e.g., 1 minute)
       const duplicateCheckTypes = ['like_post', 'like_comment', 'like_reply', 'follow', 'bookmark'];
       if (duplicateCheckTypes.includes(dto.type)) {
@@ -28,8 +34,11 @@ export class NotificationService {
       }
 
       // Ensure IDs are used for database storage, not populated objects
+      // Story IDs travel only in the audience-checked push job. Do not leave
+      // an expired story reference in notification history or socket events.
+      const { storyId, ...fields } = dto;
       const notificationData = {
-        ...dto,
+        ...fields,
         recipient: (dto.recipient as any)._id || dto.recipient,
         sender: (dto.sender as any)._id || dto.sender,
         post: dto.post ? (dto.post as any)._id || dto.post : undefined,
@@ -39,16 +48,9 @@ export class NotificationService {
       const notification = await notificationRepository.create(notificationData as CreateNotificationDto);
 
       // 2. Real-time notification via Socket.io
-      if (io) {
-        // We emit to a room named by the recipient's user ID
-        const recipientId = notificationData.recipient.toString();
-        io.to(recipientId).emit('notification', notification);
-        logger.info(`[Socket] Sent notification to user: ${recipientId}`);
-      }
+      SocketService.emitToUser(recipientId, 'notification', notification);
 
       // 3. Push notification
-      const recipientIdStr = notificationData.recipient.toString();
-      const recipient = await authRepository.findUserById(recipientIdStr);
       if (recipient?.pushToken) {
         const title = 'SocialSky';
         let body = '';
@@ -108,22 +110,21 @@ export class NotificationService {
         }
 
         const pushPayload = {
+          eventId: idOf(notification),
           pushTokens: [recipient.pushToken],
           title,
           body,
           data: {
             type: dto.type,
-            postId: dto.post?.toString(),
+            recipientId, senderId, postId: dto.post ? idOf(dto.post) : undefined,
+            storyId: storyId ? idOf(storyId) : undefined,
             notificationId: (notification as any)._id?.toString() || notification.toString(),
           },
         };
 
         // Decouple external push delivery to background worker (non-blocking)
         queueService.enqueuePushNotification(pushPayload).catch((queueErr) => {
-          logger.warn('[NotificationService] Failed to enqueue push, sending directly:', queueErr);
-          sendPushNotification(recipient.pushToken!, title, body, pushPayload.data).catch((directErr) =>
-            logger.error('[NotificationService] Direct push fallback failed:', directErr)
-          );
+          logger.error('Notification persisted but push queue unavailable', { eventId: pushPayload.eventId });
         });
       }
 
@@ -135,9 +136,14 @@ export class NotificationService {
   }
 
   async getNotifications(recipientId: Types.ObjectId, query: NotificationQueryDto) {
-    const { notifications, total, pageInfo } = await notificationRepository.findByRecipient(recipientId, query);
+    const { notifications: rows, pageInfo } = await notificationRepository.findByRecipient(recipientId, query);
+    const [senders, posts] = await Promise.all([
+      visibleAuthorIds(String(recipientId), rows.map(row => idOf(row.sender))),
+      visiblePostIds(String(recipientId), rows.map(row => idOf(row.post))),
+    ]);
+    const notifications = rows.filter(row => senders.has(idOf(row.sender)) && (!row.post || posts.has(idOf(row.post))));
     const page = Number(query.page) || 1;
-    const totalForCompatibility = total ?? notifications.length + (pageInfo.hasNextPage ? 1 : 0);
+    const totalForCompatibility = notifications.length + (pageInfo.hasNextPage ? 1 : 0);
 
     return {
       data: notifications,
@@ -145,7 +151,7 @@ export class NotificationService {
         page,
         limit: pageInfo.limit,
         total: totalForCompatibility,
-        totalPages: total === null ? (pageInfo.hasNextPage ? page + 1 : page) : Math.ceil(total / pageInfo.limit) || 0,
+        totalPages: pageInfo.hasNextPage ? page + 1 : page,
         hasNextPage: pageInfo.hasNextPage,
         hasPrevPage: pageInfo.hasPrevPage || page > 1,
         cursor: query.cursor || null,

@@ -6,6 +6,7 @@ export const buildClaimFilter = (
   types?: readonly JobType[]
 ): Record<string, unknown> => {
   const filter: Record<string, unknown> = {
+    $expr: { $lt: ['$attempts', '$maxAttempts'] },
     $or: [
       {
         status: JOB_STATUSES.PENDING,

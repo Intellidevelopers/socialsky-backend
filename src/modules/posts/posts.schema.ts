@@ -153,6 +153,11 @@ const PostSchema = new Schema<IPost>(
       default: null,
       index: true,
     },
+    submissionKey: { type: String, select: false },
+    submissionHash: { type: String, select: false },
+    processingDeadlineAt: Date,
+    manualRetryAt: Date,
+    publicationNotifiedAt: { type: Date, select: false },
     mediaProcessingStatus: {
       type: String,
       enum: ['none', 'queued', 'processing', 'ready', 'failed'],
@@ -202,6 +207,10 @@ const PostSchema = new Schema<IPost>(
       ref: 'Sound',
       default: null,
       index: true,
+    },
+    videoEdit: {
+      type: new Schema({ startMs: Number, endMs: Number, coverMs: Number }, { _id: false }),
+      default: undefined,
     },
     audioSettings: {
       originalAudioVolume: { type: Number, default: 1 },
@@ -368,7 +377,15 @@ PostSchema.pre(/^find/, function () {
   (this as any).populate('sound', '_id title artist audioUrl coverUrl duration source');
 });
 
+PostSchema.index({ likes: 1, isDeleted: 1, _id: -1 });
+PostSchema.index({ bookmarks: 1, isDeleted: 1, _id: -1 });
+PostSchema.index({ sound: 1, isDeleted: 1, _id: -1 });
+PostSchema.index({ user: 1, isDeleted: 1, _id: -1 });
 PostSchema.index({ user: 1, createdAt: -1 });
+PostSchema.index({ user: 1, submissionKey: 1 }, {
+  name: 'post_submission_once', unique: true, partialFilterExpression: { submissionKey: { $type: 'string' } },
+});
+PostSchema.index({ mediaProcessingStatus: 1, processingDeadlineAt: 1 });
 PostSchema.index({ reposts: 1, visibility: 1, isDeleted: 1, createdAt: -1 });
 PostSchema.index({ user: 1, isDeleted: 1, visibility: 1, mediaProcessingStatus: 1, createdAt: -1 });
 PostSchema.index({ isDeleted: 1, visibility: 1, mediaProcessingStatus: 1, createdAt: -1 });

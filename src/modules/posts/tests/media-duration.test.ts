@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import ffmpeg from 'fluent-ffmpeg';
-import { Types } from 'mongoose';
+import mongoose, { Types } from 'mongoose';
+import * as settings from '../../account-settings/audience';
 import Post from '../posts.schema';
 import { postRepository } from '../posts.repository';
 import { normalizeMediaDuration } from '../../../shared/utils/media-duration';
@@ -53,7 +54,7 @@ test('a post with unavailable duration remains valid to save', async () => {
   assert.equal(post.media[0].duration, null);
 });
 
-test('video post creation succeeds and keeps thumbnails when the probe returns N/A', async () => {
+test('video submission queues one job without probing, cutting, deriving or broadcasting on HTTP', async () => {
   const stubs: Array<[any, string, any]> = [];
   const replace = (target: any, key: string, value: any) => {
     stubs.push([target, key, target[key]]);
@@ -62,11 +63,12 @@ test('video post creation succeeds and keeps thumbnails when the probe returns N
   let saved: any;
   let queued = false;
   try {
-    replace(ffmpeg.prototype, 'ffprobe', function (callback: Function) {
-      callback(null, { format: { duration: 'N/A' } });
-    });
-    replace(videoService, 'extractVideoThumbnail', async () => Buffer.from('thumbnail'));
-    replace(storageService, 'uploadBuffer', async (key: string) => ({ key, url: `https://example.com/${key}`, cacheControl: '' }));
+    const unexpected = () => assert.fail('HTTP must not process or broadcast video');
+    replace(settings, 'defaultAudience', async () => 'private');
+    replace(mongoose.connection, 'transaction', (fn: Function) => fn({}));
+    replace(ffmpeg.prototype, 'ffprobe', unexpected);
+    replace(videoService, 'extractVideoThumbnail', unexpected);
+    replace(storageService, 'uploadFile', async (key: string) => ({ key, url: `https://example.com/${key}`, cacheControl: '' }));
     replace(storageService, 'publicUrl', (key: string) => `https://example.com/${key}`);
     replace(hashtagService, 'syncText', async () => []);
     replace(postRepository, 'create', async (payload: any) => {
@@ -78,15 +80,18 @@ test('video post creation succeeds and keeps thumbnails when the probe returns N
     replace(queueService, 'enqueueVideoProcessing', async () => { queued = true; });
     replace(cacheService, 'bumpNamespaceVersion', async () => '1');
     replace(followRepository, 'getFollowerIds', async () => []);
-    replace(SocketService, 'emitToAll', () => undefined);
+    replace(SocketService, 'emitToAll', unexpected);
 
     await postService.createPost(new Types.ObjectId(), { mediaType: 'video' }, [{
       originalname: 'video.mp4', mimetype: 'video/mp4', buffer: Buffer.from('video'),
     } as Express.Multer.File]);
 
+    assert.equal(saved.visibility, 'private');
     assert.equal(saved.media[0].duration, null);
     assert.equal(saved.mediaDuration, null);
-    assert.match(saved.media[0].thumbnail, /large\.jpg$/);
+    assert.equal(saved.media[0].thumbnail, null);
+    assert.equal(saved.mediaProcessingStatus, 'queued');
+    assert.ok(saved.processingDeadlineAt > new Date());
     assert.equal(queued, true);
   } finally {
     for (const [target, key, original] of stubs.reverse()) target[key] = original;

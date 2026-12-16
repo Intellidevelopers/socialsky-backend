@@ -3,6 +3,7 @@
 const fs = require('fs');
 const path = require('path');
 
+const smokeRequest = require('./smoke-request');
 const argValue = (name, fallback = '') => {
   const inline = process.argv.find((arg) => arg.startsWith(`--${name}=`));
   if (inline) return inline.slice(name.length + 3);
@@ -20,7 +21,6 @@ const concurrency = Number(process.env.CONCURRENCY || argValue('concurrency', '1
 const authToken = process.env.AUTH_TOKEN || '';
 const postId = process.env.POST_ID || '';
 const chatId = process.env.CHAT_ID || '';
-const liveStreamId = process.env.LIVE_STREAM_ID || '';
 const searchQuery = process.env.SEARCH_QUERY || 'music';
 const uploadFileName = process.env.UPLOAD_FILE_NAME || 'load-smoke.mp4';
 const enableWriteScenarios = truthy(process.env.ENABLE_WRITE_SCENARIOS || argValue('enable-write-scenarios'));
@@ -31,7 +31,7 @@ const apiPath = (route) => `${apiPrefix}${route}`;
 
 const scenarios = [
   { name: 'health', method: 'GET', path: '/health', weight: 4, group: 'readiness' },
-  { name: 'metrics', method: 'GET', path: '/health/metrics', weight: 1, group: 'operations' },
+  ...(process.env.METRICS_TOKEN ? [{ name: 'metrics', method: 'GET', path: '/health/metrics', weight: 1, group: 'operations' }] : []),
 ];
 
 const addScenario = (scenario, condition = true) => {
@@ -43,7 +43,6 @@ if (authToken) {
   addScenario({ name: 'feed.following', method: 'GET', path: apiPath('/ranking/following?limit=12'), weight: 3, auth: true, group: 'feed' });
   addScenario({ name: 'feed.reelsAlias', method: 'GET', path: apiPath('/posts?limit=12&reelsOnly=true'), weight: 2, auth: true, group: 'feed' });
 
-  addScenario({ name: 'live.active', method: 'GET', path: apiPath('/live?limit=20'), weight: 2, auth: true, group: 'live' });
   addScenario({ name: 'chat.list', method: 'GET', path: apiPath('/chat?limit=20'), weight: 2, auth: true, group: 'chat' });
   addScenario({ name: 'notifications.list', method: 'GET', path: apiPath('/notifications?limit=20'), weight: 2, auth: true, group: 'notifications' });
   addScenario({ name: 'notifications.unreadCount', method: 'GET', path: apiPath('/notifications/unread-count'), weight: 1, auth: true, group: 'notifications' });
@@ -106,11 +105,6 @@ if (authToken) {
     });
   }
 
-  if (enableWriteScenarios && liveStreamId) {
-    addScenario({ name: 'live.join', method: 'POST', path: apiPath(`/live/${liveStreamId}/join`), weight: 2, auth: true, group: 'live' });
-    addScenario({ name: 'live.leave', method: 'POST', path: apiPath(`/live/${liveStreamId}/leave`), weight: 2, auth: true, group: 'live' });
-    addScenario({ name: 'live.comments', method: 'GET', path: apiPath(`/live/${liveStreamId}/comments?limit=20`), weight: 1, auth: true, group: 'live' });
-  }
 
   if (enableUploadScenarios) {
     addScenario({
@@ -157,7 +151,7 @@ const requestScenario = async (scenario) => {
       init.body = JSON.stringify(scenario.body());
     }
 
-    const response = await fetch(`${baseUrl}${scenario.path}`, init);
+    const response = await smokeRequest(`${baseUrl}${scenario.path}`, init);
     status = response.status;
     ok = response.ok;
     await response.arrayBuffer();
@@ -223,7 +217,7 @@ const summarize = () => {
     configuredIds: {
       postId: Boolean(postId),
       chatId: Boolean(chatId),
-      liveStreamId: Boolean(liveStreamId),
+
     },
     enabledScenarioNames: scenarios.map((scenario) => scenario.name),
     totalRequests: measurements.length,

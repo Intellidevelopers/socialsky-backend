@@ -1,9 +1,21 @@
+import type { MediaPreferences } from '../media-settings/media-settings.schema';
 import { Document, Types } from 'mongoose';
+import type { Wellbeing } from '../family-settings/family-settings.schema';
+
+export type InteractionAudience = 'everyone' | 'followers' | 'nobody';
 
 export interface IPrivacySettings {
   privateAccount: boolean;
   readReceipts: boolean;
   profileDiscovery: boolean;
+  comments?: InteractionAudience;
+  mentions?: InteractionAudience;
+  messageRequests?: InteractionAudience;
+  reuse?: boolean;
+  downloads?: boolean;
+  followingList?: InteractionAudience;
+  likedVideos?: InteractionAudience;
+  profileViews?: boolean;
 }
 
 export interface IPasswordSecurity {
@@ -41,6 +53,10 @@ export interface IWatchHistoryItem {
 }
 
 export interface INotificationsSettings {
+  bookmarks: boolean;
+  creatorUpdates: boolean;
+  liveUpdates: boolean;
+  profileViews: boolean;
   pauseAll: boolean;
   likes: boolean;
   comments: boolean;
@@ -50,6 +66,8 @@ export interface INotificationsSettings {
 }
 
 export interface IContentPreferences {
+  exploreRegion?: string | null;
+  exploreLanguage?: string | null;
   restrictedMode: boolean;
   autoCaptions: boolean;
   muteOnOpen: boolean;
@@ -64,6 +82,8 @@ export interface IContentPreferences {
 }
 
 export interface IUser extends Document {
+  locationListed?: boolean;
+  defaultAudience?: 'public' | 'friends' | 'private';
   fullName?: string;
   username?: string;
   searchFullName?: string;
@@ -87,13 +107,22 @@ export interface IUser extends Document {
   dismissedSuggestions?: Types.ObjectId[];
   
   privacy: IPrivacySettings;
+  wellbeing?: Wellbeing;
   passwordSecurity: IPasswordSecurity;
   devices: IDevice[];
   watchHistory: IWatchHistoryItem[];
+  watchHistoryMigrated?: boolean;
+  mediaPreferences?: Partial<MediaPreferences>;
   contentPreferences: IContentPreferences;
   notifications: INotificationsSettings;
   
   tokenVersion: number;
+  staffCapabilities?: ('ads:moderate' | 'reports:moderate')[];
+  suspendedAt?: Date;
+  loginChallenge?: string;
+  challengeAttempts?: number;
+  lastTotpStep?: number;
+  deletedAt?: Date;
   
   createdAt: Date;
   updatedAt: Date;

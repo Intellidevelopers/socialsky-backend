@@ -324,6 +324,8 @@ export class LivestreamService {
     const stream = await liveStreamRepository.findById(toObjectId(streamId));
     if (!stream) return null;
 
+    // Closed pilot analytics come from confirmed transport membership.
+    if (stream.pilot) return null;
     let viewerCount = stream.viewerCount || 0;
     let uniqueViewers = stream.viewerCount || 0;
     let totalLikes = stream.totalLikes || 0;

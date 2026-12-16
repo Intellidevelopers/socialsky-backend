@@ -1,4 +1,6 @@
-import { Types } from 'mongoose';
+import { publicPost } from '../../shared/services/public-post';
+import { visiblePostIds, filterPeople, idOf } from '../../shared/services/audience.service';
+import { Types, PipelineStage } from 'mongoose';
 import { User } from '../auth/auth.schema';
 import Post from '../posts/posts.schema';
 import { Story } from '../story/story.schema';
@@ -17,6 +19,32 @@ const withHashtagCountAliases = (hashtag: any) => ({
   postCount: hashtag.postsCount || 0,
   totalPostsCount: (hashtag.postsCount || 0) + (hashtag.reelsCount || 0),
 });
+
+// Both tabs use the same sorted candidate pool. Sort IDs and tie-breakers
+// once, then take independent windows so image-heavy matches cannot crowd
+// out the first videos. Hydrate just the union of both windows.
+export function contentPipeline(filter: Record<string, unknown>, byTag: boolean, size: number): PipelineStage[] {
+  return [
+    { $match: { isDeleted: false, visibility: 'public', ...filter } },
+    { $project: { mediaType: 1, views: 1, ...(!byTag && { score: { $meta: 'textScore' } }) } },
+    { $sort: byTag ? { views: -1, _id: -1 } : { score: -1, views: -1, _id: -1 } },
+    { $facet: {
+      posts: [{ $limit: size }],
+      reels: [{ $match: { mediaType: 'video' } }, { $limit: size }],
+    } },
+  ];
+}
+
+async function contentCandidates(filter: Record<string, unknown>, byTag: boolean, size: number) {
+  const [result] = await Post.aggregate(contentPipeline(filter, byTag, size));
+  const ids = [...new Set<string>([...result.posts, ...result.reels].map(idOf))];
+  if (!ids.length) return { posts: [], reels: [] };
+  const rows = await Post.find({ _id: { $in: ids }, isDeleted: false, visibility: 'public' })
+    .populate('user', '_id username fullName profilePhoto').lean();
+  const byId = new Map(rows.map(row => [idOf(row), row]));
+  const ordered = (window: any[]) => window.map(item => byId.get(idOf(item))).filter(Boolean);
+  return { posts: ordered(result.posts), reels: ordered(result.reels) };
+}
 
 export class SearchService {
   private async buildViewerContext(userId: Types.ObjectId): Promise<ViewerContext> {
@@ -45,6 +73,29 @@ export class SearchService {
     return diversified.map(c => c.post);
   }
 
+  private async deliver(userId: Types.ObjectId, result: any) {
+    const viewer = String(userId);
+    const posts = [...(result.posts || []), ...(result.reels || [])];
+    const [allowed, people, stories] = await Promise.all([
+      visiblePostIds(viewer, posts.map(idOf)),
+      filterPeople(viewer, result.users || result.creators || [], idOf, true),
+      filterPeople(viewer, result.stories || [], (story: any) => idOf(story.user), true),
+    ]);
+    const safe = { ...result };
+    if (safe.users) safe.users = people;
+    if (safe.creators) safe.creators = people;
+    if (safe.stories) safe.stories = stories.map((story: any) => ({
+      _id: story._id, user: story.user, type: story.type, mediaType: story.mediaType, mediaUrl: story.mediaUrl,
+      thumbnailUrl: story.thumbnailUrl, text: story.text, backgroundGradient: story.backgroundGradient, textColor: story.textColor,
+      duration: story.duration, createdAt: story.createdAt, expiresAt: story.expiresAt,
+      isSeen: story.seenBy?.some((id: any) => String(id) === viewer) || false,
+    }));
+    for (const field of ['posts', 'reels']) {
+      if (safe[field]) safe[field] = safe[field].filter((row: any) => allowed.has(idOf(row))).map((row: any) => publicPost(row, viewer));
+    }
+    return safe;
+  }
+
   async search(userId: Types.ObjectId, query: string, limit = 10, shouldRecord = true) {
     const q = query.trim();
     if (!q) return { users: [], posts: [], reels: [], stories: [], hashtags: [] };
@@ -52,7 +103,7 @@ export class SearchService {
     if (shouldRecord) {
       await this.record(userId, q);
     }
-    const pageSize = Math.min(limit, 25);
+    const pageSize = Math.max(1, Math.min(Math.trunc(limit) || 10, 25));
     const normalized = normalizeSearchToken(q);
     const prefixRange = buildPrefixRange(q);
     const isHashtagQuery = q.startsWith('#');
@@ -69,22 +120,13 @@ export class SearchService {
 
     const viewerContext = await this.buildViewerContext(userId);
 
-    const [users, posts, reels, stories, hashtags] = await Promise.all([
+    const [users, { posts, reels }, stories, hashtags] = await Promise.all([
       User.find(userFilter)
         .select('_id username fullName profilePhoto bio')
         .sort({ searchUsername: 1, _id: 1 })
         .limit(pageSize)
         .lean(),
-      Post.find({ isDeleted: false, visibility: 'public', ...contentFilter })
-        .populate('user', '_id username fullName profilePhoto')
-        .sort(isHashtagQuery ? { views: -1, _id: -1 } : { score: { $meta: 'textScore' }, views: -1, _id: -1 })
-        .limit(pageSize * 3)
-        .lean(),
-      Post.find({ isDeleted: false, visibility: 'public', mediaType: 'video', ...contentFilter })
-        .populate('user', '_id username fullName profilePhoto')
-        .sort(isHashtagQuery ? { views: -1, _id: -1 } : { score: { $meta: 'textScore' }, views: -1, _id: -1 })
-        .limit(pageSize * 3)
-        .lean(),
+      contentCandidates(contentFilter, isHashtagQuery, pageSize * 2),
       Story.find({ isDeleted: false, isArchived: false, expiresAt: { $gt: new Date() }, ...contentFilter })
         .populate('user', '_id username fullName profilePhoto')
         .sort(isHashtagQuery ? { createdAt: -1, _id: -1 } : { score: { $meta: 'textScore' }, createdAt: -1, _id: -1 })
@@ -96,13 +138,13 @@ export class SearchService {
         .lean(),
     ]);
 
-    return {
+    return this.deliver(userId, {
       users,
-      posts: this.rankContentItems(posts.slice(0, pageSize * 2), viewerContext).slice(0, pageSize),
-      reels: this.rankContentItems(reels.slice(0, pageSize * 2), viewerContext).slice(0, pageSize),
+      posts: this.rankContentItems(posts, viewerContext).slice(0, pageSize),
+      reels: this.rankContentItems(reels, viewerContext).slice(0, pageSize),
       stories,
       hashtags: hashtags.map(withHashtagCountAliases),
-    };
+    });
   }
 
   async autocomplete(userId: Types.ObjectId, query: string, limit = 8) {
@@ -110,7 +152,7 @@ export class SearchService {
     const cacheVersion = await cacheService.getNamespaceVersion('search:autocomplete', userId.toString());
     const cacheKey = `search:autocomplete:v${cacheVersion}:${userId}:${q}:${limit}`;
     const cached = await cacheService.getJson(cacheKey);
-    if (cached) return cached;
+    if (cached) return this.deliver(userId, cached);
 
     const prefixRange = buildPrefixRange(q);
     const [users, hashtags, recent] = await Promise.all([
@@ -131,13 +173,13 @@ export class SearchService {
 
     const result = { users, hashtags: hashtags.map(withHashtagCountAliases), recent };
     await cacheService.setJson(cacheKey, result, CACHE_TTL.SEARCH_AUTOCOMPLETE);
-    return result;
+    return this.deliver(userId, result);
   }
 
   async trending(userId: Types.ObjectId, limit = 10) {
     const cacheKey = `search:trending:${userId.toString()}:${limit}`;
     const cached = await cacheService.getJson(cacheKey);
-    if (cached) return cached;
+    if (cached) return this.deliver(userId, cached);
 
     const viewerContext = await this.buildViewerContext(userId);
     const pageSize = Math.min(limit, 25);
@@ -174,7 +216,7 @@ export class SearchService {
       creators,
     };
     await cacheService.setJson(cacheKey, result, CACHE_TTL.SEARCH_TRENDING);
-    return result;
+    return this.deliver(userId, result);
   }
 
   async recent(userId: Types.ObjectId, limit = 20) {

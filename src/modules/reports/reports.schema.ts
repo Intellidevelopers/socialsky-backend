@@ -30,6 +30,20 @@ const ReportSchema = new Schema<IReport>(
       trim: true,
       maxlength: 1000,
     },
+    decision: String,
+    reviewer: { type: Schema.Types.ObjectId, ref: 'User' },
+    decidedAt: Date,
+    appeal: {
+      type: new Schema({
+        status: { type: String, enum: ['pending','resolved','dismissed'], required: true },
+        reason: { type: String, required: true, maxlength: 1000 },
+        reviewer: { type: Schema.Types.ObjectId, ref: 'User' },
+        decision: String,
+        decidedAt: Date,
+        createdAt: Date,
+      }, { _id: false }),
+      default: undefined,
+    },
     status: {
       type: String,
       enum: ['pending', 'reviewed', 'resolved', 'dismissed'],

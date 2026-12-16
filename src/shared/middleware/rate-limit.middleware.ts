@@ -30,29 +30,24 @@ export const rateLimit = (namespace: string, limit: number, windowSeconds: numbe
     const now = new Date();
     const expiresAt = new Date(now.getTime() + windowSeconds * 1000);
 
-    const record = await RateLimit.findOneAndUpdate(
-      { key, expiresAt: { $gt: now } },
-      { $inc: { count: 1 } },
-      { returnDocument: 'after' }
+    const increment = () => RateLimit.findOneAndUpdate(
+      { key, expiresAt: { $gt: now } }, { $inc: { count: 1 } }, { returnDocument: 'after' }
     ).lean();
-
-    if (record) {
-      if ((record.count || 0) > limit) {
-        return next(new RateLimitError());
+    let record = await increment();
+    if (!record) {
+      // Only a missing or expired window may be reset. A concurrent winner
+      // owns the unique key, so charge its active window on a duplicate.
+      try {
+        record = await RateLimit.findOneAndUpdate(
+          { key, expiresAt: { $lte: now } }, { $set: { count: 1, expiresAt } },
+          { upsert: true, returnDocument: 'after' }
+        ).lean();
+      } catch (error: any) {
+        if (error.code !== 11000) throw error;
+        record = await increment();
       }
-      return next();
     }
-
-    const newRecord = await RateLimit.findOneAndUpdate(
-      { key },
-      { $set: { count: 1, expiresAt } },
-      { upsert: true, returnDocument: 'after' }
-    ).lean();
-
-    if ((newRecord?.count || 0) > limit) {
-      return next(new RateLimitError());
-    }
-
+    if (!record || record.count > limit) return next(new RateLimitError());
     return next();
   };
 };

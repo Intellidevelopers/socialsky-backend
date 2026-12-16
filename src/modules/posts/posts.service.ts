@@ -1,9 +1,16 @@
+import { canInteract } from '../privacy-safety/interactions';
+import { defaultAudience } from '../account-settings/audience';
+import { libraryPage } from './creator-library';
+import { assembleUpload } from './multipart';
+import { publicMedia } from '../../shared/services/public-post';
+import { notifyPublication, submission, submitOnce } from './publication';
+import { validateType } from '../../shared/services/media-ingress';
+import { filterVisiblePosts, visiblePostIds, visibleAuthorIds, idOf, requireVisiblePost } from '../../shared/services/audience.service';
 import { Types } from 'mongoose';
 import Post from './posts.schema';
 import { User } from '../auth/auth.schema';
 import { postRepository } from './posts.repository';
 import * as authRepository from '../auth/auth.repository';
-import { followRepository } from '../follow/follow.repository';
 import { notificationService } from '../notifications/notifications.service';
 import { reportService } from '../reports/reports.service';
 import { mentionService } from '../mentions/mention.service';
@@ -13,9 +20,9 @@ import {
   CreatePostDto,
   UpdatePostDto,
   FeedQueryDto,
-  PaginatedResult,
   CompleteSignedUploadDto,
 } from './posts.types';
+import type { RankedResponse } from '../ranking/ranking.interface';
 import { rankingService } from '../ranking/ranking.service';
 import { soundService } from '../sounds/sound.service';
 import { textTemplateService } from './templates/text-template.service';
@@ -31,18 +38,36 @@ import {
 } from './posts.interface';
 import cloudinary from '../../config/cloudinary';
 import logger from '../../shared/logger';
-import { cacheKeys, cacheService, CACHE_TTL } from '../../shared/services/cache.service';
+import { cacheKeys, cacheService } from '../../shared/services/cache.service';
 import { storageService, StorageUploadResult } from '../../shared/services/storage.service';
-import { queueService } from '../../shared/queues/queue.service';
 import { env } from '../../config/env';
-import { SocketService } from '../../shared/services/socket.service';
-import { getVideoDuration, extractVideoThumbnail, trimVideoToMaxDuration, REEL_MAX_SECONDS } from '../../shared/services/video.service';
-import { normalizeMediaDuration } from '../../shared/utils/media-duration';
 import { isVideoReadyForPlayback } from './video-readiness';
 import { buildMediaContract } from './media-contract';
 import { ValidationError, NotFoundError, AuthorizationError } from '../../shared/errors/app-error';
 
 const MIN_MEANINGFUL_VIEW_MS = 2000;
+
+type HomeQuery = FeedQueryDto & { compact?: string };
+
+function homeFeed(result: RankedResponse, query: HomeQuery) {
+  return {
+    posts: result.items,
+    resetRequired: result.resetRequired ?? false,
+    nextCursor: result.nextCursor,
+    hasNextPage: result.hasMore,
+    pagination: {
+      cursor: query.cursor || null,
+      nextCursor: result.nextCursor,
+      limit: query.limit || 12,
+      hasNextPage: result.hasMore,
+    },
+    // Keep the original duplicated fields for clients that rely on them.
+    ...(query.compact !== '1' && {
+      currentVideo: result.items[0] || null,
+      preloadVideos: result.items.slice(1, 3),
+    }),
+  };
+}
 
 type ViewSignalInput = {
   watchDurationMs?: number;
@@ -52,49 +77,20 @@ type ViewSignalInput = {
   sessionId?: string;
 };
 
-const uploadToCloudinary = (fileBuffer: Buffer, options: any): Promise<any> => {
-  return new Promise((resolve, reject) => {
-    cloudinary.uploader.upload_stream(
-      options,
-      (error, result) => {
-        if (error) return reject(error);
-        resolve({
-          url: result?.secure_url,
-          publicId: result?.public_id,
-          duration: result?.duration,
-          thumbnailUrl: result?.secure_url?.replace(/\.[^/.]+$/, ".jpg"), // Basic thumbnail derivation
-        });
-      }
-    ).end(fileBuffer);
-  });
-};
-
-const deleteFromCloudinary = async (publicId: string, resourceType: string) => {
-  try {
-    await cloudinary.uploader.destroy(publicId, { resource_type: resourceType });
-  } catch (error) {
-    logger.error(`Failed to delete ${publicId} from Cloudinary:`, error);
-  }
-};
-
 const uploadMediaWithFallback = async (
   file: Express.Multer.File,
   key: string,
   cloudinaryOptions: any
 ): Promise<StorageUploadResult & { provider: 'r2' | 'cloudinary'; duration?: number; thumbnailUrl?: string }> => {
   try {
-    const uploaded = await storageService.uploadBuffer(
-      key,
-      file.buffer,
-      file.mimetype,
-      env.CDN.ASSET_CACHE_CONTROL
-    );
+    const uploaded = await storageService.uploadFile(key, file);
     return { ...uploaded, provider: 'r2' };
   } catch (error: any) {
     const code = error?.Code || error?.name || 'unknown';
-    logger.error(`R2 upload failed (${code}); falling back to Cloudinary for ${file.originalname}`);
-
-    const uploaded = await uploadToCloudinary(file.buffer, cloudinaryOptions);
+    if (!env.CLOUDINARY.CLOUD_NAME || !env.CLOUDINARY.API_KEY || !env.CLOUDINARY.API_SECRET) throw error;
+    logger.warn('R2 upload unavailable, attempting configured fallback', { code });
+    const result = await cloudinary.uploader.upload(file.path, cloudinaryOptions);
+    const uploaded = { url: result.secure_url, publicId: result.public_id, duration: result.duration, thumbnailUrl: undefined };
     if (!uploaded?.url) {
       throw error;
     }
@@ -119,14 +115,15 @@ export class PostService {
     const bookmarks = post.bookmarks || [];
     const comments = post.comments || [];
     const mediaAsset = buildMediaContract(post);
+    const pending = post.mediaType === 'video' && !isVideoReadyForPlayback(post);
 
     return {
       _id:           post._id,
       user:          post.user as unknown as IPopulatedUser,
       text:          post.text,
       mediaType:     post.mediaType,
-      mediaUrl:      post.mediaUrl,
-      originalMediaUrl: post.originalMediaUrl || null,
+      mediaUrl:      pending ? null : post.playbackUrl || post.mediaUrl,
+      originalMediaUrl: null,
       playbackUrl:   post.playbackUrl,
       mediaThumbnail: post.mediaThumbnail,
       mediaDuration: post.mediaDuration,
@@ -134,7 +131,7 @@ export class PostService {
       mediaVariants: post.mediaVariants || [],
       mediaAsset,
       thumbnails:    post.thumbnails || {},
-      media:         post.media || [],
+      media:         publicMedia(post),
       previewUrl:    post.previewUrl || null,
       isReel:        post.isReel !== false,
       sound:         post.sound || null,
@@ -170,7 +167,7 @@ export class PostService {
       _id:          comment._id,
       user:         comment.user as unknown as IPopulatedUser,
       text:         comment.text,
-      likes:        likes,
+      likes: likes.filter(id => String(id) === userId),
       likesCount:   likes.length,
       isLiked:      likes.map(String).includes(userId),
       repliesCount: replies.filter((r) => !r.isDeleted).length,
@@ -189,7 +186,7 @@ export class PostService {
       _id:           reply._id,
       user:          reply.user as unknown as IPopulatedUser,
       text:          reply.text,
-      likes:         likes,
+      likes: likes.filter(id => String(id) === userId),
       likesCount:    likes.length,
       isLiked:       likes.map(String).includes(userId),
       mentionedUser: reply.mentionedUser as unknown as IPopulatedUser | null,
@@ -246,34 +243,7 @@ export class PostService {
 
   async getFeed(
     requestingUserId: Types.ObjectId,
-    query: FeedQueryDto
-  ): Promise<any> {
-    // Route directly to the Home ranking engine
-    const rankingResult = await rankingService.getForYouFeed(requestingUserId, {
-      cursor: query.cursor,
-      limit: query.limit,
-      postId: query.postId,
-    });
-
-    return {
-      posts: rankingResult.items,
-      nextCursor: rankingResult.nextCursor,
-      hasNextPage: rankingResult.hasMore,
-      pagination: {
-        cursor: query.cursor || null,
-        nextCursor: rankingResult.nextCursor,
-        limit: query.limit || 12,
-        hasNextPage: rankingResult.hasMore,
-      },
-      currentVideo: rankingResult.items[0] || null,
-      preloadVideos: rankingResult.items.slice(1, 3),
-    };
-  }
-
-  async getGlobalFeed(
-    requestingUserId: Types.ObjectId,
-    type: 'trending' | 'recommended' | 'new',
-    query: FeedQueryDto
+    query: HomeQuery
   ): Promise<any> {
     // For You / Trending / Recommended unified via Ranking Engine
     const rankingResult = await rankingService.getForYouFeed(requestingUserId, {
@@ -282,79 +252,52 @@ export class PostService {
       postId: query.postId,
     });
 
-    return {
-      posts: rankingResult.items,
-      nextCursor: rankingResult.nextCursor,
-      hasNextPage: rankingResult.hasMore,
-      pagination: {
-        cursor: query.cursor || null,
-        nextCursor: rankingResult.nextCursor,
-        limit: query.limit || 12,
-        hasNextPage: rankingResult.hasMore,
-      },
-      currentVideo: rankingResult.items[0] || null,
-      preloadVideos: rankingResult.items.slice(1, 3),
-    };
+    return homeFeed(rankingResult, query);
+  }
+
+  async getGlobalFeed(
+    requestingUserId: Types.ObjectId,
+    type: 'trending' | 'recommended' | 'new',
+    query: HomeQuery
+  ): Promise<any> {
+    return this.getFeed(requestingUserId, query);
   }
 
   async getFollowingFeed(
     requestingUserId: Types.ObjectId,
-    query: FeedQueryDto
+    query: HomeQuery
   ): Promise<any> {
     const rankingResult = await rankingService.getFollowingFeed(requestingUserId, {
       cursor: query.cursor,
       limit: query.limit,
     });
 
-    return {
-      posts: rankingResult.items,
-      nextCursor: rankingResult.nextCursor,
-      hasNextPage: rankingResult.hasMore,
-      pagination: {
-        cursor: query.cursor || null,
-        nextCursor: rankingResult.nextCursor,
-        limit: query.limit || 12,
-        hasNextPage: rankingResult.hasMore,
-      },
-      currentVideo: rankingResult.items[0] || null,
-      preloadVideos: rankingResult.items.slice(1, 3),
-    };
+    return homeFeed(rankingResult, query);
   }
 
   async getFriendsFeed(
     requestingUserId: Types.ObjectId,
-    query: FeedQueryDto
+    query: HomeQuery
   ): Promise<any> {
     const rankingResult = await rankingService.getFriendsFeed(requestingUserId, {
       cursor: query.cursor,
       limit: query.limit,
     });
 
-    return {
-      posts: rankingResult.items,
-      nextCursor: rankingResult.nextCursor,
-      hasNextPage: rankingResult.hasMore,
-      pagination: {
-        cursor: query.cursor || null,
-        nextCursor: rankingResult.nextCursor,
-        limit: query.limit || 12,
-        hasNextPage: rankingResult.hasMore,
-      },
-      currentVideo: rankingResult.items[0] || null,
-      preloadVideos: rankingResult.items.slice(1, 3),
-    };
+    return homeFeed(rankingResult, query);
   }
 
   async getUserPosts(
     userId: Types.ObjectId,
-    query: FeedQueryDto
+    query: FeedQueryDto,
+    viewerId: Types.ObjectId = userId
   ): Promise<any> {
     const limit = Number(query.limit) || 10;
     const cursor = query.cursor || null;
     const resultRaw = await postRepository.getUserPosts(userId, query);
 
-    const formattedPosts = (resultRaw.posts as unknown as IPost[]).map((p) =>
-        this.formatPost(p, userId)
+    const formattedPosts = (await filterVisiblePosts(String(viewerId), resultRaw.posts as unknown as IPost[])).map((p) =>
+        this.formatPost(p, viewerId)
       );
 
     return {
@@ -370,9 +313,21 @@ export class PostService {
     query: FeedQueryDto
   ) {
     const limit = Number(query.limit) || 10;
-    const resultRaw = await postRepository.getBookmarkedPosts(userId, query);
+    const resultRaw = await libraryPage(userId, { ...query, limit });
+    return {
+      ...resultRaw,
+      pagination: { ...this.buildFeedPagination(query, resultRaw, limit), hasPrevPage: !!query.cursor },
+    };
+  }
 
-    const formattedPosts = (resultRaw.posts as unknown as IPost[]).map((p) =>
+  async getLikedPosts(
+    userId: Types.ObjectId,
+    query: FeedQueryDto
+  ) {
+    const limit = Number(query.limit) || 10;
+    const resultRaw = await postRepository.getLikedPosts(userId, query);
+
+    const formattedPosts = (await filterVisiblePosts(String(userId), resultRaw.posts as unknown as IPost[])).map((p) =>
       this.formatPost(p, userId)
     );
 
@@ -384,22 +339,17 @@ export class PostService {
     };
   }
 
-  async getLikedPosts(
-    userId: Types.ObjectId,
-    query: FeedQueryDto
-  ) {
-    const limit = Number(query.limit) || 10;
-    const resultRaw = await postRepository.getLikedPosts(userId, query);
-
-    const formattedPosts = (resultRaw.posts as unknown as IPost[]).map((p) =>
-      this.formatPost(p, userId)
-    );
-
+  async getLikedVideos(owner: string, viewer: string, query: FeedQueryDto) {
+    if (!(await visibleAuthorIds(viewer, [owner])).has(owner) ||
+        !await canInteract('likedVideos', owner, viewer)) {
+      throw new NotFoundError('Liked videos unavailable');
+    }
+    const rows = await postRepository.getLikedPosts(new Types.ObjectId(owner), query, true);
+    // A list can never grant access to a post a visitor cannot already watch.
+    const allowed = await filterVisiblePosts(viewer, rows.posts as unknown as IPost[]);
     return {
-      posts: formattedPosts,
-      nextCursor: resultRaw.nextCursor,
-      hasNextPage: resultRaw.hasNextPage,
-      pagination: this.buildFeedPagination(query, resultRaw, limit),
+      posts: allowed.map(post => this.formatPost(post, new Types.ObjectId(viewer))),
+      nextCursor: rows.nextCursor,
     };
   }
 
@@ -411,18 +361,37 @@ export class PostService {
 
   async getPost(
     postId: string,
-    requestingUserId: Types.ObjectId
-  ): Promise<{ post: IPopulatedPost; comments: IPopulatedComment[] }> {
+    requestingUserId: Types.ObjectId,
+    page?: { limit: number; before?: number; commentId?: string },
+  ) {
     const postObjectId = new Types.ObjectId(postId);
+    const slice = page && await postRepository.threadPage(postObjectId, page.limit, page.before, page.commentId);
+    const post = page ? slice : await postRepository.findById(postObjectId);
+    if (!post) throw new NotFoundError('Post not found');
 
-    const post = await postRepository.findById(postObjectId);
-    if (!post) throw new Error('Post not found');
-
+    const authors = await visibleAuthorIds(String(requestingUserId), post.comments.flatMap(c =>
+      [idOf(c.user), ...(c.replies || []).map(r => idOf(r.user))]));
+    const formatted = this.formatPost(post, requestingUserId);
+    formatted.isCommentAllowed = formatted.allowComments &&
+      await canInteract('comments', idOf(post.user), String(requestingUserId));
+    if (slice) formatted.commentsCount = slice.total;
+    const remaining = slice && page ? Math.min(page.before ?? slice.slots, slice.slots) - page.limit : 0;
     const result = {
-      post:     this.formatPost(post, requestingUserId),
+      post: formatted,
+      ...(page && { nextCommentCursor: page.limit && remaining > 0 ? remaining : null }),
       comments: post.comments
-        .filter((c) => !c.isDeleted)
-        .map((c) => this.formatComment(c, requestingUserId)),
+        .filter((c) => !c.isDeleted && authors.has(idOf(c.user)))
+        .map((c) => {
+          const comment = this.formatComment(c, requestingUserId);
+          comment.replies = comment.replies.filter(r => authors.has(idOf(r.user)));
+          comment.repliesCount = comment.replies.length;
+          if (page) {
+            const slots = (c as IComment & { replySlots: number }).replySlots;
+            const left = (page.commentId ? page.before ?? slots : slots) - 10;
+            comment.nextReplyCursor = left > 0 ? left : null;
+          }
+          return comment;
+        }),
     };
 
     return result;
@@ -448,421 +417,120 @@ export class PostService {
   }
 
   async createSignedUpload(userId: Types.ObjectId, input: {
-    fileName: string;
-    contentType: string;
-    mediaType: 'image' | 'video';
+    fileName: string; contentType: string; mediaType: 'image' | 'video';
   }) {
-    const prefix = input.mediaType === 'video' ? `uploads/${userId}/videos` : `uploads/${userId}/images`;
-    const key = storageService.buildObjectKey(prefix, input.fileName);
-    return storageService.createSignedUploadUrl({
-      key,
-      contentType: input.contentType,
-      cacheControl: env.CDN.ASSET_CACHE_CONTROL,
-    });
+    validateType(input.mediaType, input.contentType);
+    const key = storageService.buildObjectKey(`uploads/${userId}/${input.mediaType}s`, input.fileName);
+    return storageService.createSignedUploadUrl({ key, contentType: input.contentType, cacheControl: 'private,no-store' });
   }
 
-  async completeSignedUpload(
-    userId: Types.ObjectId,
-    dto: CompleteSignedUploadDto
-  ): Promise<IPopulatedPost> {
-    const {
-      storageKey,
-      fileName,
-      contentType,
-      mediaType,
-      text,
-      visibility = 'public',
-      allowComments = true,
-      background,
-      soundId,
-      audioSettings,
-      textOverlays,
-      textTemplateId,
-      textStyle,
-      duration,
-      thumbnailUrl,
-      thumbnails,
-    } = dto;
-
-    const expectedPrefix = mediaType === 'video'
-      ? `uploads/${userId.toString()}/videos/`
-      : `uploads/${userId.toString()}/images/`;
-    if (!storageKey.startsWith(expectedPrefix)) {
+  async completeSignedUpload(userId: Types.ObjectId, dto: CompleteSignedUploadDto, key?: string) {
+    const { storageKey, mediaType, contentType } = dto;
+    validateType(mediaType, contentType);
+    const prefix = `uploads/${userId}/${mediaType}s/`;
+    if (!storageKey.startsWith(prefix) || !/^[\w-]+(?:\.[a-z0-9]{1,10})?$/i.test(storageKey.slice(prefix.length))) {
       throw new ValidationError('storageKey is outside the signed upload scope');
     }
-
-    await storageService.assertObjectExists(storageKey);
-
-    let linkedSound: any = null;
-    if (soundId) {
-      linkedSound = await soundService.getSoundById(soundId);
-      if (!linkedSound) throw new Error('Selected sound is unavailable');
-      soundService.assertCanUseSound(linkedSound, userId);
-      soundService.incrementUsage(soundId).catch((err) =>
-        logger.warn(`Failed to increment sound usage for ${soundId}:`, err)
-      );
-    }
-    if (mediaType === 'text' && textTemplateId && !textTemplateService.getTemplateById(textTemplateId)) {
-      throw new Error('Selected text template is unavailable');
-    }
-
-    const publicUrl = storageService.publicUrl(storageKey);
-    const isVideo = mediaType === 'video';
-    const processingStatus = isVideo ? 'queued' : 'ready';
-    const normalizedThumbnails = thumbnails || (thumbnailUrl ? {
-      small: thumbnailUrl,
-      medium: thumbnailUrl,
-      large: thumbnailUrl,
-    } : {});
-    const mediaItems: IMedia[] = [{
-      url: publicUrl,
-      playbackUrl: isVideo ? publicUrl : null,
-      thumbnail: thumbnailUrl || undefined,
-      duration: normalizeMediaDuration(duration) ?? undefined,
-      storageKey,
-      processingStatus,
-      thumbnails: normalizedThumbnails,
-      originalUrl: isVideo ? publicUrl : undefined,
-    }];
-
-    const hashtags = await hashtagService.syncText(text || '', 'reel');
-    const mentionedUsers = await resolveMentionedUsers(text || '', userId);
-    const mentionIds = mentionedUsers.map(m => m._id);
-
-    const post = await postRepository.create({
-      user: userId,
-      text: text || '',
-      hashtags,
-      mentions: mentionIds,
-      mediaType,
-      mediaUrl: publicUrl,
-      originalMediaUrl: isVideo ? publicUrl : null,
-      playbackUrl: isVideo ? publicUrl : null,
-      mediaThumbnail: thumbnailUrl || null,
-      mediaDuration: normalizeMediaDuration(duration),
-      mediaProcessingStatus: processingStatus,
-      storageKey,
-      playbackKey: null,
-      mediaVariants: [],
-      thumbnails: normalizedThumbnails,
-      media: mediaItems,
-      isReel: true,
-      sound: linkedSound ? linkedSound._id : null,
-      audioSettings: audioSettings || { originalAudioVolume: 1, soundVolume: 1 },
-      textOverlays: textOverlays || [],
-      textTemplateId: textTemplateId || null,
-      textStyle: textStyle || null,
-      visibility,
-      allowComments,
-      background,
-    });
-
-    if (isVideo) {
-      await queueService.enqueueVideoProcessing({
-        postId: post._id.toString(),
-        userId: userId.toString(),
-        sourceKey: storageKey,
-        sourceUrl: publicUrl,
-        originalName: fileName,
-        contentType,
-        isReel: true,
-        soundUrl: linkedSound?.audioUrl || null,
-        soundVolume: audioSettings?.soundVolume ?? 1.0,
-        originalAudioVolume: audioSettings?.originalAudioVolume ?? 1.0,
-        textOverlays: textOverlays || [],
-      });
-    }
-
-    if (mentionedUsers.length > 0) {
-      await mentionService.createMentions({
-        text: text || '',
-        actorId: userId,
-        sourceType: 'reel',
-        sourceId: post._id,
-        postId: post._id,
-      });
-    }
-
-    const populated = await postRepository.findById(post._id as Types.ObjectId);
-    if (!populated) throw new Error('Failed to create post from signed upload');
-    const formattedPost = this.formatPost(populated, userId);
-
-    await cacheService.bumpNamespaceVersion('feed', userId.toString());
-
-    SocketService.emitToAll('reel:created', formattedPost);
-
-    return formattedPost;
+    return this.publish(userId, dto, [], key ?? storageKey.split('/').join(':'), dto);
   }
 
-  // ── Create post ────────────────────────────────────────────────────────────
+  async completeMultipart(userId: Types.ObjectId, key: string, generation: string, input: CreatePostDto) {
+    const { claim, ...media } = await assembleUpload(userId, key, generation);
+    const dto = { ...input, ...media, mediaType: 'video' as const };
+    return this.publish(userId, dto, [], key, dto, claim);
+  }
 
-  async createPost(
-    userId: Types.ObjectId,
-    dto: CreatePostDto,
-    files?: Express.Multer.File[]
-  ): Promise<IPopulatedPost> {
-    const {
-      text,
-      mediaType,
-      visibility = 'public',
-      allowComments = true,
-      background,
-      soundId,
-      audioSettings,
-      textOverlays,
-      textTemplateId,
-      textStyle,
-    } = dto;
-
-    // Everything published defaults to Home content (isReel = true)
-    const isReel = true;
-
-    if (mediaType !== 'text' && (!files || files.length === 0)) {
-      throw new Error(`At least one ${mediaType} file is required for this post type`);
+  async createPost(userId: Types.ObjectId, dto: CreatePostDto, files: Express.Multer.File[] = [], key?: string) {
+    if (dto.mediaType === 'text') {
+      if (!dto.text || files.length) throw new ValidationError('Text posts require text only');
+    } else {
+      if (!files.length || (dto.mediaType === 'video' && files.length !== 1)) {
+        throw new ValidationError('Choose a single video or up to ten photos');
+      }
+      for (const file of files) validateType(dto.mediaType, file.mimetype);
     }
-    if (!text && mediaType === 'text') {
-      throw new Error('Text content is required for text posts');
-    }
+    return this.publish(userId, dto, files, key);
+  }
 
-    // Verify sound if provided
-    let linkedSound: any = null;
-    if (soundId) {
-      linkedSound = await soundService.getSoundById(soundId);
-      if (!linkedSound) throw new Error('Selected sound is unavailable');
-      soundService.assertCanUseSound(linkedSound, userId);
-      soundService.incrementUsage(soundId).catch((err) =>
-        logger.warn(`Failed to increment sound usage for ${soundId}:`, err)
-      );
-    }
-    if (mediaType === 'text' && textTemplateId && !textTemplateService.getTemplateById(textTemplateId)) {
-      throw new Error('Selected text template is unavailable');
-    }
-
-    const mediaItems: IMedia[] = [];
-
-    if (files && files.length > 0) {
-      for (const file of files) {
-        if (mediaType === 'image') {
-          const key = storageService.buildObjectKey(`posts/${userId}/images`, file.originalname);
-          const uploaded = await uploadMediaWithFallback(file, key, {
-            folder: 'posts/images',
-            resource_type: 'image',
+  private async publish(userId: Types.ObjectId, dto: CreatePostDto, files: Express.Multer.File[], key?: string,
+    signed?: CompleteSignedUploadDto, claim?: (session: import("mongoose").ClientSession) => Promise<void>): Promise<IPopulatedPost> {
+    const { mediaType, soundId, text = '', textTemplateId, audioSettings, textOverlays } = dto;
+    const video = mediaType === 'video';
+    const intent = submission(userId, key, dto, files);
+    const post = await submitOnce(intent, async () => {
+      const visibility = dto.visibility ?? await defaultAudience(String(userId));
+      const linkedSound = soundId ? await soundService.getSoundById(soundId) : null;
+      if (soundId && !linkedSound) throw new ValidationError('Selected sound is unavailable');
+      if (linkedSound) soundService.assertCanUseSound(linkedSound, userId);
+      if (mediaType === 'text' && textTemplateId && !textTemplateService.getTemplateById(textTemplateId)) {
+        throw new ValidationError('Selected text template is unavailable');
+      }
+      const media: IMedia[] = [];
+      const prefix = video ? `uploads/${userId}/source` : `posts/${userId}/images`;
+      const add = (url: string, storageKey: string) => media.push({
+        url, storageKey, processingStatus: video ? 'queued' : 'ready', originalUrl: video ? url : undefined,
+      });
+      if (signed) {
+        const dest = storageService.buildObjectKey(prefix, signed.fileName);
+        const uploaded = await storageService.promoteUpload(signed.storageKey, mediaType, signed.contentType, dest);
+        add(uploaded.url, uploaded.key);
+      } else {
+        for (const file of files) {
+          const dest = storageService.buildObjectKey(prefix, file.originalname);
+          const uploaded = await uploadMediaWithFallback(file, dest, {
+            folder: video ? 'posts/reels' : 'posts/images', resource_type: mediaType,
           });
-          mediaItems.push({ url: uploaded.url, storageKey: uploaded.key, processingStatus: 'ready' });
-        } else if (mediaType === 'video') {
-          let fileBufferToUse = file.buffer;
-          let wasTrimmed = false;
-          
-          // First check video duration to see if we need to trim
-          try {
-            const originalDuration = await getVideoDuration(file.buffer);
-            if (originalDuration > REEL_MAX_SECONDS) {
-              logger.info(`Trimming video from ${originalDuration}s to ${REEL_MAX_SECONDS}s`);
-              const trimmedVideo = await trimVideoToMaxDuration(file.buffer, REEL_MAX_SECONDS);
-              // Convert data URL back to buffer
-              const base64Data = trimmedVideo.url.split(',')[1];
-              fileBufferToUse = Buffer.from(base64Data, 'base64');
-              wasTrimmed = true;
-            }
-          } catch (error) {
-            logger.error('Failed to check/trim video duration:', error);
-          }
-
-          // Create a "virtual" file object with the trimmed buffer (if applicable)
-          const fileToUpload = {
-            ...file,
-            buffer: fileBufferToUse
-          };
-
-          const sourceKey = storageService.buildObjectKey(`uploads/${userId}/videos`, file.originalname);
-          const uploaded = await uploadMediaWithFallback(fileToUpload, sourceKey, {
-            folder: isReel ? 'posts/reels' : 'posts/videos',
-            resource_type: 'video',
-            eager: [{ format: 'jpg', transformation: [{ start_offset: '1' }] }],
-          });
-
-          let duration: number | undefined;
-          let thumbnailUrl: string | undefined;
-          let thumbnails: { small?: string; medium?: string; large?: string } = {};
-
-          // If we're using R2, we need to get duration and generate thumbnails ourselves
-          if (uploaded.provider === 'r2') {
-            try {
-              duration = await getVideoDuration(fileBufferToUse);
-            } catch (error) {
-              logger.warn('Could not determine uploaded video duration:', error);
-            }
-            try {
-              // Generate thumbnails from trimmed buffer
-              console.log('Generating thumbnails');
-              const [smallThumbBuffer, mediumThumbBuffer, largeThumbBuffer] = await Promise.all([
-                extractVideoThumbnail(fileBufferToUse, '240x?'),
-                extractVideoThumbnail(fileBufferToUse, '480x?'),
-                extractVideoThumbnail(fileBufferToUse, '720x?')
-              ]);
-              console.log('Generated thumbnails, sizes:', smallThumbBuffer.length, mediumThumbBuffer.length, largeThumbBuffer.length);
-              
-              // Upload thumbnails to R2
-              const thumbKeyPrefix = sourceKey.replace(/\.[^/.]+$/, '');
-              const smallThumbKey = `${thumbKeyPrefix}/small.jpg`;
-              const mediumThumbKey = `${thumbKeyPrefix}/medium.jpg`;
-              const largeThumbKey = `${thumbKeyPrefix}/large.jpg`;
-              console.log('Uploading thumbnails to keys:', smallThumbKey, mediumThumbKey, largeThumbKey);
-              
-              await Promise.all([
-                storageService.uploadBuffer(smallThumbKey, smallThumbBuffer, 'image/jpeg', env.CDN.ASSET_CACHE_CONTROL),
-                storageService.uploadBuffer(mediumThumbKey, mediumThumbBuffer, 'image/jpeg', env.CDN.ASSET_CACHE_CONTROL),
-                storageService.uploadBuffer(largeThumbKey, largeThumbBuffer, 'image/jpeg', env.CDN.ASSET_CACHE_CONTROL)
-              ]);
-              console.log('Uploaded thumbnails');
-              
-              thumbnails = {
-                small: storageService.publicUrl(smallThumbKey),
-                medium: storageService.publicUrl(mediumThumbKey),
-                large: storageService.publicUrl(largeThumbKey)
-              };
-              thumbnailUrl = thumbnails.large;
-              console.log('Set thumbnailUrl:', thumbnailUrl);
-            } catch (error) {
-              logger.error('Failed to process video for R2 upload:', error);
-              console.error('Detailed error processing video for R2 upload:', error);
-            }
-          } else {
-            // Using Cloudinary, use their provided values
-            duration = normalizeMediaDuration(uploaded.duration) ?? undefined;
-            thumbnailUrl = uploaded.thumbnailUrl;
-            if (thumbnailUrl) {
-              thumbnails = {
-                small: thumbnailUrl,
-                medium: thumbnailUrl,
-                large: thumbnailUrl
-              };
-            }
-          }
-
-          mediaItems.push({
-            url: uploaded.url,
-            playbackUrl: uploaded.url, // This will be updated by HLS processing
-            thumbnail: thumbnailUrl,
-            duration: normalizeMediaDuration(duration) ?? undefined,
-            storageKey: uploaded.key,
-            processingStatus: 'processing', // Mark as processing
-            thumbnails,
-            originalUrl: uploaded.url // Keep original URL preserved
-          });
+          add(uploaded.url, uploaded.key);
         }
       }
-    }
-
-    // For backward compatibility and single-item focus in some UI parts, 
-    // we still populate the top-level media fields from the first item.
-    const firstMedia = mediaItems[0] || null;
-
-    // Process hashtags and mentions
-    const hashtags = await hashtagService.syncText(text || '', isReel ? 'reel' : 'post');
-    const mentionedUsers = await resolveMentionedUsers(text || '', userId);
-    // Extract mention IDs
-    const mentionIds = mentionedUsers.map(m => m._id);
-
-    const post = await postRepository.create({
-      user: userId,
-      text: text || '',
-      hashtags,
-      mentions: mentionIds,
-      mediaType,
-      mediaUrl: firstMedia?.url || null,
-      originalMediaUrl: mediaType === 'video' ? (firstMedia?.url || null) : null,
-      playbackUrl: firstMedia?.playbackUrl || null,
-      mediaThumbnail: firstMedia?.thumbnail || null,
-      mediaDuration: normalizeMediaDuration(firstMedia?.duration),
-      mediaProcessingStatus: mediaType === 'video' ? 'processing' : 'ready',
-      storageKey: firstMedia?.storageKey || null,
-      playbackKey: null,
-      mediaVariants: [],
-      thumbnails: firstMedia?.thumbnails || {},
-      media: mediaItems,
-      isReel: true,
-      sound: linkedSound ? linkedSound._id : null,
-      audioSettings: audioSettings || { originalAudioVolume: 1, soundVolume: 1 },
-      textOverlays: textOverlays || [],
-      textTemplateId: textTemplateId || (mediaType === 'text' ? 'minimal' : null),
-      textStyle: mediaType === 'text' ? (textStyle || null) : null,
-      visibility,
-      allowComments,
-      background,
+      const first = media[0];
+      const hashtags = await hashtagService.syncText(text, 'reel');
+      const mentioned = await resolveMentionedUsers(text, userId);
+      const data: Partial<IPost> = {
+        videoEdit: dto.videoEdit,
+        user: userId, text, hashtags, mentions: mentioned.map(m => m._id), mediaType, media,
+        mediaUrl: first?.url || null, originalMediaUrl: video ? first.url : null, playbackUrl: null,
+        mediaThumbnail: null, mediaDuration: null, mediaProcessingStatus: video ? 'queued' : 'ready',
+        storageKey: first?.storageKey || null, playbackKey: null, mediaVariants: [], thumbnails: {},
+        isReel: video ? dto.isReel ?? true : true, sound: linkedSound?._id || null,
+        audioSettings: { originalAudioVolume: 1, soundVolume: 1, ...audioSettings },
+        textOverlays: textOverlays || [], textTemplateId: textTemplateId || (mediaType === 'text' ? 'minimal' : null),
+        textStyle: mediaType === 'text' ? (dto.textStyle || null) : null,
+        visibility, allowComments: dto.allowComments ?? true, background: dto.background,
+      };
+      return { data, claim, job: video ? {
+        videoEdit: dto.videoEdit,
+        userId: String(userId), sourceKey: first.storageKey || '', sourceUrl: first.url,
+        originalName: signed?.fileName || files[0].originalname, contentType: signed?.contentType || files[0].mimetype,
+        isReel: dto.isReel ?? true, soundId: linkedSound ? String(linkedSound._id) : null,
+        soundUrl: linkedSound?.audioUrl || null, soundVolume: audioSettings?.soundVolume ?? 1,
+        originalAudioVolume: audioSettings?.originalAudioVolume ?? 1, textOverlays: textOverlays || [],
+      } : undefined };
     });
 
-    // Queue HLS processing for videos (asynchronous media pipeline)
-    if (mediaType === 'video' && firstMedia) {
-      await queueService.enqueueVideoProcessing({
-        postId: post._id.toString(),
-        userId: userId.toString(),
-        sourceKey: firstMedia.storageKey || '',
-        sourceUrl: firstMedia.url || '',
-        originalName: files?.[0]?.originalname || '',
-        contentType: files?.[0]?.mimetype || '',
-        isReel: true,
-        soundUrl: linkedSound?.audioUrl || null,
-        soundVolume: audioSettings?.soundVolume ?? 1.0,
-        originalAudioVolume: audioSettings?.originalAudioVolume ?? 1.0,
-        textOverlays: textOverlays || [],
-      });
+    const populated = await postRepository.findById(post._id);
+    if (!populated) throw new NotFoundError('Post unavailable');
+    if (!video) {
+      void notifyPublication(String(post._id)).catch(() => logger.warn('Publication notification failed'));
     }
+    await cacheService.bumpNamespaceVersion('feed', String(userId));
+    return this.formatPost(populated, userId);
+  }
 
-    // Now update mentions with correct sourceId
-    if (mentionedUsers.length > 0) {
-      // Re-create mentions with correct sourceId (we could do this more efficiently but this is safe)
-      await mentionService.createMentions({
-        text: text || '',
-        actorId: userId,
-        sourceType: isReel ? 'reel' : 'post',
-        sourceId: post._id,
-        postId: post._id,
-      });
+  async getUploadStatus(id: string, userId: string) {
+    const owner = { _id: id, user: userId, isDeleted: false };
+    let row = await Post.findOne(owner).select('mediaProcessingStatus processingDeadlineAt').lean();
+    if (!row) throw new NotFoundError('Upload unavailable');
+    if (['queued', 'processing'].includes(row.mediaProcessingStatus) && row.processingDeadlineAt &&
+        row.processingDeadlineAt.getTime() <= Date.now()) {
+      await Post.updateOne({ ...owner, mediaProcessingStatus: { $in: ['queued', 'processing'] },
+        processingDeadlineAt: { $lte: new Date() } },
+        { $set: { mediaProcessingStatus: 'failed', 'media.0.processingStatus': 'failed' } });
+      row = await Post.findOne(owner).select('mediaProcessingStatus processingDeadlineAt').lean();
+      if (!row) throw new NotFoundError('Upload unavailable');
     }
-
-    const populated = await postRepository.findById(post._id as Types.ObjectId);
-    if (!populated) throw new Error('Failed to create post');
-
-    const formattedPost = this.formatPost(populated, userId);
-
-    // Move the creator's feed cache to a fresh namespace instead of scanning
-    // and deleting feed keys in the request path. Followers' cached feeds still
-    // expire naturally via short TTLs, and socket events notify active clients.
-    await cacheService.bumpNamespaceVersion('feed', userId.toString());
-
-    // Get followers for socket emission and push notifications
-    const followerIds = await followRepository.getFollowerIds(userId);
-
-    // Emit real-time post event immediately (even if still processing)
-    if (isReel) {
-      SocketService.emitToAll('reel:created', formattedPost);
-    } else {
-      [userId.toString(), ...followerIds].forEach(id => {
-        SocketService.emitToUser(id, 'post:created', formattedPost);
-      });
-    }
-
-    // Notify followers via push notification
-    try {
-      if (followerIds.length > 0) {
-        const notificationPromises = followerIds.map(followerId => 
-          notificationService.createNotification({
-            recipient: new Types.ObjectId(followerId),
-            sender: userId,
-            type: isReel ? 'new_reel' : 'new_post',
-            post: post._id as Types.ObjectId,
-          })
-        );
-        Promise.allSettled(notificationPromises).catch(err => 
-          logger.error('Failed to send follower notifications:', err)
-        );
-      }
-    } catch (err) {
-      logger.error('Error in notifying followers about new post:', err);
-    }
-
-    return formattedPost;
+    const version = '1-' + row.mediaProcessingStatus + '-' + (row.processingDeadlineAt?.getTime() ?? 0);
+    return { postId: id, status: row.mediaProcessingStatus, version, deadline: row.processingDeadlineAt };
   }
 
   async setRepost(postId: string, userId: Types.ObjectId, enabled: boolean) {
@@ -877,6 +545,9 @@ export class PostService {
       const blocked = await User.exists({ $or: [
         { _id: userId, blockedUsers: post.user },
         { _id: post.user, blockedUsers: userId },
+        { _id: post.user, 'privacy.privateAccount': true },
+        { _id: post.user, 'privacy.reuse': false },
+        { _id: post.user, $or: [{ suspendedAt: { $ne: null } }, { deletedAt: { $ne: null } }, { isEmailVerified: false }] },
       ] });
       if (blocked) throw new AuthorizationError('Post is unavailable');
     }
@@ -897,12 +568,13 @@ export class PostService {
     userId: Types.ObjectId,
     dto: UpdatePostDto
   ): Promise<IPopulatedPost> {
-    const post = await postRepository.update(
-      new Types.ObjectId(postId),
-      userId,
-      dto
-    );
-    if (!post) throw new Error('Post not found or not authorized');
+    const changes: UpdatePostDto = {};
+    if (dto.visibility !== undefined) changes.visibility = dto.visibility;
+    if (dto.allowComments !== undefined) changes.allowComments = dto.allowComments;
+    if (dto.text !== undefined) changes.text = dto.text;
+    if (!Object.keys(changes).length) throw new ValidationError('Choose a post setting to update');
+    const post = await postRepository.update(new Types.ObjectId(postId), userId, changes);
+    if (!post) throw new NotFoundError('Post not found or not authorized');
     return this.formatPost(post, userId);
   }
 
@@ -913,7 +585,7 @@ export class PostService {
       new Types.ObjectId(postId),
       userId
     );
-    if (!deleted) throw new Error('Post not found or not authorized');
+    if (!deleted) throw new NotFoundError('Post not found or not authorized');
   }
 
   // ── Like / Unlike post ─────────────────────────────────────────────────────
@@ -923,7 +595,7 @@ export class PostService {
       new Types.ObjectId(postId),
       userId
     );
-    if (!post) throw new Error('Post not found');
+    if (!post) throw new NotFoundError('Post not found');
 
     await cacheService.del([cacheKeys.post(postId), cacheKeys.stats(postId)]);
 
@@ -945,7 +617,7 @@ export class PostService {
       new Types.ObjectId(postId),
       userId
     );
-    if (!post) throw new Error('Post not found');
+    if (!post) throw new NotFoundError('Post not found');
 
     await cacheService.del([cacheKeys.post(postId), cacheKeys.stats(postId)]);
 
@@ -959,7 +631,7 @@ export class PostService {
       new Types.ObjectId(postId),
       userId
     );
-    if (!post) throw new Error('Post not found');
+    if (!post) throw new NotFoundError('Post not found');
 
     await cacheService.del([cacheKeys.post(postId), cacheKeys.stats(postId)]);
 
@@ -981,7 +653,7 @@ export class PostService {
       new Types.ObjectId(postId),
       userId
     );
-    if (!post) throw new Error('Post not found');
+    if (!post) throw new NotFoundError('Post not found');
 
     await cacheService.del([cacheKeys.post(postId), cacheKeys.stats(postId)]);
 
@@ -995,7 +667,7 @@ export class PostService {
       new Types.ObjectId(postId),
       userId
     );
-    if (!success) throw new Error('Post not found or already marked as not interested');
+    if (!success) throw new NotFoundError('Post not found or already marked as not interested');
 
     return { success: true };
   }
@@ -1008,7 +680,7 @@ export class PostService {
      data: { reason: string; description?: string }
    ) {
      const post = await postRepository.findById(new Types.ObjectId(postId));
-     if (!post) throw new Error('Post not found');
+     if (!post) throw new NotFoundError('Post not found');
  
      return reportService.createReport(userId, {
        targetType: post.isReel ? 'reel' : 'post',
@@ -1018,6 +690,14 @@ export class PostService {
      });
    }
 
+  private async requireComments(postId: string, userId: Types.ObjectId) {
+    const post = await Post.findOne({ _id: postId, isDeleted: false }).select('user allowComments').lean();
+    if (!post) throw new NotFoundError('Post not found');
+    if (post.allowComments === false || !await canInteract('comments', String(post.user), String(userId))) {
+      throw new AuthorizationError('Comments are disabled for this post');
+    }
+  }
+
   // ── Comment on post ────────────────────────────────────────────────────────
 
   async addComment(
@@ -1025,9 +705,7 @@ export class PostService {
     userId: Types.ObjectId,
     text: string
   ): Promise<IPopulatedComment> {
-    const post = await postRepository.findById(new Types.ObjectId(postId));
-    if (!post) throw new Error('Post not found');
-    if (!post.allowComments) throw new Error('Comments are disabled for this post');
+    await this.requireComments(postId, userId);
 
     // Process hashtags and mentions first
     const hashtags = await hashtagService.syncText(text, 'comment');
@@ -1038,7 +716,7 @@ export class PostService {
       new Types.ObjectId(postId),
       { user: userId, text, likes: [], replies: [], isDeleted: false, hashtags, mentions: mentionIds } as Partial<IComment>
     );
-    if (!updatedPost) throw new Error('Post not found');
+    if (!updatedPost) throw new NotFoundError('Post not found');
 
     const newComment = updatedPost.comments[0];
 
@@ -1082,6 +760,13 @@ export class PostService {
     mentionedUserId?: string,
     replyId?: string
   ): Promise<IPopulatedReply> {
+    await this.requireComments(postId, userId);
+    // Replying is still allowed when the recipient has disabled tagging.
+    // Omit the structured mention and its separate notification in that case.
+    if (mentionedUserId && (!(await visibleAuthorIds(String(userId), [mentionedUserId], true)).has(mentionedUserId)
+      || !await canInteract('mentions', mentionedUserId, String(userId)))) {
+      mentionedUserId = undefined;
+    }
     let updatedText = text;
 
     // If there's a mention, try to replace @username with @FullName
@@ -1114,21 +799,17 @@ export class PostService {
       mentions: mentionIds,
     };
 
-    const post = await postRepository.findById(new Types.ObjectId(postId));
-    if (!post) throw new Error('Post not found');
-    if (!post.allowComments) throw new Error('Comments are disabled for this post');
-
     const updatedPost = await postRepository.addReply(
       new Types.ObjectId(postId),
       new Types.ObjectId(commentId),
       replyData
     );
-    if (!updatedPost) throw new Error('Post or comment not found');
+    if (!updatedPost) throw new NotFoundError('Post or comment not found');
 
     const comment = updatedPost.comments.find(
       (c) => c._id.toString() === commentId
     );
-    if (!comment) throw new Error('Comment not found');
+    if (!comment) throw new NotFoundError('Comment not found');
 
     // Find the actual new reply by matching the text and user
     const replies = comment.replies || [];
@@ -1210,7 +891,7 @@ export class PostService {
       new Types.ObjectId(commentId),
       userId
     );
-    if (!post) throw new Error('Comment not found or not authorized');
+    if (!post) throw new NotFoundError('Comment not found or not authorized');
 
     await cacheService.del([cacheKeys.post(postId), cacheKeys.stats(postId)]);
   }
@@ -1227,7 +908,7 @@ export class PostService {
       new Types.ObjectId(replyId),
       userId
     );
-    if (!post) throw new Error('Reply not found or not authorized');
+    if (!post) throw new NotFoundError('Reply not found or not authorized');
 
     await cacheService.del([cacheKeys.post(postId), cacheKeys.stats(postId)]);
   }
@@ -1240,7 +921,7 @@ export class PostService {
       new Types.ObjectId(commentId),
       userId
     );
-    if (!post) throw new Error('Post or comment not found');
+    if (!post) throw new NotFoundError('Post or comment not found');
 
     const comment = post.comments.find((c) => c._id.toString() === commentId);
 
@@ -1265,7 +946,7 @@ export class PostService {
       new Types.ObjectId(commentId),
       userId
     );
-    if (!post) throw new Error('Post or comment not found');
+    if (!post) throw new NotFoundError('Post or comment not found');
 
     const comment = post.comments.find((c) => c._id.toString() === commentId);
     return { likesCount: comment?.likes.length ?? 0, isLiked: false };
@@ -1285,7 +966,7 @@ export class PostService {
       new Types.ObjectId(replyId),
       userId
     );
-    if (!post) throw new Error('Post, comment or reply not found');
+    if (!post) throw new NotFoundError('Post, comment or reply not found');
 
     const comment = post.comments.find((c) => c._id.toString() === commentId);
     const reply   = comment?.replies.find((r) => r._id.toString() === replyId);
@@ -1318,7 +999,7 @@ export class PostService {
       new Types.ObjectId(replyId),
       userId
     );
-    if (!post) throw new Error('Post, comment or reply not found');
+    if (!post) throw new NotFoundError('Post, comment or reply not found');
 
     const comment = post.comments.find((c) => c._id.toString() === commentId);
     const reply   = comment?.replies.find((r) => r._id.toString() === replyId);
@@ -1328,26 +1009,19 @@ export class PostService {
   // ── Stats Endpoint ──────────────────────────────────────────────────────────
 
   async getPostStats(postId: string, requestingUserId: Types.ObjectId) {
-    return cacheService.getOrSet(
-      cacheKeys.stats(postId),
-      async () => {
-        const stats = await postRepository.getStatsById(
-          new Types.ObjectId(postId),
-          requestingUserId
-        );
-        if (!stats) throw new Error('Post not found');
-        return stats;
-      },
-      10
-    );
+    await requireVisiblePost(String(requestingUserId), postId);
+    // Viewer flags must not share a post-only cache key.
+    const stats = await postRepository.getStatsById(new Types.ObjectId(postId), requestingUserId);
+    if (!stats) throw new NotFoundError('Post unavailable');
+    return stats;
   }
 
   async getBatchStats(rawIds: string[], requestingUserId: Types.ObjectId) {
     if (!rawIds || rawIds.length === 0) {
-      throw new Error('At least one post id is required');
+      throw new ValidationError('At least one post id is required');
     }
     if (rawIds.length > 50) {
-      throw new Error('Too many ids (max 50)');
+      throw new ValidationError('Too many ids (max 50)');
     }
 
     const validObjectIds: Types.ObjectId[] = [];
@@ -1361,7 +1035,8 @@ export class PostService {
       return [];
     }
 
-    return postRepository.getStatsByIds(validObjectIds, requestingUserId);
+    const allowed = await visiblePostIds(String(requestingUserId), validObjectIds.map(String));
+    return postRepository.getStatsByIds(validObjectIds.filter(id => allowed.has(String(id))), requestingUserId);
   }
 }
 

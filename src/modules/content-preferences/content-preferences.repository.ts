@@ -3,7 +3,7 @@ import { IContentPreferences } from '../auth/auth.interface';
 import { UpdateContentPreferencesDTO } from './content-preferences.types';
 
 export const getContentPreferences = async (userId: string): Promise<IContentPreferences | null> => {
-  const user = await User.findById(userId);
+  const user = await User.findById(userId, 'contentPreferences');
   return user?.contentPreferences || null;
 };
 
@@ -25,7 +25,7 @@ export const updateContentPreferences = async (
   const user = await User.findByIdAndUpdate(
     userId,
     { $set: updateData },
-    { returnDocument: 'after' }
+    { returnDocument: 'after', projection: { contentPreferences: 1 }, runValidators: true }
   );
   return user?.contentPreferences || null;
 };
@@ -34,7 +34,7 @@ export const addFilterKeyword = async (userId: string, keyword: string): Promise
   const user = await User.findByIdAndUpdate(
     userId,
     { $addToSet: { 'contentPreferences.filterKeywords': keyword } },
-    { returnDocument: 'after' }
+    { returnDocument: 'after', projection: { contentPreferences: 1 }, runValidators: true }
   );
   return user?.contentPreferences?.filterKeywords || [];
 };
@@ -43,7 +43,7 @@ export const removeFilterKeyword = async (userId: string, keyword: string): Prom
   const user = await User.findByIdAndUpdate(
     userId,
     { $pull: { 'contentPreferences.filterKeywords': keyword } },
-    { returnDocument: 'after' }
+    { returnDocument: 'after', projection: { contentPreferences: 1 }, runValidators: true }
   );
   return user?.contentPreferences?.filterKeywords || [];
 };

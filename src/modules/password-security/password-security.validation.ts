@@ -1,14 +1,16 @@
 import { body, param } from 'express-validator';
 
+import { deviceSchema } from '../auth/auth.validation';
+
 export const changePasswordSchema = [
-  body('currentPassword').notEmpty().withMessage('Current password is required'),
-  body('newPassword')
+  body('currentPassword').isString().isLength({ max: 512 }).notEmpty().withMessage('Current password is required'),
+  body('newPassword').isString().isLength({ max: 512 })
     .isLength({ min: 8 })
     .withMessage('New password must be at least 8 characters long'),
 ];
 
 export const enableTwoFactorAppSchema = [
-  body('code').isLength({ min: 6, max: 6 }).withMessage('Code must be 6 digits'),
+  body('code').isString().matches(/^\d{6}$/).withMessage('Code must be 6 digits'),
 ];
 
 export const sendTwoFactorEmailCodeSchema = [
@@ -17,7 +19,7 @@ export const sendTwoFactorEmailCodeSchema = [
 
 export const enableTwoFactorEmailSchema = [
   body('email').optional().isEmail().withMessage('Please provide a valid email'),
-  body('code').isLength({ min: 6, max: 6 }).withMessage('Code must be 6 digits'),
+  body('code').isString().matches(/^\d{6}$/).withMessage('Code must be 6 digits'),
 ];
 
 export const updateSecurityEmailsSchema = [
@@ -32,15 +34,17 @@ export const markSecurityEmailReadSchema = [
 ];
 
 export const verifyTwoFactorAppSchema = [
-  body('tempToken').notEmpty().withMessage('Temporary token is required'),
-  body('code').isLength({ min: 6, max: 6 }).withMessage('Code must be 6 digits'),
+  ...deviceSchema,
+  body('tempToken').isString().isLength({ min: 1, max: 1024 }).withMessage('Temporary token is required'),
+  body('code').isString().matches(/^\d{6}$/).withMessage('Code must be 6 digits'),
 ];
 
 export const verifyTwoFactorEmailSchema = [
-  body('tempToken').notEmpty().withMessage('Temporary token is required'),
-  body('code').isLength({ min: 6, max: 6 }).withMessage('Code must be 6 digits'),
+  ...deviceSchema,
+  body('tempToken').isString().isLength({ min: 1, max: 1024 }).withMessage('Temporary token is required'),
+  body('code').isString().matches(/^\d{6}$/).withMessage('Code must be 6 digits'),
 ];
 
 export const resendTwoFactorEmailCodeSchema = [
-  body('tempToken').notEmpty().withMessage('Temporary token is required'),
+  body('tempToken').isString().isLength({ min: 1, max: 1024 }).withMessage('Temporary token is required'),
 ];

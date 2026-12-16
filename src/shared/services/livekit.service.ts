@@ -1,154 +1,132 @@
-import crypto from 'crypto';
-import https from 'https';
+import crypto from 'node:crypto';
 import jwt from 'jsonwebtoken';
 import { env } from '../../config/env';
-import logger from '../logger';
+import { AppError, AuthenticationError } from '../errors/app-error';
 
-type LiveKitGrant = {
-  room: string;
-  roomJoin?: boolean;
-  roomAdmin?: boolean;
-  canPublish?: boolean;
-  canSubscribe?: boolean;
-  canPublishData?: boolean;
+export const LIVE_TICKET_SECONDS = 90;
+export const PILOT_VIEWERS = 25;
+type TokenOptions = {
+  identity: string; name?: string; roomName: string; ttlSeconds?: number; metadata?: Record<string, unknown>;
 };
-
-type LiveKitTokenOptions = {
-  identity: string;
-  name?: string;
-  roomName: string;
-  ttlSeconds?: number;
-  metadata?: Record<string, unknown>;
-};
+type Room = { sid?: string; name?: string };
+type Participant = { identity?: string; state?: string | number };
+const unavailable = () => new AppError({
+  code: 'LIVE_UNAVAILABLE', message: 'Media provider unavailable', statusCode: 503, expose: true,
+});
 
 export class LiveKitService {
-  private get configured(): boolean {
-    return !!env.LIVEKIT.URL && !!env.LIVEKIT.API_KEY && !!env.LIVEKIT.API_SECRET;
+  constructor(private readonly config = env.LIVEKIT, private readonly send: typeof fetch = fetch) {}
+
+  get serverUrl() {
+    const { URL: url, API_KEY, API_SECRET } = this.config;
+    if (!API_KEY || !API_SECRET || !URL.canParse(url)) throw unavailable();
+    const parsed = new URL(url);
+    if (!['https:', 'wss:'].includes(parsed.protocol) || parsed.username || parsed.password ||
+        parsed.search || parsed.hash || parsed.pathname !== '/') throw unavailable();
+    return 'wss://' + parsed.host;
   }
 
-  async createRoom(roomName: string, metadata?: Record<string, unknown>): Promise<{ roomName: string; roomId?: string }> {
-    if (!this.configured) {
-      logger.info(`LiveKit not configured; using local room stub for ${roomName}`);
-      return { roomName, roomId: roomName };
-    }
-
-    const result = await this.request<{ sid?: string; name?: string }>('/twirp/livekit.RoomService/CreateRoom', {
-      name: roomName,
-      emptyTimeout: 300,
-      maxParticipants: 5000,
+  async createRoom(roomName: string, metadata?: Record<string, unknown>) {
+    const room = await this.request<Room>('RoomService/CreateRoom', {
+      name: roomName, emptyTimeout: 120, departureTimeout: 90, maxParticipants: PILOT_VIEWERS + 1,
       metadata: metadata ? JSON.stringify(metadata) : undefined,
-    });
-
-    return { roomName: result.name || roomName, roomId: result.sid || roomName };
+    }, { roomCreate: true });
+    if (!room?.sid || room.name !== roomName) throw unavailable();
+    return { roomName, roomId: room.sid };
   }
 
-  async deleteRoom(roomName: string): Promise<void> {
-    if (!this.configured) return;
-    await this.request('/twirp/livekit.RoomService/DeleteRoom', { room: roomName });
+  async deleteRoom(room: string) {
+    await this.request('RoomService/DeleteRoom', { room }, { roomCreate: true }, true);
   }
 
-  generateHostToken(options: LiveKitTokenOptions): string {
-    return this.generateToken(options, {
-      room: options.roomName,
-      roomJoin: true,
-      roomAdmin: true,
-      canPublish: true,
-      canSubscribe: true,
-      canPublishData: true,
-    });
+  async removeParticipant(room: string, identity: string) {
+    await this.request('RoomService/RemoveParticipant', { room, identity, revokeTokenTs: Math.floor(Date.now() / 1000) }, { room, roomAdmin: true }, true);
   }
 
-  generateViewerToken(options: LiveKitTokenOptions): string {
-    return this.generateToken(options, {
-      room: options.roomName,
-      roomJoin: true,
-      canPublish: false,
-      canSubscribe: true,
-      canPublishData: true,
-    });
+  async participants(room: string) {
+    const result = await this.request<{ participants?: Participant[] }>(
+      'RoomService/ListParticipants', { room }, { room, roomAdmin: true }, true,
+    );
+    if (!result) return null;
+    const participants = result.participants ?? [];
+    if (!Array.isArray(participants) || participants.length > PILOT_VIEWERS + 1) throw unavailable();
+    return new Set(participants.flatMap(row =>
+      (row.state === 'ACTIVE' || row.state === 2) && row.identity ? [row.identity] : []));
   }
 
-  async startRecording(roomName: string): Promise<{ egressId?: string }> {
-    if (!this.configured) return {};
-    return this.request<{ egressId?: string }>('/twirp/livekit.Egress/StartRoomCompositeEgress', {
-      roomName,
-      layout: 'speaker',
-    }).catch((error) => {
-      logger.error(`LiveKit recording start failed for ${roomName}:`, error);
-      return {};
-    });
+  generateHostToken(options: TokenOptions): string {
+    return this.ticket(options, true);
   }
 
-  async stopRecording(egressId: string): Promise<void> {
-    if (!this.configured || !egressId) return;
-    await this.request('/twirp/livekit.Egress/StopEgress', { egressId }).catch((error) => {
-      logger.error(`LiveKit recording stop failed for ${egressId}:`, error);
-    });
+  generateViewerToken(options: TokenOptions): string {
+    return this.ticket(options, false);
   }
 
-  private generateToken(options: LiveKitTokenOptions, video: LiveKitGrant): string {
-    if (!env.LIVEKIT.API_KEY || !env.LIVEKIT.API_SECRET) {
-      throw new Error('LiveKit credentials are not configured');
-    }
-
-    const now = Math.floor(Date.now() / 1000);
-    return jwt.sign(
-      {
-        iss: env.LIVEKIT.API_KEY,
-        sub: options.identity,
-        name: options.name || options.identity,
-        metadata: options.metadata ? JSON.stringify(options.metadata) : undefined,
-        nbf: now - 10,
-        video,
+  private ticket(options: TokenOptions, host: boolean) {
+    const { identity, roomName, name, metadata } = options;
+    if (!roomName || !identity) throw unavailable();
+    return this.sign({
+      sub: identity, name: name || identity, metadata: metadata ? JSON.stringify(metadata) : undefined,
+      video: {
+        room: roomName, roomJoin: true, roomAdmin: false, roomCreate: false,
+        canSubscribe: true, canPublish: host, canPublishData: false, canUpdateOwnMetadata: false,
+        ...(host && { canPublishSources: ['camera', 'microphone'] }),
       },
-      env.LIVEKIT.API_SECRET,
-      {
-        algorithm: 'HS256',
-        expiresIn: options.ttlSeconds || 3600,
-        jwtid: crypto.randomUUID(),
-      }
-    );
+    }, Math.min(LIVE_TICKET_SECONDS, options.ttlSeconds ?? LIVE_TICKET_SECONDS));
   }
 
-  private async request<T = Record<string, unknown>>(path: string, payload: Record<string, unknown>): Promise<T> {
-    const baseUrl = new URL(env.LIVEKIT.URL);
-    const body = JSON.stringify(payload);
-    const adminToken = this.generateToken(
-      { identity: 'socialsky-backend', roomName: '*' },
-      { room: '*', roomAdmin: true, roomJoin: true, canPublish: true, canSubscribe: true }
-    );
-
-    return new Promise<T>((resolve, reject) => {
-      const req = https.request(
-        {
-          hostname: baseUrl.hostname,
-          port: baseUrl.port || 443,
-          path,
-          method: 'POST',
-          headers: {
-            Authorization: `Bearer ${adminToken}`,
-            'Content-Type': 'application/json',
-            'Content-Length': Buffer.byteLength(body),
-          },
-        },
-        (res) => {
-          let data = '';
-          res.on('data', (chunk) => {
-            data += chunk;
-          });
-          res.on('end', () => {
-            if (res.statusCode && res.statusCode >= 400) {
-              return reject(new Error(`LiveKit ${path} failed with ${res.statusCode}: ${data}`));
-            }
-            resolve(data ? JSON.parse(data) : ({} as T));
-          });
-        }
-      );
-
-      req.on('error', reject);
-      req.write(body);
-      req.end();
+  private sign(payload: object, expiresIn: number) {
+    if (!this.serverUrl || !Number.isSafeInteger(expiresIn) || expiresIn <= 0) throw unavailable();
+    return jwt.sign(payload, this.config.API_SECRET, {
+      algorithm: 'HS256', issuer: this.config.API_KEY, expiresIn, jwtid: crypto.randomUUID(),
     });
+  }
+
+  verifyEvent(raw: Buffer, token?: string) {
+    if (!token || !Buffer.isBuffer(raw)) throw new AuthenticationError();
+    try {
+      const claims = jwt.verify(token, this.config.API_SECRET, {
+        algorithms: ['HS256'], issuer: this.config.API_KEY,
+      });
+      if (typeof claims === 'string' || !claims.exp ||
+          claims.sha256 !== crypto.createHash('sha256').update(raw).digest('base64')) throw new Error();
+      return JSON.parse(raw.toString()) as {
+        event: string; room?: Room; participant?: Participant;
+      };
+    } catch {
+      throw new AuthenticationError();
+    }
+  }
+
+  // Recording is never requested by the closed pilot.
+  async startRecording(roomName: string): Promise<{ egressId?: string }> {
+    const result = await this.request<{ egressId: string }>('Egress/StartRoomCompositeEgress', {
+      roomName, layout: 'speaker',
+    }, { roomRecord: true });
+    if (!result?.egressId) throw unavailable();
+    return result;
+  }
+
+  async stopRecording(egressId: string) {
+    if (egressId) await this.request('Egress/StopEgress', { egressId }, { roomRecord: true });
+  }
+
+  private async request<T>(method: string, payload: object, video: object, allowMissing = false): Promise<T | undefined> {
+    const token = this.sign({ video }, 30);
+    try {
+      const response = await this.send('https://' + new URL(this.serverUrl).host + '/twirp/livekit.' + method, {
+        method: 'POST', redirect: 'error', signal: AbortSignal.timeout(5000), body: JSON.stringify(payload),
+        headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
+      });
+      // A provider's explicit missing entity is distinct from an HTTP proxy's 404.
+      const result = await response.json() as T & { code?: string };
+      if (allowMissing && response.status === 404 && result?.code === 'not_found') return;
+      if (!response.ok || !result || typeof result !== 'object' || Array.isArray(result)) throw unavailable();
+      return result;
+    } catch {
+      // Never log or surface credentials, participant metadata or provider bodies.
+      throw unavailable();
+    }
   }
 }
 

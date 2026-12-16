@@ -1,3 +1,4 @@
+import { audienceAllows } from '../privacy-safety/interactions';
 import bcrypt from 'bcrypt';
 import jwt from 'jsonwebtoken';
 import * as AuthRepository from './auth.repository';
@@ -16,13 +17,11 @@ import { profileViewService } from '../profile-view/profile-view.service';
 import { Types } from 'mongoose';
 import { TokenBlacklistService } from '../../shared/services/token-blacklist.service';
 import { Request } from 'express';
-import { IDevice } from './auth.interface';
-
-const generateToken = (id: string, tokenVersion: number) => {
-  return jwt.sign({ id, tokenVersion }, env.JWT.SECRET as string, {
-    expiresIn: env.JWT.EXPIRES_IN as any,
-  });
-};
+import { IDevice, IUser } from './auth.interface';
+import { User } from './auth.schema';
+import { randomUUID } from 'node:crypto';
+import { AuthenticationError, NotFoundError, ValidationError } from '../../shared/errors/app-error';
+import { visibleAuthorIds, filterPeople, idOf } from '../../shared/services/audience.service';
 
 const uploadToCloudinary = (fileBuffer: Buffer, folder: string): Promise<string> => {
   return new Promise((resolve, reject) => {
@@ -39,14 +38,14 @@ const uploadToCloudinary = (fileBuffer: Buffer, folder: string): Promise<string>
 export const register = async (userData: RegisterDTO) => {
   const existingUser = await AuthRepository.findUserByEmail(userData.email);
   if (existingUser) {
-    throw new Error('User already exists');
+    throw new ValidationError('User already exists');
   }
 
   const user = await AuthRepository.createUser(userData);
 
   // Generate and send OTP
   const otp = OTPService.generateOTP();
-  await OTPService.storeOTP(user.email, otp);
+  await OTPService.storeOTP(user.email, otp, 'auth', String(user._id));
   await EmailService.sendOTPEmail(user.email, otp);
 
   return {
@@ -60,233 +59,155 @@ export const register = async (userData: RegisterDTO) => {
   };
 };
 
-export const verifyOTP = async (email: string, otp: string) => {
-  const isValid = await OTPService.verifyOTP(email, otp);
-  if (!isValid) {
-    throw new Error('Invalid or expired OTP');
+export const verifyOTP = async (email: string, otp: string, req?: Request) => {
+  const pending = await User.findOne({ email, isEmailVerified: false, deletedAt: null, suspendedAt: null }, '_id');
+  if (!pending || !(await OTPService.verifyOTP(email, otp, 'auth', String(pending._id)))) {
+    throw new ValidationError('Invalid or expired OTP');
   }
-
   const user = await AuthRepository.markEmailAsVerified(email);
-  if (!user) {
-    throw new Error('User not found');
-  }
-
-  const token = generateToken(user._id.toString(), user.tokenVersion);
-
-  return { 
-    message: 'Email verified successfully',
-    token,
-    user: {
-      id: user._id,
-      fullName: user.fullName,
-      email: user.email,
-    }
-  };
+  if (!user) throw new ValidationError('Invalid or expired OTP');
+  return completeLogin(user, req, req?.body.device, true);
 };
 
 export const resendOTP = async (email: string) => {
   const user = await AuthRepository.findUserByEmail(email);
-  if (!user) {
-    throw new Error('User not found');
+  if (user && !user.isEmailVerified && !user.deletedAt && !user.suspendedAt) {
+    const otp = OTPService.generateOTP();
+    await OTPService.storeOTP(user.email, otp, 'auth', String(user._id));
+    await EmailService.sendOTPEmail(user.email, otp);
   }
-
-  const otp = OTPService.generateOTP();
-  await OTPService.storeOTP(email, otp);
-  await EmailService.sendOTPEmail(email, otp);
-
-  return { message: 'OTP resent successfully' };
+  return { message: 'If verification is pending, check your email' };
 };
 
 export const login = async (credentials: LoginDTO, req?: Request) => {
   const user = await AuthRepository.findUserByEmail(credentials.email);
-  if (!user) {
-    throw new Error('Invalid credentials');
+  if (!user || user.deletedAt || user.suspendedAt || !(await bcrypt.compare(credentials.password, user.password))) {
+    throw new ValidationError('Invalid credentials');
   }
-
-  const isMatch = await bcrypt.compare(credentials.password, user.password);
-  if (!isMatch) {
-    throw new Error('Invalid credentials');
-  }
-
-  if (!user.isEmailVerified) {
-    throw new Error('Please verify your email first');
-  }
-
-  // Detect device info from request
-  const userAgent = req?.headers['user-agent'] || 'Unknown';
-  const ipAddress = req?.ip || req?.socket?.remoteAddress || 'Unknown';
-  
-  let deviceType: IDevice['type'] = 'mobile';
-  if (userAgent.toLowerCase().includes('iphone')) {
-    deviceType = 'ios';
-  } else if (userAgent.toLowerCase().includes('android')) {
-    deviceType = 'android';
-  } else if (userAgent.toLowerCase().includes('ipad') || userAgent.toLowerCase().includes('tablet')) {
-    deviceType = 'tablet';
-  } else if (userAgent.toLowerCase().includes('windows')) {
-    deviceType = 'windows';
-  } else if (userAgent.toLowerCase().includes('mac')) {
-    deviceType = 'macos';
-  } else if (userAgent.toLowerCase().includes('linux')) {
-    deviceType = 'linux';
-  } else if (userAgent.toLowerCase().includes('chrome') || userAgent.toLowerCase().includes('firefox') || userAgent.toLowerCase().includes('safari')) {
-    deviceType = 'web';
-  } else {
-    deviceType = 'desktop';
-  }
-
-  // Use provided device info or defaults
-  const deviceInfo = credentials.device || {};
-
-  // Check if device or IP is known
-  const deviceId = deviceInfo.deviceId;
-  const isKnownDevice = deviceId && user.devices.some(d => d.deviceId === deviceId);
-  const isKnownIp = user.devices.some(d => d.ipAddress === ipAddress);
-
-  // If 2FA is enabled AND (unknown device OR unknown IP), trigger 2FA
-  if (user.passwordSecurity?.twoFactorEnabled && (!isKnownDevice || !isKnownIp)) {
-    // Send email 2FA code if method is email
-    if (user.passwordSecurity.twoFactorMethod === 'email') {
+  if (!user.isEmailVerified) return { requiresEmailVerification: true, email: user.email };
+  if (user.passwordSecurity?.twoFactorEnabled) {
+    const challenge = randomUUID();
+    const method = user.passwordSecurity.twoFactorMethod;
+    if (method === 'email') {
       const otp = OTPService.generateOTP();
-      await OTPService.storeOTP(user.email, otp, 'login-2fa');
+      await OTPService.storeOTP(user.email, otp, 'login-2fa', challenge);
       await EmailService.sendTwoFactorEmailCode(user.email, otp);
     }
-
-    // Generate temp token for 2FA verification
+    await User.updateOne({ _id: user._id, tokenVersion: user.tokenVersion },
+      { $set: { loginChallenge: challenge, challengeAttempts: 0 } });
     const tempToken = jwt.sign(
-      { userId: user._id.toString(), type: '2fa-temp' },
-      env.JWT.SECRET as string,
-      { expiresIn: '10m' }
+      { userId: user._id, type: '2fa-temp', challenge, method, tokenVersion: user.tokenVersion },
+      env.JWT.SECRET, { expiresIn: '10m' }
     );
-
-    return {
-      requiresTwoFactor: true,
-      twoFactorMethod: user.passwordSecurity.twoFactorMethod,
-      email: user.email,
-      tempToken,
-    };
+    return { requiresTwoFactor: true, twoFactorMethod: method, email: user.email, tempToken };
   }
+  return completeLogin(user, req, credentials.device, false);
+};
 
-  const token = generateToken(user._id.toString(), user.tokenVersion);
-  
-  // Add/update device in user's devices
-  let newDevice;
-  try {
-    newDevice = await DeviceManagementRepository.addDevice(user._id.toString(), {
-      name: deviceInfo.name || 'Mobile Device',
-      type: deviceInfo.type || deviceType,
-      userAgent,
-      ipAddress,
-      lastActive: new Date(),
-      deviceId: deviceInfo.deviceId,
-      isCurrent: false,
-      isActivated: false,
-      isFirstDevice: false,
-    }, true);
-  } catch (err) {
-    console.error('[LOGIN] Failed to add device:', err);
-  }
+const deviceSummary = (device: IDevice) => ({
+  id: String(device._id), name: device.name, type: device.type,
+  isActivated: device.isActivated, isFirstDevice: device.isFirstDevice,
+});
 
-  // Send Login Notifications (fire and forget)
-  if (user.pushToken) {
-    sendPushNotification(
-      user.pushToken,
-      'New Login Detected',
-      'A new login was detected on your account. If this was not you, please secure your account.',
-      { type: 'login' }
-    ).catch(err => console.error('[LOGIN] Push notification error:', err));
-  }
+export const completeLogin = async (user: IUser, req: Request | undefined, info: LoginDTO['device'], verified: boolean) => {
+  const id = String(user._id);
+  const device = await DeviceManagementRepository.openSession(user, {
+    name: info?.name || 'Mobile Device',
+    type: info?.type || 'mobile',
+    deviceId: info?.deviceId,
+    userAgent: req?.headers['user-agent']?.slice(0, 300),
+    ipAddress: req?.ip,
+  }, verified);
+  const sid = String(device._id);
+  const token = jwt.sign({ id, sid, tokenVersion: user.tokenVersion }, env.JWT.SECRET, {
+    expiresIn: env.JWT.EXPIRES_IN as any,
+  });
+  if (verified) notifyLogin(user);
 
-  // Send email alert (fire and forget)
-  EmailService.sendLoginAlertEmail(user.email, 'Mobile App')
-    .catch(err => console.error('[LOGIN] Email alert error:', err));
-
-  // Log security event (fire and forget)
-  if (user.passwordSecurity?.securityEmails?.loginAlerts) {
-    PasswordSecurityRepository.createSecurityEmail(user._id.toString(), {
-      title: 'New Login Detected',
-      description: 'A new device logged into your account',
-      type: 'alert',
-    }).catch(err => console.error('[LOGIN] Security email log error:', err));
-  }
-
+  // A password alone only grants access to activation and logout.
   return {
-    user: {
-      id: user._id,
-      fullName: user.fullName,
-      email: user.email,
-      username: user.username,
-    },
     token,
-    device: newDevice ? {
-      id: newDevice._id,
-      deviceId: newDevice.deviceId,
-      isActivated: newDevice.isActivated,
-      isFirstDevice: newDevice.isFirstDevice,
-    } : null,
+    device: deviceSummary(device),
+    user: verified ? profileFields(user) : { id, _id: id, email: user.email },
   };
+};
+
+const notifyLogin = (user: IUser) => {
+  if (!user.passwordSecurity?.securityEmails?.loginAlerts) return;
+  const alert = 'A new login was detected on your account. If this was not you, please secure your account.';
+  if (user.pushToken) {
+    sendPushNotification(user.pushToken, 'New Login Detected', alert, { type: 'login', recipientId: String(user._id) })
+      .catch(() => console.warn('Login notification failed'));
+  }
+  EmailService.sendLoginAlertEmail(user.email, 'Mobile App').catch(() => console.warn('Login alert failed'));
+  PasswordSecurityRepository.createSecurityEmail(String(user._id), {
+    title: 'New Login Detected', description: alert, type: 'alert',
+  }).catch(() => console.warn('Login audit failed'));
+};
+
+type PendingSession = { id: string; sid: string; activated: boolean };
+
+export const resendActivation = async ({ id, sid, activated }: PendingSession) => {
+  const user = await AuthRepository.findUserById(id);
+  if (!user) throw new AuthenticationError();
+  if (activated) return { activated, user: profileFields(user) };
+  const otp = OTPService.generateOTP();
+  await OTPService.storeOTP(user.email, otp, 'activation', sid);
+  await EmailService.sendTwoFactorEmailCode(user.email, otp);
+  return { activated: false };
+};
+
+export const activateDevice = async ({ id, sid, activated }: PendingSession, otp: string) => {
+  const user = await AuthRepository.findUserById(id);
+  if (!user) throw new AuthenticationError();
+  if (!activated) {
+    if (!(await OTPService.verifyOTP(user.email, otp, 'activation', sid))) throw new ValidationError('Invalid or expired OTP');
+    await DeviceManagementRepository.activateDevice(id, sid);
+    notifyLogin(user);
+  }
+  return { user: profileFields(user), activated: true };
 };
 
 export const forgotPassword = async (data: ForgotPasswordDTO) => {
   const user = await AuthRepository.findUserByEmail(data.email);
-  if (!user) {
-    const error: any = new Error('User not found');
-    error.statusCode = 404;
-    throw error;
+  if (user && user.isEmailVerified && !user.deletedAt && !user.suspendedAt) {
+    const otp = OTPService.generateOTP();
+    await OTPService.storeOTP(user.email, otp, 'password', String(user._id) + '/' + user.tokenVersion);
+    await EmailService.sendPasswordResetOTPEmail(user.email, otp);
   }
-
-  const otp = OTPService.generateOTP();
-  await OTPService.storeOTP(data.email, otp, 'password');
-  await EmailService.sendPasswordResetOTPEmail(data.email, otp);
-
-  return { message: 'Password reset OTP sent to your email' };
+  return { message: 'If the account exists, check your email for a code' };
 };
 
 export const verifyPasswordResetOTP = async (email: string, otp: string) => {
-  const isValid = await OTPService.verifyOTP(email, otp, 'password', false);
-  if (!isValid) {
-    const error: any = new Error('Invalid or expired OTP');
-    error.statusCode = 400;
-    throw error;
+  const user = await AuthRepository.findUserByEmail(email);
+  if (!user || !await OTPService.verifyOTP(user.email, otp, 'password', String(user._id) + '/' + user.tokenVersion)) {
+    throw new ValidationError('Invalid or expired OTP');
   }
-
-  return { message: 'OTP verified successfully' };
+  const resetToken = jwt.sign({ userId: user._id, type: 'reset', tokenVersion: user.tokenVersion },
+    env.JWT.SECRET, { expiresIn: '10m' });
+  return { resetToken };
 };
 
-export const resetPassword = async (data: ResetPasswordDTO) => {
+export const resetPassword = async ({ email, resetToken, password }: ResetPasswordDTO) => {
+  const invalid = new ValidationError('Invalid or expired password reset');
+  let claims: jwt.JwtPayload;
   try {
-    const isValid = await OTPService.verifyOTP(data.email, data.otp, 'password', true);
-    if (!isValid) {
-      const error: any = new Error('Invalid or expired OTP');
-      error.statusCode = 400;
-      throw error;
-    }
-
-    const user = await AuthRepository.findUserByEmail(data.email);
-    if (!user) {
-      const error: any = new Error('User not found');
-      error.statusCode = 404;
-      throw error;
-    }
-
-    await AuthRepository.updatePassword(user._id.toString(), data.password);
-
-    return { message: 'Password reset successfully' };
-  } catch (error: any) {
-    if (!error.statusCode) error.statusCode = 500;
-    throw error;
-  }
+    claims = jwt.verify(resetToken, env.JWT.SECRET, { algorithms: ['HS256'] }) as jwt.JwtPayload;
+  } catch { throw invalid; }
+  const user = await AuthRepository.findUserByEmail(email);
+  if (claims.type !== 'reset' || !user || claims.userId !== String(user._id) ||
+      claims.tokenVersion !== user.tokenVersion) throw invalid;
+  await AuthRepository.updatePassword(String(user._id), password, claims.tokenVersion);
+  return { message: 'Password reset successfully' };
 };
 
 export const registerPushToken = async (userId: string, pushToken: string) => {
-  console.log(`[PUSH] Registering token for user ${userId}: ${pushToken}`);
   
   const user = await AuthRepository.updatePushToken(userId, pushToken);
   if (!user) {
     throw new Error('User not found');
   }
   
-  console.log(`[PUSH] Token registered successfully`);
   return { message: 'Push token registered successfully' };
 };
 
@@ -348,7 +269,7 @@ export const updateProfile = async (
         user.pushToken,
         'Welcome to SocialSky!',
         `Hey ${user.fullName}, your profile is all set. Welcome to the community!`,
-        { type: 'welcome' }
+        { type: 'welcome', recipientId: String(user._id) }
       ).catch(err => console.error('[PROFILE] Welcome push error:', err));
     }
   }
@@ -369,32 +290,25 @@ export const updateProfile = async (
   };
 };
 
+const profileFields = (user: IUser) => ({
+  id: String(user._id), _id: user._id, email: user.email, isEmailVerified: user.isEmailVerified,
+  fullName: user.fullName, username: user.username, profilePhoto: user.profilePhoto,
+  bio: user.bio, location: user.location, link1: user.link1 || user.link2 || null,
+  interests: user.interests, createdAt: user.createdAt,
+});
+
 export const getProfile = async (userId: string) => {
-  const user = await AuthRepository.findUserById(userId);
-  if (!user) {
-    throw new Error('User not found');
-  }
-  const [stats, likesCount, hasStories] = await Promise.all([
-    followService.getStats(userId),
-    postService.getTotalLikes(new Types.ObjectId(userId)),
-    storyRepository.hasActiveStories(new Types.ObjectId(userId))
-  ]);
-  const { coverImage: _legacyCoverImage, ...profile } = user.toObject() as any;
-  return { 
-    user: {
-      ...profile,
-      hasStories
-    }, 
-    stats: {
-      ...stats,
-      likesCount,
-      isFollowing: false // Cannot follow oneself
-    } 
+  const profile = await AuthRepository.findOwnProfile(userId);
+  if (!profile) throw new NotFoundError('User not found');
+  return {
+    user: { ...profileFields(profile.user), hasStories: profile.hasStories },
+    stats: profile.stats,
   };
 };
 
 export const getPublicProfile = async (userId: string, requestingUserId: string, anonymous: boolean = false) => {
-  const user = await AuthRepository.findUserById(userId);
+  if (!(await visibleAuthorIds(requestingUserId, [userId])).has(userId)) throw new NotFoundError('User not found');
+  const user = await User.findById(userId, 'fullName username profilePhoto bio location locationListed link1 link2 interests privacy.followingList privacy.likedVideos');
   if (!user) {
     const error: any = new Error('User not found');
     error.statusCode = 404;
@@ -404,16 +318,16 @@ export const getPublicProfile = async (userId: string, requestingUserId: string,
   const [stats, likesCount, posts, isFollowing, hasStories] = await Promise.all([
     followService.getStats(userId),
     postService.getTotalLikes(new Types.ObjectId(userId)),
-    postService.getUserPosts(new Types.ObjectId(userId), { page: 1, limit: 50 }),
+    postService.getUserPosts(new Types.ObjectId(userId), { page: 1, limit: 50 }, new Types.ObjectId(requestingUserId)),
     followService.isFollowing(requestingUserId, userId),
     storyRepository.hasActiveStories(new Types.ObjectId(userId))
   ]);
 
-  const requestingUser = await AuthRepository.findUserById(requestingUserId);
+  const requestingUser = await User.findById(requestingUserId, 'storyNotificationsFrom');
   const storyNotificationsEnabled = requestingUser?.storyNotificationsFrom?.some(id => id.toString() === userId) || false;
 
   // Log profile view if not self-view
-  if (requestingUserId && userId !== requestingUserId) {
+  if (!anonymous && requestingUserId && userId !== requestingUserId) {
     profileViewService.logView(new Types.ObjectId(requestingUserId), new Types.ObjectId(userId));
   }
 
@@ -424,10 +338,16 @@ export const getPublicProfile = async (userId: string, requestingUserId: string,
       username: user.username,
       profilePhoto: user.profilePhoto,
       bio: user.bio,
-      location: user.location,
+      // Older records may contain a location without an explicit listing choice.
+      ...(user.locationListed === true && user.location && {
+        location: { city: user.location.city, state: user.location.state, country: user.location.country },
+        locationLabel: [user.location.city, user.location.state, user.location.country].filter(Boolean).join(', '),
+      }),
       link1: user.link1 || user.link2 || null,
       interests: user.interests,
       storyNotificationsEnabled,
+      canViewFollowing: userId === requestingUserId || audienceAllows(user.privacy?.followingList, isFollowing),
+      canViewLikedVideos: userId === requestingUserId || audienceAllows(user.privacy?.likedVideos ?? 'nobody', isFollowing),
       hasStories
     },
     stats: {
@@ -463,12 +383,13 @@ export const logout = async (token: string, userId: string) => {
   
   // Clear push token from user to prevent further notifications
   if (userId) {
-    await AuthRepository.clearPushToken(userId);
+    await DeviceManagementRepository.logoutDevice(userId, decoded.sid);
   }
   
   return { message: 'Logged out successfully' };
 };
 
 export const getViewers = async (userId: string) => {
-  return profileViewService.getProfileViews(new Types.ObjectId(userId));
+  const viewers = await profileViewService.getProfileViews(new Types.ObjectId(userId));
+  return filterPeople(userId, viewers, row => idOf(row.viewer));
 };

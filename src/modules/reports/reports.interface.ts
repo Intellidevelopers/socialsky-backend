@@ -8,6 +8,17 @@ export interface IReport extends Document {
   reason: string;
   description?: string;
   status: 'pending' | 'reviewed' | 'resolved' | 'dismissed';
+  decision?: string;
+  reviewer?: Types.ObjectId;
+  decidedAt?: Date;
+  appeal?: {
+    status: 'pending' | 'resolved' | 'dismissed';
+    reason: string;
+    reviewer?: Types.ObjectId;
+    decision?: string;
+    decidedAt?: Date;
+    createdAt: Date;
+  };
   createdAt: Date;
   updatedAt: Date;
 }

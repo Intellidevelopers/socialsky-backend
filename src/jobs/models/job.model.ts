@@ -86,7 +86,6 @@ const JobSchema = new Schema<JobRecord>(
     },
     dedupeKey: {
       type: String,
-      default: null,
     },
     metadata: {
       type: Schema.Types.Mixed,

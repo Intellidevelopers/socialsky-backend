@@ -1,0 +1,36 @@
+name: API and worker
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      KRUVIQ_TEST_MONGO_URI: mongodb://127.0.0.1:27017/?replicaSet=rs0
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - name: Start disposable single-member replica set and install media tools
+        run: |
+          docker run -d --name fixture -p 127.0.0.1:27017:27017 mongo:8.0@sha256:a41c17abd625b1417858c7c316906cf295f219a8d2fa19340b96be04b3233908 mongod --replSet rs0 --bind_ip_all
+          sudo apt-get update -qq && sudo apt-get install -y ffmpeg
+          timeout 60 bash -c 'until docker exec fixture mongosh --quiet --eval "db.adminCommand({ping:1})"; do sleep 1; done'
+          docker exec fixture mongosh --quiet --eval 'rs.initiate({_id:"rs0",members:[{_id:0,host:"127.0.0.1:27017"}]})'
+          timeout 60 bash -c 'until docker exec fixture mongosh --quiet --eval "quit(db.hello().isWritablePrimary ? 0 : 1)"; do sleep 1; done'
+      - run: npm test
+      - run: node scripts/restore-drill.js --docker-fixture
+      - name: Build the runtime and check isolation, bootstrap and restart
+        run: |
+          docker build -f docker/Dockerfile -t kruviq-api:local .
+          docker run --rm kruviq-api:local sh -ec 'test "$(id -u)" != 0 && test ! -e .env && test ! -e src && test ! -e node_modules/typescript'
+          docker compose -p kruviqci up -d --no-build --wait --wait-timeout 150 app worker
+          docker compose -p kruviqci restart worker
+          docker compose -p kruviqci up -d --no-build --wait --wait-timeout 90 app worker
+      - if: always()
+        run: docker compose -p kruviqci down

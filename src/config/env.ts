@@ -1,7 +1,13 @@
 import dotenv from 'dotenv';
 import path from 'path';
 
-dotenv.config({ path: path.join(__dirname, '../../.env') });
+import { signingKeys } from './signing-keys';
+
+if (process.env.NODE_ENV !== 'test') {
+  dotenv.config({ path: path.join(__dirname, '../../.env'), quiet: true });
+}
+
+const { secret, refreshSecret } = signingKeys(process.env);
 
 export const env = {
   NODE_ENV: process.env.NODE_ENV || 'development',
@@ -16,9 +22,9 @@ export const env = {
   METADATA_CACHE_TTL_SECONDS: parseInt(process.env.METADATA_CACHE_TTL_SECONDS || '300', 10),
 
   JWT: {
-    SECRET: process.env.JWT_SECRET || 'your-super-secret-jwt-key',
+    SECRET: secret,
     EXPIRES_IN: process.env.JWT_EXPIRES_IN || '7d',
-    REFRESH_SECRET: process.env.JWT_REFRESH_SECRET || 'your-refresh-token-secret',
+    REFRESH_SECRET: refreshSecret,
     REFRESH_EXPIRES_IN: process.env.JWT_REFRESH_EXPIRES_IN || '30d',
   },
 
@@ -36,6 +42,7 @@ export const env = {
     API_SECRET: process.env.CLOUDINARY_API_SECRET || '',
   },
 
+  RESUMABLE_UPLOADS: process.env.ENABLE_RESUMABLE_UPLOADS === 'true',
   R2: {
     ACCOUNT_ID: process.env.R2_ACCOUNT_ID || '',
     ENDPOINT: process.env.R2_ENDPOINT || '',
@@ -53,6 +60,8 @@ export const env = {
   },
 
   HLS: {
+    DELIVERY_PROFILE: process.env.HLS_DELIVERY_PROFILE === 'trial' ? 'trial' : 'standard',
+    PUBLIC_EDGE_CACHE: process.env.HLS_PUBLIC_EDGE_CACHE === 'true',
     RENDITIONS: (process.env.HLS_RENDITIONS || 'source,720p,480p')
       .split(',')
       .map((value) => value.trim())
@@ -103,7 +112,9 @@ export const env = {
     OPENAI_API_KEY: process.env.OPENAI_API_KEY || '',
   },
 
+  RANKING_PUBLIC_RESERVE: process.env.RANKING_PUBLIC_RESERVE === 'true',
   SOCKET: {
+    COMMITTED_RELAY: process.env.SOCKET_COMMITTED_RELAY === 'true',
     CORS_ORIGIN: process.env.SOCKET_CORS_ORIGIN || 'http://localhost:3000',
   },
 

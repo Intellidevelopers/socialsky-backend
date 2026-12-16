@@ -1,9 +1,10 @@
+import { getWorkerReport } from '../../jobs/services/worker-health.service';
 import mongoose from 'mongoose';
 import { cacheService } from '../services/cache.service';
 import { queueService } from '../queues/queue.service';
-import { getWorkerMetrics } from '../workers/worker.metrics';
 import { getApiRequestMetrics } from './api.metrics';
 import { getMongoQueryMetrics } from './mongo.metrics';
+import { getHomeMetrics } from '../../modules/ranking/home.metrics';
 import { getSocketMetrics } from './socket.metrics';
 import { getPlaybackTelemetryMetrics } from '../../modules/playback-telemetry/playback-telemetry.metrics';
 
@@ -17,16 +18,28 @@ export type OperationsMetricsSnapshot = {
   };
   cache: ReturnType<typeof cacheService.getMetrics>;
   queues: Awaited<ReturnType<typeof queueService.getMetrics>>;
-  workers: ReturnType<typeof getWorkerMetrics>;
+  workerHealth: Awaited<ReturnType<typeof getWorkerReport>>['workerHealth'];
+  workers: Awaited<ReturnType<typeof getWorkerReport>>['workers'];
   api: ReturnType<typeof getApiRequestMetrics>;
   sockets: ReturnType<typeof getSocketMetrics>;
+  home: ReturnType<typeof getHomeMetrics>;
   playback: ReturnType<typeof getPlaybackTelemetryMetrics>;
 };
 
-export const getOperationsMetricsSnapshot = async (): Promise<OperationsMetricsSnapshot> => {
+let inFlight: Promise<OperationsMetricsSnapshot> | undefined;
+
+// Both HTTP formats can share a concurrent collection. The next scrape after
+// completion or failure always rechecks the database and heartbeat freshness.
+export function getOperationsMetricsSnapshot() {
+  return inFlight ??= collectSnapshot().finally(() => { inFlight = undefined; });
+}
+
+async function collectSnapshot(): Promise<OperationsMetricsSnapshot> {
   const isDbReady = mongoose.connection.readyState === 1;
 
-  const queues = await queueService.getMetrics();
+  const [queues, report] = isDbReady ?
+    await Promise.all([queueService.getMetrics(), getWorkerReport()]) :
+    [{}, { workerHealth: { healthy: false, lastHeartbeatAt: null, staleAfterMs: 60000 }, workers: {} }];
 
   return {
     timestamp: new Date().toISOString(),
@@ -38,9 +51,10 @@ export const getOperationsMetricsSnapshot = async (): Promise<OperationsMetricsS
     },
     cache: cacheService.getMetrics(),
     queues,
-    workers: getWorkerMetrics(),
+    ...report,
     api: getApiRequestMetrics(),
     sockets: getSocketMetrics(),
+    home: getHomeMetrics(),
     playback: getPlaybackTelemetryMetrics(),
   };
-};
+}

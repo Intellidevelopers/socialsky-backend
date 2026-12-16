@@ -3,7 +3,7 @@ import Post from '../posts/posts.schema';
 import { Hashtag } from '../hashtags/hashtag.schema';
 import { RANKING_CONFIG } from './ranking.config';
 import { candidateService } from './candidate.service';
-import { eligibilityService } from './eligibility.service';
+import { feedPage } from './feed-page';
 import { featureService } from './feature.service';
 import { scoringService } from './scoring.service';
 import { diversityService } from './diversity.service';
@@ -24,80 +24,37 @@ export class HashtagRankingService {
     viewerContext: ViewerContext,
     cursor?: string,
     limit = 20,
-    includeDebug = false
+    includeDebug = false,
+    viewer?: Types.ObjectId
   ): Promise<RankedResponse & { hashtag: any }> {
     const normalizedTag = tag.trim().toLowerCase().replace(/^#/, '');
     const pageSize = Math.min(limit, 50);
-    const cacheKey = `ranking:hashtag:${normalizedTag}:${cursor || 'start'}:${pageSize}`;
-
-    const cached = await cacheService.getJson(cacheKey);
-    if (cached && !includeDebug) return cached as any;
-
-    const [hashtagDoc, rawCandidates] = await Promise.all([
-      Hashtag.findOne({ $or: [{ tag: normalizedTag }, { slug: normalizedTag }] }).lean(),
-      candidateService.getHashtagCandidates(normalizedTag, RANKING_CONFIG.candidateLimits.hashtag),
-    ]);
-
-    // Cursor-based filtering: exclude posts that appeared before cursor
-    let candidates = rawCandidates;
-    if (cursor) {
-      const cursorId = new Types.ObjectId(cursor);
-      candidates = rawCandidates.filter(
-        (p: any) => p._id.toString() > cursorId.toString()
-        || new Date(p.createdAt) < new Date((cursorId.getTimestamp()))
-      );
-      // Simple monotonic cursor: only posts older than cursor appear on next page
-      candidates = rawCandidates.filter(
-        (p: any) => p._id < cursorId
-      );
-    }
-
-    // Score all eligible candidates
-    const scored = candidates.map(post => {
-      const features = featureService.extractFeatures(post, viewerContext);
-      return scoringService.scoreHashtagCandidate(post, features, 1.0, includeDebug);
-    });
-
-    // Sort by final score descending
-    scored.sort((a, b) => b.finalScore - a.finalScore);
-
-    // Apply diversity controls
-    const diversified = diversityService.enforceCreatorDiversity(scored);
-    const finalDiversified = diversityService.enforceHashtagDiversity(diversified);
-
-    // Take requested page slice
-    const pageItems = finalDiversified.slice(0, pageSize + 1);
-    const hasMore = pageItems.length > pageSize;
-    const items = hasMore ? pageItems.slice(0, pageSize) : pageItems;
-
-    const lastItem = items[items.length - 1];
-    const nextCursor = hasMore && lastItem ? lastItem.post._id.toString() : null;
-
-    const responseItems = items.map(c => {
-      if (includeDebug && c.debugDetails) {
-        return { ...c.post, _rankingDebug: c.debugDetails };
-      }
-      return c.post;
-    });
-
-    const contentCount = (hashtagDoc?.postsCount || 0) + (hashtagDoc?.reelsCount || 0);
-    const result = {
-      hashtag: hashtagDoc ? {
-        ...hashtagDoc,
-        postsCount: contentCount,
-        postCount: contentCount,
-        totalPostsCount: contentCount,
-      } : null,
-      items: responseItems,
-      nextCursor,
-      hasMore,
+    const cacheKey = ['ranking:hashtag', viewerContext.userId, normalizedTag, pageSize].join(':');
+    // The public cursor is a post ID. Locate it in score order, never by
+    // comparing Mongo IDs against a list sorted by a different key.
+    const rank = async () => {
+      const [hashtag, candidates] = await Promise.all([
+        Hashtag.findOne({ $or: [{ tag: normalizedTag }, { slug: normalizedTag }] }).lean(),
+        candidateService.getHashtagCandidates(normalizedTag, RANKING_CONFIG.candidateLimits.hashtag),
+      ]);
+      const scored = candidates.map(post => scoringService.scoreHashtagCandidate(
+        post, featureService.extractFeatures(post, viewerContext), 1.0, includeDebug
+      ));
+      scored.sort((a, b) => b.finalScore - a.finalScore);
+      const ranked = diversityService.enforceHashtagDiversity(diversityService.enforceCreatorDiversity(scored));
+      const ids = [...new Set(ranked.map(item => String(item.post._id)))];
+      return { hashtag, ids };
     };
-
-    if (!includeDebug) {
-      await cacheService.setJson(cacheKey, result, RANKING_CONFIG.cacheTtl.hashtag);
+    const { hashtag, ids } = includeDebug ? await rank()
+      : await cacheService.getOrSet(cacheKey, rank, RANKING_CONFIG.cacheTtl.hashtag);
+    const start = cursor ? ids.indexOf(cursor) + 1 : 0;
+    const count = (hashtag?.postsCount || 0) + (hashtag?.reelsCount || 0);
+    const info = hashtag ? { ...hashtag, postsCount: count, postCount: count, totalPostsCount: count } : null;
+    if (cursor && start === 0) {
+      return { hashtag: info, items: [], hasMore: false, nextCursor: null, resetRequired: true };
     }
-
-    return result;
+    const { items, hasMore } = await feedPage(ids, start, pageSize, viewer);
+    return { hashtag: info, items, hasMore, nextCursor: hasMore && items.length ? String(items[items.length - 1]._id) : null };
   }
 
   /**

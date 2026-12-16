@@ -1,8 +1,6 @@
-export interface UpdatePrivacySettingsDTO {
-  privateAccount?: boolean;
-  readReceipts?: boolean;
-  profileDiscovery?: boolean;
-}
+import type { IPrivacySettings } from '../auth/auth.interface';
+
+export type UpdatePrivacySettingsDTO = Partial<IPrivacySettings>;
 
 export interface MuteWordDTO {
   word: string;

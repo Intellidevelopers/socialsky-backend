@@ -11,7 +11,11 @@ export const PLAYBACK_EVENT_TYPES = [
   'VIDEO_PLAYBACK_RESUMED',
   'VIDEO_PLAYBACK_COMPLETED',
   'VIDEO_PLAYBACK_ERROR',
+  'VIDEO_REPLAY',
+  'VIDEO_SESSION_ENDED',
 ] as const;
+
+export const PLAYBACK_OUTCOMES = ['completed', 'skipped', 'before_frame', 'background', 'error'] as const;
 
 export type PlaybackEventType = (typeof PLAYBACK_EVENT_TYPES)[number];
 
@@ -21,6 +25,8 @@ export interface PlaybackTelemetryInput {
   sessionId?: string;
   eventId?: string;
   playbackPositionMs?: number;
+  watchDurationMs?: number;
+  outcome?: (typeof PLAYBACK_OUTCOMES)[number];
   durationMs?: number;
   startupLatencyMs?: number;
   bufferDurationMs?: number;
@@ -45,6 +51,8 @@ export interface IPlaybackTelemetry {
   sessionId?: string;
   eventId?: string;
   playbackPositionMs?: number;
+  watchDurationMs?: number;
+  outcome?: (typeof PLAYBACK_OUTCOMES)[number];
   durationMs?: number;
   startupLatencyMs?: number;
   bufferDurationMs?: number;
@@ -59,6 +67,7 @@ export interface IPlaybackTelemetry {
   playerState?: string;
   metadata?: Record<string, unknown>;
   occurredAt: Date;
+  expiresAt?: Date;
   createdAt?: Date;
   updatedAt?: Date;
 }

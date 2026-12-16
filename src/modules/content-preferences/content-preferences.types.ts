@@ -1,4 +1,6 @@
 export interface UpdateContentPreferencesDTO {
+  exploreRegion?: string | null;
+  exploreLanguage?: string | null;
   restrictedMode?: boolean;
   autoCaptions?: boolean;
   muteOnOpen?: boolean;

@@ -22,24 +22,3 @@ export const getWalletTransactions = async (req: Request, res: Response, next: N
     next(error);
   }
 };
-
-export const initiateWalletFunding = async (req: Request, res: Response, next: NextFunction) => {
-  try {
-    const userId = (req as any).user?.id;
-    const result = await WalletService.initiateWalletFunding(userId, req.body);
-    res.status(200).json({ status: 'success', data: result });
-  } catch (error) {
-    next(error);
-  }
-};
-
-export const verifyWalletFunding = async (req: Request, res: Response, next: NextFunction) => {
-  try {
-    const userId = (req as any).user?.id;
-    const { reference } = req.params;
-    const result = await WalletService.verifyWalletFunding(userId, reference as string);
-    res.status(200).json({ status: 'success', data: result });
-  } catch (error) {
-    next(error);
-  }
-};

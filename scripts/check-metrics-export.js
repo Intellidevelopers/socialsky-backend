@@ -3,6 +3,7 @@
 const fs = require('fs');
 const path = require('path');
 
+const smokeRequest = require('./smoke-request');
 const argValue = (name, fallback = '') => {
   const inline = process.argv.find((arg) => arg.startsWith(`--${name}=`));
   if (inline) return inline.slice(name.length + 3);
@@ -29,12 +30,19 @@ const requiredSeries = [
 
 const run = async () => {
   const startedAt = performance.now();
-  const response = await fetch(`${baseUrl}/metrics`, {
+  const response = await smokeRequest(`${baseUrl}/metrics`, {
     headers: { Accept: 'text/plain' },
   });
   const body = await response.text();
   const contentType = response.headers.get('content-type') || '';
-  const missingSeries = requiredSeries.filter((name) => !body.includes(name));
+  // HELP and TYPE declarations alone do not demonstrate an actual sample.
+  const samples = body.split(/\r?\n/).filter(line =>
+    /^[a-zA-Z_:][\w:]*(?:\{.*\})?\s+-?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?$/.test(line));
+  const missingSeries = requiredSeries.filter(name =>
+    !samples.some(line => line.startsWith(name + '{') || line.startsWith(name + ' ')));
+  if (!samples.some(line => line.startsWith('socialsky_queue_jobs{') && line.includes('state="dead"'))) {
+    missingSeries.push('socialsky_queue_jobs{state="dead"}');
+  }
   const latencyMs = Math.round(performance.now() - startedAt);
 
   const report = {

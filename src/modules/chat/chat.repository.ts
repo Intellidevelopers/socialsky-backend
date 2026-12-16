@@ -1,4 +1,7 @@
-import { Types } from 'mongoose';
+import mongoose, { ClientSession, Types } from 'mongoose';
+import { env } from '../../config/env';
+import { NotFoundError } from '../../shared/errors/app-error';
+import { messageView } from './message-view';
 import { Chat, Message } from './chat.schema';
 import { IChat, IMessage } from './chat.interface';
 import { ChatQueryDto, MessageQueryDto } from './chat.types';
@@ -19,12 +22,7 @@ export class ChatRepository {
     return Chat.findOne({
       participants: { $all: participants, $size: participants.length },
       isDeleted: false,
-    });
-  }
-
-  async createChat(participants: Types.ObjectId[]): Promise<IChat> {
-    const chat = new Chat({ participants });
-    return chat.save();
+    }).sort({ pairKey: -1, lastMessage: -1, _id: -1 });
   }
 
   async getChats(userId: Types.ObjectId, query: ChatQueryDto) {
@@ -32,6 +30,7 @@ export class ChatRepository {
     const cursor = decodeKeysetCursor(query.cursor);
     const filter = {
       participants: userId,
+      requestState: { $in: [null, 'accepted'] as const },
       isDeleted: false,
       deletedFor: { $ne: userId },
       ...buildDescendingKeysetFilter('updatedAt', cursor),
@@ -41,7 +40,7 @@ export class ChatRepository {
       .populate('participants', USER_SELECT)
       .populate({
         path: 'lastMessage',
-        match: { deletedFor: { $ne: userId } },
+        match: { isDeleted: false, deletedFor: { $ne: userId } },
         populate: { path: 'sender', select: USER_SELECT },
       })
       .sort({ updatedAt: -1, _id: -1 })
@@ -50,36 +49,34 @@ export class ChatRepository {
     const hasNextPage = rows.length > limit;
     const chats = rows.slice(0, limit);
 
-    // For each chat, if the globally lastMessage was deleted for THIS user,
-    // find the next most recent message that IS visible to them.
-    const enrichedChats = await Promise.all(
-      chats.map(async (chat: any) => {
-        if (!chat.lastMessage) {
-          const actualLastMessage = await Message.findOne({
-            chat: chat._id,
-            isDeleted: false,
-            deletedFor: { $ne: userId },
-          })
-            .populate('sender', USER_SELECT)
-            .sort({ createdAt: -1, _id: -1 })
-            .lean();
-          
-          return { ...chat, lastMessage: actualLastMessage };
-        }
-        return chat;
-      })
-    );
+    // Bound each per-chat seek to the first visible message, using the same
+    // compound index as message pages. One aggregation plus one sender batch.
+    const missing = chats.filter(chat => !chat.lastMessage).map(chat => chat._id);
+    const fallback = missing.length ? await Chat.aggregate([
+      { $match: { _id: { $in: missing }, participants: userId, isDeleted: false, deletedFor: { $ne: userId } } },
+      { $lookup: {
+        from: Message.collection.name, localField: '_id', foreignField: 'chat', as: 'latest',
+        pipeline: [
+          { $match: { isDeleted: false, deletedFor: { $ne: userId } } },
+          { $sort: { createdAt: -1, _id: -1 } },
+          { $limit: 1 },
+        ],
+      } },
+      { $unwind: '$latest' },
+      { $replaceWith: '$latest' },
+    ]) : [];
+    if (fallback.length) {
+      await Message.populate(fallback, { path: 'sender', select: USER_SELECT, options: { lean: true } });
+    }
+    const byChat = new Map(fallback.map(row => [String(row.chat), row]));
+    const enrichedChats = chats.map((chat: any) => chat.lastMessage ? chat
+      : { ...chat, lastMessage: byChat.get(String(chat._id)) || null });
 
-    const total = cursor ? null : await Chat.countDocuments({
-      participants: userId,
-      isDeleted: false,
-      deletedFor: { $ne: userId },
-    });
     const nextCursor = hasNextPage && chats.length > 0
       ? encodeKeysetCursor(chats[chats.length - 1], 'updatedAt')
       : null;
 
-    return { chats: enrichedChats, total, pageInfo: { limit, nextCursor, hasNextPage, hasPrevPage: !!cursor } };
+    return { chats: enrichedChats.filter(chat => chat.lastMessage || chat.requestState === 'accepted'), pageInfo: { limit, nextCursor, hasNextPage, hasPrevPage: !!cursor } };
   }
 
   async getMessages(chatId: Types.ObjectId, userId: Types.ObjectId, query: MessageQueryDto) {
@@ -93,10 +90,11 @@ export class ChatRepository {
     };
 
     const rows = await Message.find(filter)
+      .select('+tempId')
       .populate('sender', USER_SELECT)
       .populate({
         path: 'replyTo',
-        match: { deletedFor: { $ne: userId } },
+        match: { isDeleted: false, deletedFor: { $ne: userId } },
         populate: { path: 'sender', select: USER_SELECT },
       })
       .populate({
@@ -109,32 +107,28 @@ export class ChatRepository {
     const hasNextPage = rows.length > limit;
     const messages = rows.slice(0, limit);
 
-    const total = cursor ? null : await Message.countDocuments({
-      chat: chatId,
-      isDeleted: false,
-      deletedFor: { $ne: userId },
-    });
     const nextCursor = hasNextPage && messages.length > 0
       ? encodeKeysetCursor(messages[messages.length - 1], 'createdAt')
       : null;
 
-    return { messages, total, pageInfo: { limit, nextCursor, hasNextPage, hasPrevPage: !!cursor } };
+    return { messages, pageInfo: { limit, nextCursor, hasNextPage, hasPrevPage: !!cursor } };
   }
 
   async saveMessage(data: Partial<IMessage>): Promise<IMessage> {
-    const message = new Message(data);
-    await message.save();
-    
-    // Update last message in chat and clear deletedFor list
-    await Chat.findByIdAndUpdate(data.chat, {
-      $set: { 
-        lastMessage: message._id,
-        updatedAt: new Date(),
-        deletedFor: [] 
-      }
-    });
-
-    return message;
+    const write = async (session?: ClientSession) => {
+      const message = new Message(data);
+      await message.save({ session });
+      const chat = await Chat.findOneAndUpdate(
+        { _id: data.chat, isDeleted: false },
+        { $set: { lastMessage: message._id, updatedAt: new Date(), deletedFor: [] } },
+        { session, projection: { _id: 1 } },
+      );
+      if (!chat) throw new NotFoundError('Chat unavailable');
+      return message;
+    };
+    // A stream reader must never see a half-written send, including the
+    // previous deletedFor list. Only the opt-in path requires transactions.
+    return env.SOCKET.COMMITTED_RELAY ? mongoose.connection.transaction(write) : write();
   }
 
   async deleteMessage(messageId: Types.ObjectId, userId: Types.ObjectId): Promise<boolean> {
@@ -142,11 +136,11 @@ export class ChatRepository {
       { _id: messageId, sender: userId },
       { $set: { isDeleted: true } }
     );
-    
+
     if (result.modifiedCount > 0) {
       await this.updateLastMessage(messageId);
     }
-    
+
     return result.modifiedCount > 0;
   }
 
@@ -155,11 +149,11 @@ export class ChatRepository {
       { _id: messageId },
       { $addToSet: { deletedFor: userId } }
     );
-    
+
     if (result.modifiedCount > 0) {
       await this.updateLastMessage(messageId);
     }
-    
+
     return result.modifiedCount > 0;
   }
 
@@ -288,34 +282,29 @@ export class ChatRepository {
     return result.modifiedCount > 0;
   }
 
-  async markMessagesAsRead(chatId: Types.ObjectId, userId: Types.ObjectId): Promise<void> {
+  async markMessagesAsRead(chatId: Types.ObjectId, userId: Types.ObjectId, receipts = true, ids?: Types.ObjectId[]): Promise<void> {
     await Message.updateMany(
-      { chat: chatId, sender: { $ne: userId }, readBy: { $ne: userId } },
-      { 
+      { chat: chatId, sender: { $ne: userId }, readBy: { $ne: userId }, deletedFor: { $ne: userId }, isDeleted: false, ...(ids && { _id: { $in: ids } }) },
+      {
         $addToSet: { readBy: userId },
-        $set: { seenAt: new Date() }
+        ...(receipts ? { $set: { seenAt: new Date() } } : {})
       }
     );
   }
 
-  async markMessageAsSeen(messageId: Types.ObjectId, userId: Types.ObjectId): Promise<IMessage | null> {
+  async markMessageAsSeen(messageId: Types.ObjectId, userId: Types.ObjectId, receipts = true): Promise<IMessage | null> {
     return Message.findOneAndUpdate(
-      { _id: messageId, sender: { $ne: userId } },
-      { 
+      { _id: messageId, sender: { $ne: userId }, isDeleted: false, deletedFor: { $ne: userId } },
+      {
         $addToSet: { readBy: userId },
-        $set: { seenAt: new Date() } 
+        ...(receipts ? { $set: { seenAt: new Date() } } : {})
       },
       { returnDocument: 'after' }
     ).populate('sender', USER_SELECT);
   }
 
   async getUnreadCount(chatId: Types.ObjectId, userId: Types.ObjectId): Promise<number> {
-    return Message.countDocuments({
-      chat: chatId,
-      sender: { $ne: userId },
-      readBy: { $ne: userId },
-      isDeleted: false,
-    });
+    return (await this.getUnreadCountsByChatIds([chatId], userId)).get(String(chatId)) || 0;
   }
 
   /**
@@ -335,19 +324,23 @@ export class ChatRepository {
           chat: { $in: chatIds },
           sender: { $ne: userId },
           readBy: { $ne: userId },
+          deletedFor: { $ne: userId },
           isDeleted: false,
         },
       },
       {
         $group: {
-          _id: '$chat',
+          _id: { chat: '$chat', shareType: '$metadata.shareType', shareTargetId: '$metadata.shareTargetId' },
           count: { $sum: 1 },
         },
       },
     ]);
 
-    for (const r of results) {
-      unreadMap.set(r._id.toString(), r.count);
+    const view = await messageView(userId, results.map(row => ({ metadata: row._id })));
+    for (const row of results) {
+      if (!view.allowed({ metadata: row._id })) continue;
+      const chatId = String(row._id.chat);
+      unreadMap.set(chatId, (unreadMap.get(chatId) || 0) + row.count);
     }
 
     return unreadMap;

@@ -1,6 +1,7 @@
 import { Types } from 'mongoose';
 
 export interface AddToWatchHistoryDTO {
+  eventId?: string;
   postId: string;
   progress?: number;       // Progress fraction (0.0 - 1.0) or seconds
   watchedSeconds?: number; // Actual seconds watched (for totalWatchTimeSeconds accumulation)

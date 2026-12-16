@@ -149,8 +149,8 @@ export const submitCampaignForReview = async (
   }
 
   return CampaignsRepository.updateCampaign(campaignId, {
-    status: 'active',
-    reviewStatus: 'approved',
+    status: 'pending_review',
+    reviewStatus: 'pending',
   });
 };
 
@@ -324,7 +324,7 @@ export const submitCreativeForReview = async (
   creativeId: string
 ) => {
   return updateAdCreative(userId, creativeId, {
-    moderationStatus: 'approved',
-    status: 'active',
+    moderationStatus: 'pending_review',
+    status: 'draft',
   });
 };

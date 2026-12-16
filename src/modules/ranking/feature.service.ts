@@ -27,11 +27,11 @@ export class FeatureService {
     const watchScore = 0.60 * watchRatio + 0.40 * completionRatio;
 
     // 2. Bayesian Smoothed Engagement Rate
-    const likes = Array.isArray(post.likes) ? post.likes.length : 0;
-    const comments = Array.isArray(post.comments)
+    const likes = post.likesCount ?? post.likes?.length ?? 0;
+    const comments = post.commentsCount ?? (Array.isArray(post.comments)
       ? post.comments.filter((c: any) => !c.isDeleted).length
-      : 0;
-    const bookmarks = Array.isArray(post.bookmarks) ? post.bookmarks.length : 0;
+      : 0);
+    const bookmarks = post.bookmarksCount ?? post.bookmarks?.length ?? 0;
     const shares = post.sharesCount || 0;
 
     const weightedInteractions = likes * 1.0 + comments * 2.0 + bookmarks * 2.5 + shares * 3.5;
@@ -51,7 +51,9 @@ export class FeatureService {
 
     // 5. Relationship Affinity Score
     const authorIdStr = post.user?._id?.toString() || post.user?.toString();
-    const isFollowed = context.followingIds.some(id => id.toString() === authorIdStr);
+    // Contexts are request-local and immutable for the lifetime of a rank pass.
+    context.followingSet ??= new Set(context.followingIds.map(String));
+    const isFollowed = context.followingSet.has(authorIdStr);
     const hasRecentlyWatchedAuthor = context.recentWatchedAuthorIds?.includes(authorIdStr) ?? false;
 
     // Explicit binary follow signal (spec #8)
@@ -76,7 +78,7 @@ export class FeatureService {
     const interestScore = Math.min(matchedInterests.length * 0.35, 1.0);
 
     // 8. Negative Signals Dampener
-    const notInterestedCount = Array.isArray(post.notInterestedBy) ? post.notInterestedBy.length : 0;
+    const notInterestedCount = post.notInterestedCount ?? post.notInterestedBy?.length ?? 0;
     const negativePenalty = Math.min(
       notInterestedCount * RANKING_CONFIG.penalties.notInterested,
       RANKING_CONFIG.penalties.maxNegativeDampening

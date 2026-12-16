@@ -1,3 +1,4 @@
+import { ValidationError } from '../../../shared/errors/app-error';
 import { Request, Response, NextFunction } from 'express';
 import * as CampaignsService from './campaigns.service';
 
@@ -5,7 +6,7 @@ import * as CampaignsService from './campaigns.service';
 export const createCampaign = async (req: Request, res: Response, next: NextFunction) => {
   try {
     const userId = (req as any).user?.id;
-    const campaign = await CampaignsService.createCampaign(userId, req.body);
+    const campaign = await CampaignsService.createCampaign(userId, campaignFields(req.body));
     res.status(201).json({ status: 'success', data: campaign });
   } catch (error) {
     next(error);
@@ -40,7 +41,7 @@ export const updateCampaign = async (req: Request, res: Response, next: NextFunc
   try {
     const userId = (req as any).user?.id;
     const { campaignId } = req.params;
-    const campaign = await CampaignsService.updateCampaign(userId, campaignId as string, req.body);
+    const campaign = await CampaignsService.updateCampaign(userId, campaignId as string, { ...campaignFields(req.body), status: 'draft', reviewStatus: 'not_submitted' });
     res.status(200).json({ status: 'success', data: campaign });
   } catch (error) {
     next(error);
@@ -85,7 +86,7 @@ export const createAdGroup = async (req: Request, res: Response, next: NextFunct
   try {
     const userId = (req as any).user?.id;
     const { campaignId } = req.params;
-    const adGroup = await CampaignsService.createAdGroup(userId, campaignId as string, req.body);
+    const adGroup = await CampaignsService.createAdGroup(userId, campaignId as string, adGroupFields(req.body));
     res.status(201).json({ status: 'success', data: adGroup });
   } catch (error) {
     next(error);
@@ -107,7 +108,7 @@ export const updateAdGroup = async (req: Request, res: Response, next: NextFunct
   try {
     const userId = (req as any).user?.id;
     const { adGroupId } = req.params;
-    const adGroup = await CampaignsService.updateAdGroup(userId, adGroupId as string, req.body);
+    const adGroup = await CampaignsService.updateAdGroup(userId, adGroupId as string, adGroupFields(req.body));
     res.status(200).json({ status: 'success', data: adGroup });
   } catch (error) {
     next(error);
@@ -119,7 +120,7 @@ export const createAdCreative = async (req: Request, res: Response, next: NextFu
   try {
     const userId = (req as any).user?.id;
     const { adGroupId } = req.params;
-    const creative = await CampaignsService.createAdCreative(userId, adGroupId as string, req.body);
+    const creative = await CampaignsService.createAdCreative(userId, adGroupId as string, adCreativeFields(req.body));
     res.status(201).json({ status: 'success', data: creative });
   } catch (error) {
     next(error);
@@ -141,7 +142,7 @@ export const updateAdCreative = async (req: Request, res: Response, next: NextFu
   try {
     const userId = (req as any).user?.id;
     const { creativeId } = req.params;
-    const creative = await CampaignsService.updateAdCreative(userId, creativeId as string, req.body);
+    const creative = await CampaignsService.updateAdCreative(userId, creativeId as string, { ...adCreativeFields(req.body), status: 'draft', moderationStatus: 'pending_review' });
     res.status(200).json({ status: 'success', data: creative });
   } catch (error) {
     next(error);
@@ -157,4 +158,28 @@ export const submitCreativeForReview = async (req: Request, res: Response, next:
   } catch (error) {
     next(error);
   }
+};
+
+const campaignFields = (input: any) => {
+  const allowed = 'name objective budgetType totalBudget dailyBudget startDate endDate'.split(' ');
+  if (!input || Object.keys(input).some(key => !allowed.includes(key))) {
+    throw new ValidationError('Unexpected Campaign field');
+  }
+  return input;
+};
+
+const adGroupFields = (input: any) => {
+  const allowed = 'name placements targeting budgetType dailyBudget lifetimeBudget bidStrategy billingEvent pacing startDate endDate'.split(' ');
+  if (!input || Object.keys(input).some(key => !allowed.includes(key))) {
+    throw new ValidationError('Unexpected AdGroup field');
+  }
+  return input;
+};
+
+const adCreativeFields = (input: any) => {
+  const allowed = 'creativeType placementType mediaUrl thumbnailUrl caption headline ctaLabel destinationUrl deepLink durationSec aspectRatio'.split(' ');
+  if (!input || Object.keys(input).some(key => !allowed.includes(key))) {
+    throw new ValidationError('Unexpected AdCreative field');
+  }
+  return input;
 };

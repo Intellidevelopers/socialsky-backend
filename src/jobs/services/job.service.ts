@@ -1,4 +1,4 @@
-import { Types, UpdateQuery } from 'mongoose';
+import { ClientSession, Types, UpdateQuery } from 'mongoose';
 import { env } from '../../config/env';
 import {
   ALL_JOB_QUEUES,
@@ -12,11 +12,16 @@ import {
   CreateJobOptions,
   JobPayload,
   JobRecord,
+  JobRecordWithId,
   JOB_STATUSES,
   JobStatus,
 } from '../types/job.types';
 import { buildClaimFilter, buildClaimSort } from './job.claim.service';
-import { calculateRetryDelayMs, normalizeJobError, shouldRetryJob } from './job.retry.service';
+import { calculateRetryDelayMs, LeaseLostError, normalizeJobError, PermanentJobError, shouldRetryJob } from './job.retry.service';
+
+const currentLease = (_id: Types.ObjectId | string, lockedBy: string) => ({
+  _id, lockedBy, status: JOB_STATUSES.PROCESSING, lockExpiresAt: { $gt: new Date() },
+});
 
 type QueueMetrics = {
   pending: number;
@@ -81,7 +86,8 @@ export class JobService {
       completedAt: null,
       failedAt: null,
       lastError: null,
-      dedupeKey: options.dedupeKey ?? null,
+      // Sparse unique indexes index explicit nulls. Omit the field entirely.
+      ...(options.dedupeKey ? { dedupeKey: options.dedupeKey } : {}),
       metadata: options.metadata ?? {},
       expiresAt: null,
       createdAt: now,
@@ -89,9 +95,17 @@ export class JobService {
     };
 
     try {
-      return await JobModel.create(record);
+      if (options.session && options.dedupeKey) {
+        // A duplicate-key exception aborts the entire caller transaction.
+        return await JobModel.findOneAndUpdate(
+          { dedupeKey: options.dedupeKey },
+          { $setOnInsert: record },
+          { upsert: true, session: options.session, returnDocument: 'after', timestamps: false }
+        ).orFail();
+      }
+      return await new JobModel(record).save({ session: options.session });
     } catch (error) {
-      if (options.dedupeKey && isDuplicateKeyError(error)) {
+      if (!options.session && options.dedupeKey && isDuplicateKeyError(error)) {
         const existing = await JobModel.findOne({ dedupeKey: options.dedupeKey }).exec();
         if (existing) return existing;
       }
@@ -123,14 +137,52 @@ export class JobService {
     }).exec();
   }
 
+  // Keep external I/O outside these short transactions. Writing to the claim
+  // here makes a concurrent reclaim conflict with any post state change.
+  async withLease<T>(job: JobRecordWithId, work: (session: ClientSession) => Promise<T>): Promise<T> {
+    if (!job.lockedBy) throw new LeaseLostError();
+    const owner = job.lockedBy;
+    return JobModel.db.transaction(async (session) => {
+      // Check at commit time so a lease expiring during a slow database
+      // operation rolls back the entire unit, including a retry enqueue.
+      const value = await work(session);
+      const result = await JobModel.updateOne(
+        { ...currentLease(job._id, owner), attempts: job.attempts },
+        { $set: { heartbeatAt: new Date() } }, { session }
+      );
+      if (result.matchedCount !== 1) throw new LeaseLostError();
+      return value;
+    });
+  }
+
+  async checkpoint(job: JobRecordWithId, metadata: Record<string, unknown>, session?: ClientSession): Promise<void> {
+    if (!job.lockedBy) throw new LeaseLostError();
+    const result = await JobModel.updateOne(
+      { ...currentLease(job._id, job.lockedBy), attempts: job.attempts },
+      { $set: { metadata: { ...job.metadata, ...metadata } } },
+      { session }
+    );
+    if (result.matchedCount !== 1) throw new LeaseLostError();
+  }
+
+  async expireExhaustedClaims(): Promise<number> {
+    const now = new Date();
+    const result = await JobModel.updateMany({
+      status: JOB_STATUSES.PROCESSING,
+      lockExpiresAt: { $lte: now },
+      $expr: { $gte: ['$attempts', '$maxAttempts'] },
+    }, {
+      $set: { status: JOB_STATUSES.DEAD, failedAt: now, expiresAt: terminalExpiresAt(),
+        lastError: 'Lease expired during final attempt' },
+      $unset: { lockedAt: '', lockExpiresAt: '', lockedBy: '', heartbeatAt: '' },
+    });
+    return result.modifiedCount;
+  }
+
   async completeJob(jobId: Types.ObjectId | string, workerId: string): Promise<boolean> {
     const now = new Date();
     const result = await JobModel.updateOne(
-      {
-        _id: jobId,
-        lockedBy: workerId,
-        status: JOB_STATUSES.PROCESSING,
-      },
+      currentLease(jobId, workerId),
       {
         $set: {
           status: JOB_STATUSES.COMPLETED,
@@ -150,17 +202,13 @@ export class JobService {
   }
 
   async failJob(jobId: Types.ObjectId | string, workerId: string, error: unknown): Promise<JobStatus | null> {
-    const job = await JobModel.findOne({
-      _id: jobId,
-      lockedBy: workerId,
-      status: JOB_STATUSES.PROCESSING,
-    }).exec();
+    const job = await JobModel.findOne(currentLease(jobId, workerId)).exec();
 
     if (!job) return null;
 
     const now = new Date();
     const lastError = normalizeJobError(error);
-    const shouldRetry = shouldRetryJob(job.attempts, job.maxAttempts);
+    const shouldRetry = !(error instanceof PermanentJobError) && shouldRetryJob(job.attempts, job.maxAttempts);
     const nextStatus = shouldRetry ? JOB_STATUSES.PENDING : JOB_STATUSES.DEAD;
     const retryDelayMs = calculateRetryDelayMs(
       job.attempts,
@@ -184,26 +232,18 @@ export class JobService {
       },
     };
 
-    await JobModel.updateOne(
-      {
-        _id: jobId,
-        lockedBy: workerId,
-        status: JOB_STATUSES.PROCESSING,
-      },
+    const result = await JobModel.updateOne(
+      { ...currentLease(jobId, workerId), attempts: job.attempts },
       update
     );
 
-    return nextStatus;
+    return result.modifiedCount === 1 ? nextStatus : null;
   }
 
   async heartbeat(jobId: Types.ObjectId | string, workerId: string, leaseMs: number): Promise<boolean> {
     const now = new Date();
     const result = await JobModel.updateOne(
-      {
-        _id: jobId,
-        lockedBy: workerId,
-        status: JOB_STATUSES.PROCESSING,
-      },
+      currentLease(jobId, workerId),
       {
         $set: {
           heartbeatAt: now,
@@ -212,7 +252,7 @@ export class JobService {
       }
     );
 
-    return result.modifiedCount === 1;
+    return result.matchedCount === 1;
   }
 
   async getMetrics(): Promise<QueueMetricMap> {
@@ -237,95 +277,46 @@ export class JobService {
       };
     }
 
-    type CountRow = {
-      _id: {
-        queue: string;
-        status: JobStatus;
-      };
-      count: number;
-    };
-
-    const counts = await JobModel.aggregate<CountRow>([
-      {
-        $group: {
-          _id: {
-            queue: '$queue',
-            status: '$status',
-          },
-          count: { $sum: 1 },
-        },
+    // One pass over the same catalog previously scanned for totals, instead
+    // of five further round trips per queue. Report no provider error text.
+    const rows = await JobModel.aggregate<{
+      _id: { queue: string; status: JobStatus }; count: number; waiting: number;
+      oldest: Date | null; locked: Date | null;
+      latest: { at: Date; id: unknown; type: string; attempts: number };
+    }>([{
+      $group: {
+        _id: { queue: '$queue', status: '$status' },
+        count: { $sum: 1 },
+        waiting: { $sum: { $cond: [{ $lte: ['$availableAt', now] }, 1, 0] } },
+        oldest: { $min: '$availableAt' },
+        locked: { $min: '$lockedAt' },
+        latest: { $max: { at: { $ifNull: ['$failedAt', '$updatedAt'] }, id: '$_id', type: '$type', attempts: '$attempts' } },
       },
-    ]);
+    }]).option({ maxTimeMS: 3000 });
 
-    for (const row of counts) {
-      const queueMetric = metrics[row._id.queue] ?? {
-        pending: 0,
-        processing: 0,
-        completed: 0,
-        failed: 0,
-        dead: 0,
-        waiting: 0,
-        active: 0,
-        delayed: 0,
-        paused: 0,
-        repeatable: 0,
-        oldestWaitingAgeMs: null,
-        oldestActiveAgeMs: null,
-        latestFailed: null,
+    for (const row of rows) {
+      const { status, queue } = row._id;
+      const metric = metrics[queue] ??= {
+        pending: 0, processing: 0, completed: 0, failed: 0, dead: 0,
+        waiting: 0, active: 0, delayed: 0, paused: 0, repeatable: 0,
+        oldestWaitingAgeMs: null, oldestActiveAgeMs: null, latestFailed: null,
       };
-
-      queueMetric[row._id.status] = row.count;
-      metrics[row._id.queue] = queueMetric;
+      metric[status] = row.count;
+      if (status === JOB_STATUSES.PENDING) {
+        metric.waiting = row.waiting;
+        metric.delayed = row.count - row.waiting;
+        if (row.waiting && row.oldest) metric.oldestWaitingAgeMs = now.getTime() - row.oldest.getTime();
+      } else if (status === JOB_STATUSES.PROCESSING) {
+        metric.active = row.count;
+        if (row.locked) metric.oldestActiveAgeMs = now.getTime() - row.locked.getTime();
+      } else if ((status === JOB_STATUSES.FAILED || status === JOB_STATUSES.DEAD) && row.latest.at &&
+                 (!metric.latestFailed || row.latest.at.toISOString() > String(metric.latestFailed.finishedAt))) {
+        metric.latestFailed = {
+          id: String(row.latest.id), name: row.latest.type, attemptsMade: row.latest.attempts,
+          failedReason: null, finishedAt: row.latest.at.toISOString(),
+        };
+      }
     }
-
-    await Promise.all(
-      Object.keys(metrics).map(async (queue) => {
-        const queueMetric = metrics[queue];
-        const readyPendingFilter: Record<string, unknown> = {
-          queue,
-          status: JOB_STATUSES.PENDING,
-          availableAt: { $lte: now },
-        };
-        const delayedFilter: Record<string, unknown> = {
-          queue,
-          status: JOB_STATUSES.PENDING,
-          availableAt: { $gt: now },
-        };
-
-        const [waiting, delayed, oldestWaiting, oldestActive, latestFailed] = await Promise.all([
-          JobModel.countDocuments(readyPendingFilter),
-          JobModel.countDocuments(delayedFilter),
-          JobModel.findOne(readyPendingFilter).sort({ availableAt: 1, createdAt: 1 }).select('availableAt createdAt').lean(),
-          JobModel.findOne({ queue, status: JOB_STATUSES.PROCESSING }).sort({ lockedAt: 1 }).select('lockedAt').lean(),
-          JobModel.findOne({ queue, status: { $in: [JOB_STATUSES.FAILED, JOB_STATUSES.DEAD] } })
-            .sort({ failedAt: -1, updatedAt: -1 })
-            .select('type attempts lastError failedAt updatedAt')
-            .lean(),
-        ]);
-
-        queueMetric.waiting = waiting;
-        queueMetric.delayed = delayed;
-        queueMetric.active = queueMetric.processing;
-        queueMetric.oldestWaitingAgeMs = oldestWaiting?.availableAt
-          ? now.getTime() - new Date(oldestWaiting.availableAt).getTime()
-          : null;
-        queueMetric.oldestActiveAgeMs = oldestActive?.lockedAt
-          ? now.getTime() - new Date(oldestActive.lockedAt).getTime()
-          : null;
-        queueMetric.latestFailed = latestFailed?._id
-          ? {
-              id: latestFailed._id.toString(),
-              name: String(latestFailed.type),
-              attemptsMade: Number(latestFailed.attempts || 0),
-              failedReason: latestFailed.lastError ?? null,
-              finishedAt: latestFailed.failedAt
-                ? new Date(latestFailed.failedAt).toISOString()
-                : new Date(latestFailed.updatedAt).toISOString(),
-            }
-          : null;
-      })
-    );
-
     return metrics;
   }
 }

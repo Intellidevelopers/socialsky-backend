@@ -34,16 +34,12 @@ export const errorHandler = (
   err: unknown,
   req: Request,
   res: Response,
-  _next: NextFunction
+  next: NextFunction
 ) => {
-  if ((err as any)?.message === 'Request aborted' || req.destroyed) {
-    logger.warn('request aborted before response completed', {
-      requestId: (req as any).requestId,
-      method: req.method,
-      route: req.originalUrl,
-    });
-    return;
-  }
+  // An IncomingMessage is normally destroyed after express.json consumes it.
+  // Only the response/socket tells us whether we can still reply.
+  if (res.destroyed || res.writableEnded || req.socket?.destroyed || (req.aborted && !req.complete)) return;
+  if (res.headersSent) return next(err);
 
   const normalized = normalizeError(err);
   const rejectedFields = describeRejections(normalized.details);
@@ -52,17 +48,15 @@ export const errorHandler = (
     logger.error('request failed', {
       requestId: (req as any).requestId,
       method: req.method,
-      route: req.originalUrl,
+      route: req.route?.path || 'unmatched',
       statusCode: normalized.statusCode,
       code: normalized.code,
-      error: normalized.message,
-      stack: normalized.stack,
     });
   } else {
     logger.warn('request rejected', {
       requestId: (req as any).requestId,
       method: req.method,
-      route: req.originalUrl,
+      route: req.route?.path || 'unmatched',
       statusCode: normalized.statusCode,
       code: normalized.code,
       error: normalized.message,

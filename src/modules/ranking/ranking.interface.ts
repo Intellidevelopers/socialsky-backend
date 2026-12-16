@@ -36,6 +36,7 @@ export interface ViewerContext {
   userId: Types.ObjectId;
   interests: string[];
   followingIds: Types.ObjectId[];
+  followingSet?: ReadonlySet<string>;
   blockedUserIds: Types.ObjectId[];
   recentWatchedPostIds?: string[];
   recentWatchedAuthorIds?: string[];
@@ -58,6 +59,7 @@ export interface RankedResponse {
   items: any[];
   nextCursor: string | null;
   hasMore: boolean;
+  resetRequired?: true;
 }
 
 export interface TrendingHashtagResult {

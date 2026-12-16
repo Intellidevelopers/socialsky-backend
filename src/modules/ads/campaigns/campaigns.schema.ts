@@ -29,12 +29,12 @@ const adCampaignSchema = new Schema<IAdCampaign>(
         'out_of_budget',
         'ended',
       ],
-      default: 'active',
+      default: 'draft',
     },
     reviewStatus: {
       type: String,
       enum: ['not_submitted', 'pending', 'approved', 'rejected', 'changes_requested'],
-      default: 'approved',
+      default: 'not_submitted',
     },
     reviewNotes: { type: String, default: null },
     createdBy: { type: Schema.Types.ObjectId, ref: 'User', required: true },
@@ -55,7 +55,7 @@ const adGroupSchema = new Schema<IAdGroup>(
     status: {
       type: String,
       enum: ['draft', 'active', 'paused', 'archived'],
-      default: 'active',
+      default: 'draft',
     },
     targeting: {
       countries: { type: [String], default: [] },
@@ -126,17 +126,19 @@ const adCreativeSchema = new Schema<IAdCreative>(
     moderationStatus: {
       type: String,
       enum: ['pending_review', 'approved', 'rejected', 'changes_requested'],
-      default: 'approved',
+      default: 'pending_review',
     },
     moderationNotes: { type: String, default: null },
     status: {
       type: String,
       enum: ['draft', 'ready', 'active', 'paused', 'archived'],
-      default: 'active',
+      default: 'draft',
     },
   },
   { timestamps: true }
 );
+
+adCampaignSchema.index({ advertiserId: 1, _id: -1 });
 
 export const AdCampaign = mongoose.model<IAdCampaign>('AdCampaign', adCampaignSchema);
 export const AdGroup = mongoose.model<IAdGroup>('AdGroup', adGroupSchema);

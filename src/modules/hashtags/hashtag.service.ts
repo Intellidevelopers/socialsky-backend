@@ -124,7 +124,9 @@ export class HashtagService {
       tag,
       viewerContext,
       cursor,
-      pageSize
+      pageSize,
+      false,
+      viewerId
     );
   }
 

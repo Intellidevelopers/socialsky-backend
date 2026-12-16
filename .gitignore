@@ -5,3 +5,5 @@ logs/
 uploads/
 *.log
 .DS_Store
+
+.test-dist-*/

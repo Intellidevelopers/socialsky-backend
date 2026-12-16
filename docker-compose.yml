@@ -1,52 +1,91 @@
-version: '3.8'
+# Development only. The database has no host port, and the API binds to loopback.
+x-service: &service
+  image: kruviq-api:local
+  build:
+    context: .
+    dockerfile: docker/Dockerfile
+  env_file:
+    - path: .env
+      required: false
+  depends_on:
+    mongodb:
+      condition: service_healthy
+  init: true
+  restart: unless-stopped
+  stop_grace_period: 40s
+  security_opt: ["no-new-privileges:true"]
+  cap_drop: [ALL]
+
+x-runtime: &runtime
+  NODE_ENV: development
+  DB_URI: mongodb://mongodb:27017/socialsky?replicaSet=rs0
+  JOB_SYSTEM: mongodb
+  FFMPEG_PATH: /usr/bin/ffmpeg
+  FFPROBE_PATH: /usr/bin/ffprobe
 
 services:
   app:
-    build:
-      context: .
-      dockerfile: docker/Dockerfile
+    <<: *service
     ports:
-      - "8080:8080"
+      - "127.0.0.1:8080:8080"
     environment:
-      - NODE_ENV=development
-      - PORT=8080
-      - DB_URI=mongodb://mongodb:27017/socialsky?replicaSet=rs0
-      - JOB_SYSTEM=mongodb
-    depends_on:
-      - mongodb
-    restart: unless-stopped
+      <<: *runtime
+      HOST: 0.0.0.0
+      PORT: 8080
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8080/health').then(r => process.exit(r.ok ? 0 : 1))"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
 
   worker:
-    build:
-      context: .
-      dockerfile: docker/Dockerfile
-    command: npm run worker
+    <<: *service
+    command: ["node", "dist/worker.js"]
     environment:
-      - NODE_ENV=development
-      - DB_URI=mongodb://mongodb:27017/socialsky?replicaSet=rs0
-      - JOB_SYSTEM=mongodb
-      - JOB_MEDIA_CONCURRENCY=1
-      - JOB_NOTIFICATION_CONCURRENCY=20
-    depends_on:
-      - mongodb
-    restart: unless-stopped
+      <<: *runtime
+      JOB_MEDIA_CONCURRENCY: 1
+      JOB_NOTIFICATION_CONCURRENCY: 20
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - >-
+          const mongo = require('mongoose');
+          mongo.connect(process.env.DB_URI, {autoIndex:false,autoCreate:false,serverSelectionTimeoutMS:3000})
+            .then(() => require('./dist/jobs/services/worker-health.service').getWorkerHealth())
+            .then(health => process.exit(health.healthy ? 0 : 1))
+            .catch(() => process.exit(1))
+      interval: 20s
+      timeout: 8s
+      retries: 3
+      start_period: 15s
 
   mongodb:
-    image: mongo:latest
+    image: mongo:8.0@sha256:a41c17abd625b1417858c7c316906cf295f219a8d2fa19340b96be04b3233908
     command: ["mongod", "--replSet", "rs0", "--bind_ip_all"]
-    ports:
-      - "27017:27017"
     volumes:
       - mongodb_data:/data/db
     restart: unless-stopped
+    healthcheck:
+      # Initialize only a fresh replica set. Never reconfigure existing members.
+      test:
+        - CMD
+        - mongosh
+        - --quiet
+        - --eval
+        - >-
+          try { rs.status() }
+          catch (e) {
+            if (e.code !== 94) throw e;
+            rs.initiate({_id:'rs0',members:[{_id:0,host:'mongodb:27017'}]})
+          }
+          quit(db.hello().isWritablePrimary && db.hello().setName === 'rs0' ? 0 : 1)
+      interval: 5s
+      timeout: 10s
+      retries: 12
+      start_period: 10s
 
-  mongo-init:
-    image: mongo:latest
-    depends_on:
-      - mongodb
-    restart: "no"
-    command: >
-      mongosh --host mongodb:27017 --eval
-      "try { rs.status() } catch (e) { rs.initiate({_id:'rs0',members:[{_id:0,host:'mongodb:27017'}]}) }"
 volumes:
   mongodb_data:

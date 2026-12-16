@@ -1,11 +1,15 @@
-import fs from 'fs/promises';
-import path from 'path';
-import os from 'os';
-import ffmpeg from 'fluent-ffmpeg';
-import { storageService } from './storage.service';
+import { VideoEdit, MAX_INPUT_MS, validVideoEdit } from '../../modules/posts/video-edit';
+import { execFile } from 'node:child_process';
+import { createWriteStream } from 'node:fs';
+import fs from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import { pipeline } from 'node:stream/promises';
+import { promisify } from 'node:util';
 import { env } from '../../config/env';
+import { storageService } from './storage.service';
+import { VIDEO_SECONDS, VIDEO_BYTES as MAX_BYTES } from './media-ingress';
 import logger from '../logger';
-import { normalizeMediaDuration } from '../utils/media-duration';
 
 export interface HlsProcessingResult {
   playbackUrl: string;
@@ -16,375 +20,326 @@ export interface HlsProcessingResult {
   previewUrl: string | null;
 }
 
+export type DeliveryProfile = 'standard' | 'trial';
 export interface HlsProcessingOptions {
+  videoEdit?: VideoEdit;
+  profile?: DeliveryProfile;
+  publicCacheEligible?: () => Promise<boolean>;
+  onEncodeCpu?: (seconds: number) => void;
   soundUrl?: string | null;
   soundVolume?: number;
   originalAudioVolume?: number;
-  textOverlays?: any[];
+  textOverlays?: unknown[];
+  contentType?: string;
+  signal?: AbortSignal;
 }
 
-type SourceMetadata = {
-  width: number;
-  height: number;
-  duration: number | null;
-  bitrate: number | null;
+type Stream = {
+  codec_type: string;
+  codec_name: string;
+  width?: number;
+  height?: number;
+  duration?: string;
+  nb_read_packets?: string;
+  disposition?: { attached_pic?: number };
+  side_data_list?: Array<{ rotation?: number }>;
 };
-
-type RenditionPreset = {
-  name: string;
-  landscapeWidth: number;
-  landscapeHeight: number;
-  bandwidth: number;
+type Probe = {
+  streams: Stream[];
+  format: { format_name: string; duration?: string; tags?: { major_brand?: string } };
 };
+type Rendition = { name: string; width: number; height: number; bandwidth: number };
+type Audio = { hasAudio: boolean; input: string[]; mapping: string[] };
 
-type HlsRendition = {
-  name: string;
-  width: number;
-  height: number;
-  bandwidth: number;
-};
+export class InvalidVideoError extends Error {}
 
-const renditionPresets: RenditionPreset[] = [
-  { name: '2160p', landscapeWidth: 3840, landscapeHeight: 2160, bandwidth: 20000000 },
-  { name: '1440p', landscapeWidth: 2560, landscapeHeight: 1440, bandwidth: 12000000 },
-  { name: '1080p', landscapeWidth: 1920, landscapeHeight: 1080, bandwidth: 8000000 },
-  { name: '720p', landscapeWidth: 1280, landscapeHeight: 720, bandwidth: 5000000 },
-  { name: '480p', landscapeWidth: 854, landscapeHeight: 480, bandwidth: 2500000 },
-  { name: '360p', landscapeWidth: 640, landscapeHeight: 360, bandwidth: 1200000 },
-  { name: '240p', landscapeWidth: 426, landscapeHeight: 240, bandwidth: 600000 },
+const execute = promisify(execFile);
+const presets: [string, number, number, number][] = [
+  ['2160p', 3840, 2160, 20000000],
+  ['1440p', 2560, 1440, 12000000],
+  ['1080p', 1920, 1080, 8000000],
+  ['720p', 1280, 720, 5000000],
+  ['480p', 854, 480, 2500000],
+  ['360p', 640, 360, 1200000],
+  ['240p', 426, 240, 600000],
 ];
 
-if (env.HLS.FFMPEG_PATH) {
-  ffmpeg.setFfmpegPath(env.HLS.FFMPEG_PATH);
+// Fetch once per job. FFmpeg only reads local files, so retries or multiple
+// renditions can't see different versions of the object or log a signed URL.
+async function localInput(url: string, target: string, signal?: AbortSignal) {
+  if (path.isAbsolute(url)) {
+    if ((await fs.stat(url)).size > MAX_BYTES) throw new InvalidVideoError('Media exceeds 100 MiB');
+    return url;
+  }
+  if (!url.startsWith('https://')) throw new InvalidVideoError('Expected HTTPS media');
+  const timeout = AbortSignal.timeout(120_000);
+  const response = await fetch(url, { signal: signal ? AbortSignal.any([signal, timeout]) : timeout });
+  if (!response.ok || !response.body) throw new Error(`Media read failed (${response.status})`);
+  if (Number(response.headers.get('content-length')) > MAX_BYTES) {
+    await response.body.cancel();
+    throw new InvalidVideoError('Media exceeds 100 MiB');
+  }
+
+  async function* limited() {
+    let size = 0;
+    for await (const chunk of response.body!) {
+      size += chunk.byteLength;
+      if (size > MAX_BYTES) throw new InvalidVideoError('Media exceeds 100 MiB');
+      yield chunk;
+    }
+  }
+  await pipeline(limited(), createWriteStream(target), { signal });
+  return target;
 }
 
-if (env.HLS.FFPROBE_PATH) {
-  ffmpeg.setFfprobePath(env.HLS.FFPROBE_PATH);
+const probe = async (file: string, variant: boolean, signal?: AbortSignal): Promise<Probe> => {
+  const { stdout } = await execute(env.HLS.FFPROBE_PATH || 'ffprobe', [
+    '-v', 'error', '-protocol_whitelist', 'file',
+    ...(variant ? ['-count_packets'] : ['-format_whitelist', 'mov,mp4,m4a,3gp,3g2,mj2,avi,matroska,webm']),
+    '-show_streams', '-show_format', '-of', 'json', file,
+  ], { windowsHide: true, timeout: 60_000, signal });
+  return JSON.parse(stdout);
+};
+
+const run = async (cwd: string, args: string[], signal?: AbortSignal, cpu?: (seconds: number) => void) => {
+  const { stderr } = await execute(env.HLS.FFMPEG_PATH || 'ffmpeg', [
+    '-nostdin', '-hide_banner', ...(cpu ? ['-v', 'info', '-benchmark', '-nostats'] : ['-v', 'error']), '-xerror', '-y', '-protocol_whitelist', 'file', ...args,
+  ], { cwd, windowsHide: true, timeout: 300_000, signal });
+  const sample = cpu && stderr.match(/utime=([\d.]+)s stime=([\d.]+)s/);
+  if (sample && cpu) cpu(Number(sample[1]) + Number(sample[2]));
+};
+
+function sourceMetadata(info: Probe, declared?: string, edit?: VideoEdit) {
+  const video = info.streams.find(stream => stream.codec_type === 'video' && !stream.disposition?.attached_pic);
+  if (!video?.width || !video.height) throw new InvalidVideoError('Missing video stream');
+  const container = info.format.format_name.split(',')[0];
+  const mime = container === 'mov'
+    ? (info.format.tags?.major_brand?.trim() === 'qt' ? 'video/quicktime' : 'video/mp4')
+    : container === 'avi' ? 'video/x-msvideo' : container === 'matroska' ? 'video/webm' : undefined;
+  if (!mime || (declared && declared !== mime)) throw new InvalidVideoError('Video type mismatch');
+
+  const inputDuration = Number(info.format.duration);
+  const maxInput = edit ? MAX_INPUT_MS / 1000 : VIDEO_SECONDS;
+  if (!Number.isFinite(inputDuration) || inputDuration <= 0 || inputDuration > maxInput ||
+    info.streams.some(stream => Number(stream.duration) > maxInput)) {
+    throw new InvalidVideoError('A video must be at most ' + maxInput + ' seconds');
+  }
+  if (edit && (!validVideoEdit(edit) || edit.endMs > Math.round(inputDuration * 1000) ||
+    (Number(video.duration) > 0 && edit.endMs > Math.round(Number(video.duration) * 1000) + 50))) {
+    throw new InvalidVideoError('Selected clip is outside the video');
+  }
+  const duration = edit ? (edit.endMs - edit.startMs) / 1000 : inputDuration;
+  const rotation = video.side_data_list?.find(item => item.rotation != null)?.rotation || 0;
+  const portraitRotation = Math.abs(rotation) % 180 === 90;
+  return {
+    duration,
+    width: portraitRotation ? video.height : video.width,
+    height: portraitRotation ? video.width : video.height,
+    originalAudio: info.streams.some(stream => stream.codec_type === 'audio'),
+  };
+}
+
+const trialRates: Record<string, number> = { '720p': 3500000, '480p': 1500000, '360p': 800000, '240p': 400000 };
+function renditions(width: number, height: number, trial: boolean) {
+  const even = (value: number) => Math.max(2, Math.round(value / 2) * 2);
+  const longEdge = Math.max(width, height);
+  const bandwidth = presets.find(([, w]) => longEdge >= w)?.[3] ?? 600000;
+  const output: Rendition[] = [{ name: 'source', width: even(width), height: even(height), bandwidth }];
+  for (const [name, long, short, bandwidth] of presets) {
+    if (trial ? !trialRates[name] : !env.HLS.RENDITIONS.includes(name)) continue;
+    const scale = Math.min(long / longEdge, short / Math.min(width, height));
+    if (scale >= 1) continue;
+    const w = even(scale * width);
+    const h = even(scale * height);
+    if (!output.some(item => item.width === w && item.height === h)) {
+      output.push({ name, width: w, height: h, bandwidth: trial ? trialRates[name] : bandwidth });
+    }
+  }
+  return output;
+}
+
+async function audioMapping(
+  dir: string, originalAudio: boolean, duration: number, options: HlsProcessingOptions
+): Promise<Audio> {
+  const original = options.originalAudioVolume ?? 1;
+  const music = options.soundVolume ?? 1;
+  if (![original, music].every(value => Number.isFinite(value) && value >= 0 && value <= 1)) {
+    throw new InvalidVideoError('Invalid audio volume');
+  }
+  const useOriginal = originalAudio && original > 0;
+  if (!options.soundUrl || music === 0) {
+    return useOriginal
+      ? { hasAudio: true, input: [], mapping: ['-map', '0:a:0', '-af', `volume=${original}`] }
+      : { hasAudio: false, input: [], mapping: ['-an'] };
+  }
+  const track = await localInput(options.soundUrl, path.join(dir, 'music'), options.signal);
+  const selected = `[1:a:0]atrim=duration=${duration},asetpts=PTS-STARTPTS,volume=${music}`;
+  const filter = useOriginal
+    ? `${selected}[song];[0:a:0]volume=${original}[orig];[orig][song]amix=inputs=2:duration=longest:normalize=0[aout]`
+    : `${selected}[aout]`;
+  return {
+    hasAudio: true,
+    input: ['-protocol_whitelist', 'file', '-format_whitelist', 'aac,mp3,mov,mp4,m4a,3gp,3g2,mj2,ogg,wav,flac,matroska,webm', '-stream_loop', '-1', '-i', track],
+    mapping: ['-filter_complex', filter, '-map', '[aout]'],
+  };
+}
+
+// This parser is deliberately limited to our flat, numbered fMP4 VOD output.
+// A bad reference must abort the entire generation before the first upload.
+export async function validateVariant(dir: string, name: string) {
+  const playlist = await fs.readFile(path.join(dir, name + '.m3u8'), 'utf8');
+  const lines = playlist.trim().split(/\r?\n/);
+  const init = name + '-init.mp4';
+  const segments = lines.filter(line => line && !line.startsWith('#'));
+  const maps = lines.filter(line => line.includes('URI='));
+  if (lines[0] !== '#EXTM3U' || lines[lines.length - 1] !== '#EXT-X-ENDLIST' ||
+    !segments.length || maps.length !== 1 || maps[0] !== `#EXT-X-MAP:URI="${init}"` ||
+    segments.some((segment, i) => segment !== `${name}-${String(i).padStart(5, '0')}.m4s`)) {
+    throw new Error('Invalid HLS playlist');
+  }
+  const files = [init, ...segments];
+  for (const file of files) {
+    const stat = await fs.stat(path.join(dir, file));
+    if (!stat.isFile() || !stat.size) throw new Error('Empty HLS asset');
+  }
+  return files;
+}
+
+async function generateVariant(
+  dir: string, file: string, rendition: Rendition, audio: Audio, trial: boolean, options: HlsProcessingOptions
+) {
+  const { signal, onEncodeCpu } = options;
+  const { name, width, height, bandwidth } = rendition;
+  const interval = trial ? 2 : env.HLS.SEGMENT_SECONDS;
+  const audioRate = trial ? 96000 : 160000;
+  const playlist = name + '.m3u8';
+  await run(dir, [
+    ...(options.videoEdit ? ['-ss', String(options.videoEdit.startMs / 1000)] : []),
+    '-i', file, ...audio.input, '-map', '0:V:0', ...audio.mapping,
+    ...(options.videoEdit ? ['-t', String((options.videoEdit.endMs - options.videoEdit.startMs) / 1000)] : []),
+    '-c:v', 'libx264', '-preset', env.HLS.FFMPEG_PRESET, '-profile:v', 'high',
+    '-crf', String(env.HLS.FFMPEG_CRF), '-vf', `scale=${width}:${height},setsar=1`, '-pix_fmt', 'yuv420p',
+    '-maxrate', String(bandwidth), '-bufsize', String(bandwidth * 2),
+    '-force_key_frames', 'expr:gte(t,n_forced*' + interval + ')', '-sc_threshold', '0', '-flags', '+cgop',
+    ...(audio.hasAudio ? ['-c:a', 'aac', '-b:a', String(audioRate)] : []),
+    '-hls_time', String(interval), '-hls_playlist_type', 'vod', '-hls_segment_type', 'fmp4',
+    '-hls_fmp4_init_filename', name + '-init.mp4', '-hls_segment_filename', name + '-%05d.m4s', playlist,
+  ], signal, onEncodeCpu);
+
+  const files = await validateVariant(dir, name);
+  const manifest = await fs.readFile(path.join(dir, playlist), 'utf8');
+  const intervals = Array.from(manifest.matchAll(/^#EXTINF:([\d.]+),/gm), match => Number(match[1]));
+  if (intervals.length !== files.length - 1 || intervals.some(n => !Number.isFinite(n) || n <= 0)) {
+    throw new Error('Invalid HLS timing');
+  }
+  let peak = 0;
+  if (trial) {
+    for (const [index, seconds] of intervals.entries()) {
+      const segment = await fs.stat(path.join(dir, files[index + 1]));
+      peak = Math.max(peak, Math.ceil(segment.size * 8 / seconds));
+    }
+  }
+  const advertised = trial ? peak : bandwidth + (audio.hasAudio ? audioRate : 0);
+  const media = await probe(path.join(dir, playlist), true, signal);
+  const video = media.streams.find(stream => stream.codec_name === 'h264');
+  const sound = media.streams.find(stream => stream.codec_type === 'audio');
+  if (!video || video.width !== width || video.height !== height || !(Number(video.nb_read_packets) > 0) ||
+    (audio.hasAudio ? sound?.codec_name !== 'aac' || !(Number(sound.nb_read_packets) > 0) : !!sound)) {
+    throw new Error('HLS rendition failed stream validation');
+  }
+
+  // Read AVC profile, constraints and level from the encoded initialization segment.
+  const init = await fs.readFile(path.join(dir, files[0]));
+  const index = init.indexOf('avcC');
+  if (index < 0 || index + 8 > init.length) throw new Error('Missing AVC configuration');
+  const codecs = 'avc1.' + init.toString('hex', index + 5, index + 8) + (audio.hasAudio ? ',mp4a.40.2' : '');
+  return {
+    files,
+    playlist,
+    intervals, advertised,
+    descriptor: `#EXT-X-STREAM-INF:BANDWIDTH=${advertised},RESOLUTION=${width}x${height},CODECS="${codecs}"`,
+  };
+}
+
+function contentType(file: string) {
+  if (file.endsWith('.m3u8')) return 'application/vnd.apple.mpegurl';
+  if (file.endsWith('.webp')) return 'image/webp';
+  return file.endsWith('.mp4') ? 'video/mp4' : 'video/iso.segment';
 }
 
 export class HlsService {
   async processToHls(
     sourceUrl: string,
     outputPrefix: string,
-    options?: HlsProcessingOptions
+    options: HlsProcessingOptions = {}
   ): Promise<HlsProcessingResult> {
-    const workDir = await fs.mkdtemp(path.join(os.tmpdir(), 'socialsky-hls-'));
-    const startedAt = Date.now();
-    let completed = false;
-
+    const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'kruviq-hls-'));
+    const { signal } = options;
+    const key = (file: string) => `${outputPrefix}/${file}`;
+    const url = (file: string) => storageService.publicUrl(key(file));
     try {
-      const source = await this.probeSource(sourceUrl);
-      const activeRenditions = this.resolveRenditions(source);
-      logger.info(
-        `HLS processing started for ${outputPrefix} with source ${source.width}x${source.height} and renditions: ${activeRenditions.map((r) => r.name).join(', ')}`
-      );
-
-      for (const rendition of activeRenditions) {
-        await this.generateVariant(sourceUrl, workDir, rendition, options);
+      const file = await localInput(sourceUrl, path.join(dir, 'source'), signal);
+      const info = await probe(file, false, signal).catch((error: NodeJS.ErrnoException) => {
+        if (typeof error.code === 'number') throw new InvalidVideoError('Unreadable or unsupported video');
+        throw error;
+      });
+      const source = sourceMetadata(info, options.contentType, options.videoEdit);
+      const trial = (options.profile ?? env.HLS.DELIVERY_PROFILE) === 'trial';
+      const active = renditions(source.width, source.height, trial);
+      let timeline: number[] | undefined;
+      const audio = await audioMapping(dir, source.originalAudio, source.duration, options);
+      const master = ['#EXTM3U', '#EXT-X-VERSION:7', '#EXT-X-INDEPENDENT-SEGMENTS'];
+      const assets: string[] = [];
+      const playlists: string[] = [];
+      for (const rendition of active) {
+        const variant = await generateVariant(dir, file, rendition, audio, trial, options);
+        timeline ??= variant.intervals;
+        if (timeline.length !== variant.intervals.length || timeline.some((n, i) => Math.abs(n - variant.intervals[i]) > 0.05)) {
+          throw new Error('Inconsistent HLS segment boundaries');
+        }
+        rendition.bandwidth = variant.advertised;
+        master.push(variant.descriptor, variant.playlist);
+        assets.push(...variant.files);
+        playlists.push(variant.playlist);
       }
 
-      await this.generateThumbnails(sourceUrl, workDir);
-      const previewUrl = await this.generatePreviewClip(sourceUrl, workDir, outputPrefix);
+      // Reuse the validated mix, including mute settings, from the first frame.
+      await run(dir, [
+        '-i', playlists[0], '-map', '0:v:0', '-map', '0:a:0?', '-t', '3',
+        '-vf', 'scale=min(iw\\,480):-2', '-c:v', 'libx264', '-preset', 'veryfast', '-c:a', 'aac',
+        '-movflags', '+faststart', 'preview.mp4',
+      ], signal, options.onEncodeCpu);
+      const thumbnails = [['small.webp', 240], ['medium.webp', 480], ['large.webp', 720]] as const;
+      await run(dir, [
+        ...(options.videoEdit ? ['-ss', String(options.videoEdit.coverMs / 1000)] : []),
+        '-i', file, ...thumbnails.flatMap(([filename, width]) =>
+          ['-map', '0:V:0', '-frames:v', '1', '-vf', `scale=min(iw\\,${width}):-2`, filename]),
+      ], signal, options.onEncodeCpu);
+      assets.push('preview.mp4', ...thumbnails.map(([filename]) => filename));
+      await fs.writeFile(path.join(dir, 'master.m3u8'), master.join('\n') + '\n');
 
-      const master = this.createMasterPlaylist(outputPrefix, activeRenditions);
-      await fs.writeFile(path.join(workDir, 'master.m3u8'), master);
-
-      const files = await fs.readdir(workDir);
-      const uploadedKeys: string[] = [];
-      logger.info(`Uploading ${files.length} HLS assets for ${outputPrefix}`);
-
-      for (const file of files) {
-        const key = `${outputPrefix}/${file}`;
-        const contentType = this.contentTypeFor(file);
-        const cacheControl = file.endsWith('.m3u8')
-          ? env.CDN.PLAYLIST_CACHE_CONTROL
-          : env.CDN.ASSET_CACHE_CONTROL;
-
-        const buffer = await fs.readFile(path.join(workDir, file));
-        await storageService.uploadBuffer(key, buffer, contentType, cacheControl);
-        uploadedKeys.push(key);
+      const shared = await options.publicCacheEligible?.();
+      for (const name of [...assets, ...playlists, 'master.m3u8']) {
+        signal?.throwIfAborted();
+        const buffer = await fs.readFile(path.join(dir, name));
+        if (!buffer.length) throw new Error('Empty HLS output');
+        const cache = !shared ? 'private,no-store' : name.endsWith('.m3u8') ? env.CDN.PLAYLIST_CACHE_CONTROL : env.CDN.ASSET_CACHE_CONTROL;
+        await storageService.uploadBuffer(key(name), buffer, contentType(name), cache);
       }
-
-      completed = true;
-
+      logger.info('Validated HLS generation uploaded', { outputPrefix, variants: active.length });
       return {
-        playbackUrl: storageService.publicUrl(`${outputPrefix}/master.m3u8`),
-        playbackKey: `${outputPrefix}/master.m3u8`,
-        thumbnailUrl: uploadedKeys.includes(`${outputPrefix}/large.webp`)
-          ? storageService.publicUrl(`${outputPrefix}/large.webp`)
-          : null,
+        playbackUrl: url('master.m3u8'),
+        playbackKey: key('master.m3u8'),
+        thumbnailUrl: url('large.webp'),
         duration: source.duration,
-        variants: activeRenditions.map((rendition) => ({
-          resolution: rendition.name,
-          bandwidth: rendition.bandwidth,
-          url: storageService.publicUrl(`${outputPrefix}/${rendition.name}.m3u8`),
+        variants: active.map(({ name, bandwidth }) => ({
+          resolution: name, bandwidth, url: url(name + '.m3u8'),
         })),
-        previewUrl,
+        previewUrl: url('preview.mp4'),
       };
     } finally {
-      await fs.rm(workDir, { recursive: true, force: true });
-      const seconds = Math.round((Date.now() - startedAt) / 1000);
-      if (completed) {
-        logger.info(`HLS processing finished for ${outputPrefix} in ${seconds}s`);
-      } else {
-        logger.error(`HLS processing aborted for ${outputPrefix} after ${seconds}s`);
-      }
+      await fs.rm(dir, { recursive: true, force: true, maxRetries: 3 });
     }
-  }
-
-  private generateVariant(
-    sourceUrl: string,
-    workDir: string,
-    rendition: HlsRendition,
-    options?: HlsProcessingOptions
-  ): Promise<void> {
-    return new Promise((resolve, reject) => {
-      const stderrLines: string[] = [];
-      const segmentPattern = path.join(workDir, `${rendition.name}-%05d.m4s`);
-      const initFile = `${rendition.name}-init.mp4`;
-      
-      const isSource = rendition.name === 'source';
-      const hasSound = Boolean(options?.soundUrl);
-      
-      let command = ffmpeg(sourceUrl);
-
-      if (hasSound && options?.soundUrl) {
-        command = command.input(options.soundUrl);
-      }
-
-      command = command.outputOptions([
-        '-g 96',
-        '-sc_threshold 0',
-        `-hls_time ${env.HLS.SEGMENT_SECONDS}`,
-        '-hls_playlist_type vod',
-        '-hls_segment_type fmp4',
-        `-hls_fmp4_init_filename ${initFile}`,
-        `-hls_segment_filename ${segmentPattern}`,
-        '-movflags +faststart',
-      ]);
-      
-      // Encode video variant with H.264 and AAC for universal mobile compatibility
-        // Encode video variant
-        command = command
-          .videoCodec('libx264')
-          .audioCodec('aac')
-          .outputOptions([
-            `-preset ${env.HLS.FFMPEG_PRESET}`,
-            '-profile:v high',
-            '-level 4.1',
-            `-crf ${env.HLS.FFMPEG_CRF}`,
-            `-vf scale=${rendition.width}:${rendition.height}:force_original_aspect_ratio=decrease:force_divisible_by=2,setsar=1`,
-            '-pix_fmt yuv420p',
-            `-b:v ${Math.round(rendition.bandwidth / 1000)}k`,
-            `-maxrate ${Math.round((rendition.bandwidth * 1.15) / 1000)}k`,
-            `-bufsize ${Math.round((rendition.bandwidth * 2) / 1000)}k`,
-            '-b:a 160k',
-          ]);
-
-        if (hasSound) {
-          const origVol = options?.originalAudioVolume ?? 1.0;
-          const soundVol = options?.soundVolume ?? 1.0;
-          // Mix original audio and selected track, duration matched to video
-          command = command.complexFilter([
-            `[0:a]volume=${origVol}[a0]`,
-            `[1:a]volume=${soundVol}[a1]`,
-            `[a0][a1]amix=inputs=2:duration=first:dropout_transition=2[aout]`,
-          ], 'aout');
-        }
-
-      command
-        .output(path.join(workDir, `${rendition.name}.m3u8`))
-        .on('end', async () => {
-          await this.normalizeVariantPlaylist(workDir, rendition.name);
-          resolve();
-        })
-        .on('stderr', (line: string) => {
-          stderrLines.push(line);
-          if (stderrLines.length > 20) stderrLines.shift();
-        })
-        .on('error', (error: Error) => {
-          logger.error(`FFmpeg ${rendition.name} stderr:\n${stderrLines.join('\n')}`);
-          reject(new Error(`HLS ${rendition.name} failed: ${error.message}`));
-        })
-        .run();
-    });
-  }
-
-  private createMasterPlaylist(outputPrefix: string, activeRenditions: HlsRendition[]): string {
-    const lines = ['#EXTM3U', '#EXT-X-VERSION:7', '#EXT-X-INDEPENDENT-SEGMENTS'];
-
-    for (const rendition of activeRenditions) {
-      lines.push(
-        `#EXT-X-STREAM-INF:BANDWIDTH=${rendition.bandwidth},AVERAGE-BANDWIDTH=${Math.round(rendition.bandwidth * 0.85)},RESOLUTION=${rendition.width}x${rendition.height},CODECS="avc1.640029,mp4a.40.2"`,
-        `${rendition.name}.m3u8`
-      );
-    }
-
-    return `${lines.join('\n')}\n`;
-  }
-
-  private probeSource(sourceUrl: string): Promise<SourceMetadata> {
-    return new Promise((resolve, reject) => {
-      ffmpeg.ffprobe(sourceUrl, (error, metadata) => {
-        if (error) return reject(new Error(`Could not probe video source: ${error.message}`));
-
-        const stream = metadata.streams.find((item) => item.codec_type === 'video');
-        const width = Number(stream?.width) || 0;
-        const height = Number(stream?.height) || 0;
-        if (!width || !height) {
-          return reject(new Error('Could not determine video source dimensions'));
-        }
-        const duration = normalizeMediaDuration(metadata.format?.duration);
-
-        resolve({
-          width,
-          height,
-          duration: duration === null ? null : Math.round(duration),
-          bitrate: metadata.format?.bit_rate ? Number(metadata.format.bit_rate) : null,
-        });
-      });
-    });
-  }
-
-  private resolveRenditions(source: SourceMetadata): HlsRendition[] {
-    const enabled = new Set(env.HLS.RENDITIONS);
-    const isPortrait = source.height > source.width;
-    const sourceLongEdge = Math.max(source.width, source.height);
-
-    const renditions: HlsRendition[] = [];
-    // Always add source first (so it's the default quality in the playlist)
-    renditions.push({
-      name: 'source',
-      width: source.width,
-      height: source.height,
-      bandwidth: this.sourceBandwidth(source),
-    });
-
-    for (const preset of renditionPresets) {
-      if (!enabled.has(preset.name)) continue;
-
-      const width = isPortrait ? preset.landscapeHeight : preset.landscapeWidth;
-      const height = isPortrait ? preset.landscapeWidth : preset.landscapeHeight;
-      const targetLongEdge = Math.max(width, height);
-      if (targetLongEdge > sourceLongEdge) continue;
-
-      renditions.push({ name: preset.name, width, height, bandwidth: preset.bandwidth });
-    }
-
-    if (renditions.length > 0) return renditions;
-
-    const fallback = renditionPresets.find((preset) => Math.max(preset.landscapeWidth, preset.landscapeHeight) <= sourceLongEdge);
-    if (fallback) {
-      return [{
-        name: fallback.name,
-        width: isPortrait ? fallback.landscapeHeight : fallback.landscapeWidth,
-        height: isPortrait ? fallback.landscapeWidth : fallback.landscapeHeight,
-        bandwidth: fallback.bandwidth,
-      }];
-    }
-
-    return [{ name: 'source', width: source.width, height: source.height, bandwidth: this.sourceBandwidth(source) }];
-  }
-
-  private sourceBandwidth(source: SourceMetadata): number {
-    const sourceBitrate = source.bitrate || 0;
-    const longEdge = Math.max(source.width, source.height);
-    const target =
-      longEdge >= 3840 ? 25000000 :
-        longEdge >= 2560 ? 14000000 :
-          longEdge >= 1920 ? 10000000 :
-            longEdge >= 1280 ? 6500000 :
-              longEdge >= 854 ? 3500000 :
-                1800000;
-
-    // For original quality, use the actual source bitrate without capping!
-    return Math.max(target, sourceBitrate);
-  }
-
-  private contentTypeFor(file: string) {
-    if (file.endsWith('.m3u8')) return 'application/vnd.apple.mpegurl';
-    if (file.endsWith('.webp')) return 'image/webp';
-    if (file.endsWith('.mp4')) return 'video/mp4';
-    if (file.endsWith('.m4s')) return 'video/iso.segment';
-    return 'application/octet-stream';
-  }
-
-  private async normalizeVariantPlaylist(workDir: string, renditionName: string) {
-    const playlistPath = path.join(workDir, `${renditionName}.m3u8`);
-    const playlist = await fs.readFile(playlistPath, 'utf8');
-    const normalized = playlist
-      .split(workDir.replace(/\\/g, '/')).join('')
-      .split(workDir).join('')
-      .replace(/^[\\/]/gm, '');
-    await fs.writeFile(playlistPath, normalized);
-  }
-
-  private generateThumbnails(sourceUrl: string, workDir: string): Promise<void> {
-    const thumbnails = [
-      { filename: 'small.webp', size: '240x?' },
-      { filename: 'medium.webp', size: '480x?' },
-      { filename: 'large.webp', size: '720x?' },
-    ];
-
-    return Promise.all(
-      thumbnails.map(
-        (thumbnail) =>
-          new Promise<void>((resolve, reject) => {
-            ffmpeg(sourceUrl)
-              .screenshots({
-                timestamps: ['1'],
-                filename: thumbnail.filename,
-                folder: workDir,
-                size: thumbnail.size,
-              })
-              .on('end', () => resolve())
-              .on('error', (error: Error) =>
-                reject(new Error(`Thumbnail ${thumbnail.filename} failed: ${error.message}`))
-              );
-          })
-      )
-    ).then(() => undefined);
-  }
-
-  private generatePreviewClip(
-    sourceUrl: string,
-    workDir: string,
-    outputPrefix: string
-  ): Promise<string | null> {
-    return new Promise((resolve) => {
-      const outputPath = path.join(workDir, 'preview.mp4');
-      let success = false;
-
-      ffmpeg(sourceUrl)
-        .videoCodec('libx264')
-        .audioCodec('aac')
-        .outputOptions([
-          '-ss 1', // Start at 1 second
-          '-t 3', // 3 second preview
-          '-vf scale=480:-2', // 480p width
-          '-crf 23',
-          '-preset veryfast',
-          '-movflags +faststart',
-        ])
-        .output(outputPath)
-        .on('end', async () => {
-          success = true;
-          const key = `${outputPrefix}/preview.mp4`;
-          const buffer = await fs.readFile(outputPath);
-          await storageService.uploadBuffer(
-            key,
-            buffer,
-            'video/mp4',
-            env.CDN.ASSET_CACHE_CONTROL
-          );
-          resolve(storageService.publicUrl(key));
-        })
-        .on('error', (error) => {
-          logger.warn('Failed to generate preview clip, continuing anyway:', error.message);
-          resolve(null);
-        })
-        .run();
-    });
   }
 }
 

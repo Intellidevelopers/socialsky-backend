@@ -49,25 +49,12 @@ const gracefulShutdown = async (signal: string) => {
   forceExitTimeout.unref();
 
   try {
-    // 1. Stop accepting new HTTP connections
-    await new Promise<void>((resolve) => {
-      server.close((err) => {
-        if (err) logger.warn('Error closing HTTP server:', err);
-        else logger.info('HTTP server closed');
-        resolve();
-      });
-    });
-
-    // 2. Disconnect Socket.io clients
-    if (io) {
-      await new Promise<void>((resolve) => {
-        io.close(() => {
-          logger.info('Socket.io connections closed');
-          resolve();
-        });
-      });
-      await closeSocketAdapter();
-    }
+    // Start draining HTTP, then close upgraded transports before awaiting
+    // the server's close callback. An open WebSocket can hold that callback.
+    const drained = new Promise<void>(resolve => server.close(() => resolve()));
+    await closeSocketAdapter();
+    if (io) await io.close();
+    await drained;
 
     // 3. Disconnect Database
     await disconnectDatabase();

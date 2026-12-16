@@ -1,4 +1,7 @@
+import { mediaPreferencesSchema } from '../media-settings/media-settings.schema';
+import { languageTags, regionTags } from '../content-preferences/explore-choices';
 import mongoose, { Schema } from 'mongoose';
+import { wellbeingSchema } from '../family-settings/family-settings.schema';
 import bcrypt from 'bcrypt';
 import { IUser, IPrivacySettings, IPasswordSecurity, IDevice, IWatchHistoryItem, IContentPreferences, INotificationsSettings } from './auth.interface';
 import { normalizeSearchText } from '../../shared/search/search-normalize';
@@ -9,6 +12,14 @@ const privacySettingsSchema = new Schema<IPrivacySettings>({
   privateAccount: { type: Boolean, default: false },
   readReceipts: { type: Boolean, default: true },
   profileDiscovery: { type: Boolean, default: true },
+  comments: { type: String, enum: ['everyone', 'followers', 'nobody'], default: 'everyone' },
+  mentions: { type: String, enum: ['everyone', 'followers', 'nobody'], default: 'everyone' },
+  messageRequests: { type: String, enum: ['everyone', 'followers', 'nobody'], default: 'everyone' },
+  reuse: { type: Boolean, default: true },
+  downloads: { type: Boolean, default: true },
+  followingList: { type: String, enum: ['everyone', 'followers', 'nobody'], default: 'everyone' },
+  likedVideos: { type: String, enum: ['everyone', 'followers', 'nobody'], default: 'nobody' },
+  profileViews: { type: Boolean, default: true },
 }, { _id: false });
 
 const passwordSecuritySchema = new Schema<IPasswordSecurity>({
@@ -47,6 +58,8 @@ const watchHistoryItemSchema = new Schema<IWatchHistoryItem>({
 });
 
 const contentPreferencesSchema = new Schema<IContentPreferences>({
+  exploreRegion: { type: String, enum: Object.keys(regionTags), default: null },
+  exploreLanguage: { type: String, enum: Object.keys(languageTags), default: null },
   restrictedMode: { type: Boolean, default: false },
   autoCaptions: { type: Boolean, default: true },
   muteOnOpen: { type: Boolean, default: false },
@@ -61,6 +74,10 @@ const contentPreferencesSchema = new Schema<IContentPreferences>({
 }, { _id: false });
 
 const notificationsSettingsSchema = new Schema<INotificationsSettings>({
+  bookmarks: { type: Boolean, default: true },
+  creatorUpdates: { type: Boolean, default: true },
+  liveUpdates: { type: Boolean, default: true },
+  profileViews: { type: Boolean, default: true },
   pauseAll: { type: Boolean, default: false },
   likes: { type: Boolean, default: true },
   comments: { type: Boolean, default: true },
@@ -71,6 +88,8 @@ const notificationsSettingsSchema = new Schema<INotificationsSettings>({
 
 const userSchema = new Schema<IUser>(
   {
+    locationListed: { type: Boolean, select: false },
+    defaultAudience: { type: String, enum: ['public', 'friends', 'private'], select: false },
     fullName: { type: String, default: null },
     username: { type: String, unique: true, sparse: true },
     searchFullName: { type: String, default: '', index: true },
@@ -93,12 +112,21 @@ const userSchema = new Schema<IUser>(
     blockedUsers: [{ type: Schema.Types.ObjectId, ref: 'User' }],
     dismissedSuggestions: [{ type: Schema.Types.ObjectId, ref: 'User' }],
     
+    wellbeing: { type: wellbeingSchema, select: false, default: undefined },
     privacy: { type: privacySettingsSchema, default: () => ({}) },
     passwordSecurity: { type: passwordSecuritySchema, default: () => ({}) },
     devices: { type: [deviceSchema], default: [] },
-    watchHistory: { type: [watchHistoryItemSchema], default: [] },
+    watchHistoryMigrated: { type: Boolean, select: false },
+    watchHistory: { type: [watchHistoryItemSchema], default: undefined, select: false },
+    mediaPreferences: { type: mediaPreferencesSchema, select: false },
     contentPreferences: { type: contentPreferencesSchema, default: () => ({}) },
     notifications: { type: notificationsSettingsSchema, default: () => ({}) },
+    staffCapabilities: { type: [String], enum: ['ads:moderate', 'reports:moderate'], default: [], select: false },
+    loginChallenge: { type: String, select: false },
+    challengeAttempts: { type: Number, select: false },
+    lastTotpStep: { type: Number, select: false },
+    deletedAt: Date,
+    suspendedAt: Date,
     tokenVersion: { type: Number, default: 1 },
   },
   { timestamps: true }

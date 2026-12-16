@@ -7,9 +7,6 @@ import chatRoutes from '../modules/chat/chat.routes';
 import storyRoutes from '../modules/story/story.routes';
 import shareRoutes from '../modules/share/share.routes';
 import reportRoutes from '../modules/reports/reports.routes';
-import livestreamRoutes from '../modules/livestream/livestream.routes';
-import giftRoutes from '../modules/gifts/gifts.routes';
-import walletRoutes from '../modules/wallet/wallet.routes';
 import mentionRoutes from '../modules/mentions/mention.routes';
 import hashtagRoutes from '../modules/hashtags/hashtag.routes';
 import searchRoutes from '../modules/search/search.routes';
@@ -22,6 +19,9 @@ import contentPreferencesRoutes from '../modules/content-preferences/content-pre
 import passwordSecurityRoutes from '../modules/password-security/password-security.routes';
 import playbackTelemetryRoutes from '../modules/playback-telemetry/playback-telemetry.routes';
 import notificationsSettingsRoutes from '../modules/notifications-settings/notifications-settings.routes';
+import accountSettings from '../modules/account-settings/account-settings.routes';
+import mediaSettings from '../modules/media-settings/media-settings.routes';
+import familySettings from '../modules/family-settings/family-settings.routes';
 import adsRoutes from '../modules/ads';
 
 const router = Router();
@@ -38,15 +38,14 @@ router.use('/chat', chatRoutes);
 router.use('/stories', storyRoutes);
 router.use('/share', shareRoutes);
 router.use('/reports', reportRoutes);
-router.use('/live', livestreamRoutes);
-router.use('/gifts', giftRoutes);
-router.use('/wallet', walletRoutes);
 router.use('/mentions', mentionRoutes);
 router.use('/hashtags', hashtagRoutes);
 router.use('/search', searchRoutes);
 router.use('/playback-telemetry', playbackTelemetryRoutes);
 
-// New routes
+router.use('/settings/account', accountSettings);
+router.use('/settings/media', mediaSettings);
+router.use('/settings/family', familySettings);
 router.use('/settings', privacySafetyRoutes);
 router.use('/settings', deviceManagementRoutes);
 router.use('/settings', watchHistoryRoutes);

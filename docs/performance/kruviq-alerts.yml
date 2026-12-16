@@ -1,0 +1,29 @@
+# Prometheus rule file. Wire the scrape job and paging route before rollout.
+groups:
+  - name: kruviq
+    rules:
+      - alert: KruviqMetricsUnavailable
+        expr: up{job="kruviq"} == 0 or absent(up{job="kruviq"})
+        for: 2m
+        labels: { severity: page }
+        annotations: { summary: "Kruviq metrics collector unavailable" }
+      - alert: KruviqDatabaseDisconnected
+        expr: socialsky_service_up{job="kruviq",service="database"} == 0
+        for: 1m
+        labels: { severity: page }
+        annotations: { summary: "API cannot reach MongoDB" }
+      - alert: KruviqWorkerMissing
+        expr: socialsky_service_up{job="kruviq",service="worker"} == 0
+        for: 1m
+        labels: { severity: page }
+        annotations: { summary: "No fresh worker heartbeat" }
+      - alert: KruviqDeadWork
+        expr: socialsky_queue_jobs{job="kruviq",state="dead"} > 0
+        for: 1m
+        labels: { severity: page }
+        annotations: { summary: "Investigate dead work in {{ $labels.queue }}" }
+      - alert: KruviqQueueWaiting
+        expr: socialsky_queue_age_ms{job="kruviq",state="oldest_waiting"} > 300000
+        for: 2m
+        labels: { severity: warning }
+        annotations: { summary: "Oldest waiting job exceeds five minutes in {{ $labels.queue }}" }

@@ -1,0 +1,12 @@
+# Only build inputs cross the Docker build boundary.
+**
+!package.json
+!package-lock.json
+!tsconfig.json
+!scripts/
+!scripts/recover-stranded-videos.js
+!src/
+!src/**/*.ts
+src/**/tests/
+src/**/*.test.ts
+src/**/*.spec.ts

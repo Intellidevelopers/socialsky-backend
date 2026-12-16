@@ -1,4 +1,4 @@
-import { Types } from 'mongoose';
+import { ClientSession, Types } from 'mongoose';
 import Post from './posts.schema';
 import { IPost, IComment, IReply } from './posts.interface';
 import { FeedQueryDto } from './posts.types';
@@ -8,6 +8,17 @@ import { normalizeMediaDuration } from '../../shared/utils/media-duration';
 
 // Fields to populate on the post owner and comment/reply authors
 const USER_SELECT = '_id username fullName profilePhoto';
+
+function activeMedia(postId: string, cycle?: number) {
+  return {
+    _id: new Types.ObjectId(postId),
+    isDeleted: false,
+    mediaType: 'video' as const,
+    mediaProcessingStatus: { $in: ['queued', 'processing'] as const },
+    $or: [{ processingDeadlineAt: null }, { processingDeadlineAt: { $gt: new Date() } }],
+    ...(cycle === undefined ? {} : { $expr: { $eq: [{ $ifNull: ['$mediaRetryCount', 0] }, cycle] } }),
+  };
+}
 
 export class PostRepository {
   // ── Post lists ─────────────────────────────────────────────────────────────
@@ -44,47 +55,17 @@ export class PostRepository {
     };
   }
 
-  async getBookmarkedPosts(
-    userId: Types.ObjectId,
-    query: FeedQueryDto
-  ) {
-    const limit = Number(query.limit) || 10;
-
-    const baseFilter: Record<string, unknown> = {
-      bookmarks: userId,
-      isDeleted: false,
-    };
-
-    if (query.cursor) {
-      baseFilter._id = { $lt: new Types.ObjectId(query.cursor) };
-    }
-
-    const posts = await Post.find(baseFilter)
-      .populate('user', USER_SELECT)
-      .sort({ _id: -1 })
-      .limit(limit + 1)
-      .lean();
-
-    const hasNextPage = posts.length > limit;
-    const paginatedPosts = hasNextPage ? posts.slice(0, -1) : posts;
-    const nextCursor = hasNextPage ? paginatedPosts[paginatedPosts.length - 1]._id.toString() : null;
-
-    return {
-      posts: paginatedPosts,
-      nextCursor,
-      hasNextPage,
-    };
-  }
-
   async getLikedPosts(
     userId: Types.ObjectId,
-    query: FeedQueryDto
+    query: FeedQueryDto,
+    publicVideos = false
   ) {
     const limit = Number(query.limit) || 10;
 
     const baseFilter: Record<string, unknown> = {
       likes: userId,
       isDeleted: false,
+      ...(publicVideos && { visibility: 'public', mediaType: 'video' }),
     };
 
     if (query.cursor) {
@@ -118,6 +99,38 @@ export class PostRepository {
   }
 
   // ── Single post (with comments) ────────────────────────────────────────────
+
+  // New comments are prepended, replies appended, and both are soft-deleted.
+  // Count backwards from the oldest entry so inserts and deletions never shift
+  // the next page. Slice before population, including on very popular threads.
+  async threadPage(postId: Types.ObjectId, limit: number, before?: number, commentId?: string) {
+    const selected = commentId
+      ? { $filter: { input: '$comments', as: 'c', cond: { $eq: ['$$c._id', new Types.ObjectId(commentId)] } } }
+      : limit === 0 ? [] : { $slice: ['$comments', before ? -before : 0, limit] };
+    const [row] = await Post.aggregate<IPost & { total: number; slots: number }>([
+      { $match: { _id: postId, isDeleted: false } },
+      { $set: { comments: { $ifNull: ['$comments', []] } } },
+      { $set: {
+        total: { $size: { $filter: { input: '$comments', as: 'c', cond: { $ne: ['$$c.isDeleted', true] } } } },
+        slots: { $size: '$comments' },
+        comments: { $map: {
+          input: selected, as: 'c', in: { $mergeObjects: ['$$c', {
+            replySlots: { $size: { $ifNull: ['$$c.replies', []] } },
+            replies: { $reverseArray: { $slice: [{ $ifNull: ['$$c.replies', []] },
+              { $max: [0, { $subtract: [commentId && before ? before : { $size: { $ifNull: ['$$c.replies', []] } }, 10] }] },
+              commentId && before ? Math.min(before, 10) : 10] } },
+          }] },
+        } },
+      } },
+    ]);
+    if (!row) return null;
+    await Post.populate(row, [
+      { path: 'sound', select: '_id title artist audioUrl coverUrl duration source', options: { lean: true } },
+      ...['user', 'comments.user', 'comments.replies.user', 'comments.replies.mentionedUser']
+        .map(path => ({ path, select: USER_SELECT, options: { lean: true } })),
+    ]);
+    return row;
+  }
 
   async findById(postId: Types.ObjectId): Promise<IPost | null> {
     return Post.findOne({ _id: postId, isDeleted: false })
@@ -162,50 +175,51 @@ export class PostRepository {
 
   // ── Create ─────────────────────────────────────────────────────────────────
 
-  async create(data: Partial<IPost>): Promise<IPost> {
+  async create(data: Partial<IPost>, session?: import("mongoose").ClientSession): Promise<IPost> {
     const post = new Post(data);
-    return post.save();
+    return post.save({ session });
   }
 
-  async markProcessing(postId: string, status: IPost['mediaProcessingStatus']): Promise<void> {
-    await Post.updateOne(
-      { _id: new Types.ObjectId(postId), isDeleted: false },
+  async markProcessing(
+    postId: string, status: 'processing' | 'queued' | 'failed', session?: ClientSession, cycle?: number
+  ): Promise<boolean> {
+    const result = await Post.updateOne(
+      activeMedia(postId, cycle),
       {
         $set: {
           mediaProcessingStatus: status,
           'media.0.processingStatus': status,
         },
-      }
+      },
+      { session }
     );
 
-    await cacheService.del([cacheKeys.post(postId)]);
+    if (!session) await cacheService.del([cacheKeys.post(postId)]);
+    return result.matchedCount === 1;
   }
 
-  async markProcessingFailed(postId: string): Promise<void> {
-    await Post.updateOne(
-      { _id: new Types.ObjectId(postId), isDeleted: false },
-      {
-        $set: {
-          mediaProcessingStatus: 'failed',
-          'media.0.processingStatus': 'failed',
-        },
-      }
-    );
-
-    await cacheService.del([cacheKeys.post(postId)]);
+  async expireVideoDeadlines(): Promise<number> {
+    const result = await Post.updateMany({
+      isDeleted: false,
+      mediaType: 'video',
+      mediaProcessingStatus: { $in: ['queued', 'processing'] },
+      processingDeadlineAt: { $lte: new Date() },
+    }, { $set: { mediaProcessingStatus: 'failed', 'media.0.processingStatus': 'failed' } });
+    return result.modifiedCount;
   }
 
   /**
    * Reserve one bounded post-level retry cycle. The conditional update keeps
    * concurrent workers from scheduling duplicate recovery jobs.
    */
-  async queueAutomaticMediaRetry(postId: string, maxRetryCycles: number): Promise<number | null> {
+  async queueAutomaticMediaRetry(
+    postId: string, maxRetryCycles: number, session: ClientSession, cycle: number, recoverLegacy = false
+  ): Promise<number | null> {
+    if (cycle >= maxRetryCycles) return null;
     const post = await Post.findOneAndUpdate(
       {
-        _id: new Types.ObjectId(postId),
-        isDeleted: false,
-        mediaProcessingStatus: { $in: ['processing', 'queued', 'failed'] },
-        $expr: { $lt: [{ $ifNull: ['$mediaRetryCount', 0] }, maxRetryCycles] },
+        ...activeMedia(postId, cycle),
+        ...(recoverLegacy ? { mediaProcessingStatus: 'failed' as const, processingDeadlineAt: null } : {}),
       },
       {
         $inc: { mediaRetryCount: 1 },
@@ -214,11 +228,10 @@ export class PostRepository {
           'media.0.processingStatus': 'queued',
         },
       },
-      { returnDocument: 'after' }
+      { returnDocument: 'after', session }
     ).select('mediaRetryCount');
 
     if (!post) return null;
-    await cacheService.del([cacheKeys.post(postId)]);
     return post.mediaRetryCount ?? null;
   }
 
@@ -227,6 +240,7 @@ export class PostRepository {
       isDeleted: false,
       mediaType: 'video',
       mediaProcessingStatus: 'failed',
+      processingDeadlineAt: null,
       $expr: { $lt: [{ $ifNull: ['$mediaRetryCount', 0] }, maxRetryCycles] },
     })
       .sort({ updatedAt: 1, _id: 1 })
@@ -234,9 +248,11 @@ export class PostRepository {
       .lean() as unknown as IPost[];
   }
 
-  async applyVideoProcessingResult(postId: string, result: HlsProcessingResult): Promise<IPost | null> {
+  async applyVideoProcessingResult(
+    postId: string, result: HlsProcessingResult, session?: ClientSession, cycle?: number
+  ): Promise<IPost | null> {
     // First get current post to preserve original media URL
-    const currentPost = await Post.findById(new Types.ObjectId(postId));
+    const currentPost = await Post.findById(new Types.ObjectId(postId), null, { session });
     const currentOriginalUrl = currentPost?.mediaUrl;
     const currentMediaOriginalUrl = currentPost?.media?.[0]?.url;
     const duration = normalizeMediaDuration(result.duration)
@@ -244,7 +260,7 @@ export class PostRepository {
       ?? normalizeMediaDuration(currentPost?.media?.[0]?.duration);
 
     const post = await Post.findOneAndUpdate(
-      { _id: new Types.ObjectId(postId), isDeleted: false },
+      { ...activeMedia(postId, cycle), mediaProcessingStatus: 'processing' },
       {
         $set: {
           playbackUrl: result.playbackUrl,
@@ -277,11 +293,11 @@ export class PostRepository {
           'media.0.originalUrl': currentMediaOriginalUrl || null, // Preserve original in media item
         },
       },
-      { returnDocument: 'after' }
+      { returnDocument: 'after', session }
     ).populate('user', USER_SELECT);
 
     // Invalidate only this specific post's cached detail — feeds expire via TTL
-    await cacheService.del([cacheKeys.post(postId)]);
+    if (!session) await cacheService.del([cacheKeys.post(postId)]);
 
     return post;
   }
@@ -405,7 +421,7 @@ export class PostRepository {
     comment: Partial<IComment>
   ): Promise<IPost | null> {
     return Post.findOneAndUpdate(
-      { _id: postId, isDeleted: false },
+      { _id: postId, isDeleted: false, allowComments: { $ne: false } },
       { $push: { comments: { $each: [comment], $position: 0 } } },
       { returnDocument: 'after' }
     )
@@ -445,6 +461,7 @@ export class PostRepository {
       {
         _id: postId,
         isDeleted: false,
+        allowComments: { $ne: false },
         comments: {
           $elemMatch: {
             _id: commentId,

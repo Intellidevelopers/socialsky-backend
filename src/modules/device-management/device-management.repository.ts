@@ -1,163 +1,69 @@
-import { User } from '../auth/auth.schema';
-import { IDevice } from '../auth/auth.interface';
 import { Types } from 'mongoose';
+import { User } from '../auth/auth.schema';
+import { IDevice, IUser } from '../auth/auth.interface';
+import { AuthenticationError, NotFoundError, ValidationError } from '../../shared/errors/app-error';
+import { SocketService } from '../../shared/services/socket.service';
 
-export const getDevices = async (userId: string, currentDeviceId?: string): Promise<IDevice[]> => {
-  const user = await User.findById(userId);
-  if (!user) return [];
-
-  // Convert devices to plain objects
-  const devices = user.devices.map(d => d.toObject ? d.toObject() : d);
-  
-  // Find or set current device
-  let currentDevice: IDevice | undefined;
-  
-  // Filter devices to find current one
-  if (currentDeviceId) {
-    currentDevice = devices.find(d => d._id.toString() === currentDeviceId || d.deviceId === currentDeviceId);
-  }
-  
-  // If no current device found, pick first one with isCurrent: true
-  if (!currentDevice) {
-    currentDevice = devices.find(d => d.isCurrent);
-  }
-  
-  // If still no, pick first device
-  if (!currentDevice && devices.length > 0) {
-    currentDevice = devices[0];
-  }
-  
-  // Normalize isCurrent flags: set only the current device's isCurrent to true
-  const normalizedDevices = devices.map(d => ({
-    ...d,
-    isCurrent: currentDevice?._id.toString() === d._id.toString()
-  }));
-  
-  // Sort: current device first, then others by lastActive descending
-  return normalizedDevices.sort((a, b) => {
-    if (a.isCurrent) return -1;
-    if (b.isCurrent) return 1;
-    return new Date(b.lastActive).getTime() - new Date(a.lastActive).getTime();
-  });
+export const getDevices = async (userId: string, sid: string) => {
+  const user = await User.findById(userId, 'devices').lean();
+  return (user?.devices || []).map(({ _id, name, type, location, lastActive, isFirstDevice, isActivated }) => ({
+    _id, id: String(_id), name, type, location, lastActive, isFirstDevice, isActivated,
+    isCurrent: String(_id) === sid,
+  })).sort((a, b) => Number(b.isCurrent) - Number(a.isCurrent) || +b.lastActive - +a.lastActive);
 };
 
-export const logoutDevice = async (userId: string, deviceId: string): Promise<boolean> => {
-  const user = await User.findById(userId);
-  if (!user) return false;
-  
-  const deviceToRemove = user.devices.find(d => d._id.toString() === deviceId || d.deviceId === deviceId);
-  
-  // Never remove first device
-  if (deviceToRemove?.isFirstDevice) {
-    return false;
-  }
-
+export const logoutDevice = async (userId: string, sid: string) => {
+  if (!Types.ObjectId.isValid(sid)) throw new ValidationError('Invalid device');
   const result = await User.updateOne(
-    { _id: userId },
-    { 
-      $pull: { devices: { _id: new Types.ObjectId(deviceId), isFirstDevice: { $ne: true } } }
-    }
+    { _id: userId, 'devices._id': sid },
+    { $pull: { devices: { _id: new Types.ObjectId(sid) } }, $unset: { pushToken: 1 } }
   );
-  return result.modifiedCount > 0;
+  if (!result.modifiedCount) throw new NotFoundError('Device not found');
+  SocketService.disconnectSession(sid);
+  return true;
 };
 
-export const logoutAllDevices = async (userId: string, excludeDeviceId?: string): Promise<boolean> => {
-  const user = await User.findById(userId);
-  if (!user) return false;
-  
-  const filter: any = { isFirstDevice: { $ne: true } };
-  if (excludeDeviceId) {
-    filter._id = { $ne: new Types.ObjectId(excludeDeviceId) };
-  }
-  
-  const result = await User.updateOne(
-    { _id: userId },
-    { 
-      $pull: { devices: filter }
-    }
+export const logoutAllDevices = async (userId: string, current: string) => {
+  const previous = await User.findOneAndUpdate(
+    { _id: userId, 'devices._id': current },
+    { $pull: { devices: { _id: { $ne: new Types.ObjectId(current) } } }, $unset: { pushToken: 1 } },
+    { projection: 'devices._id', returnDocument: 'before' }
   );
-  return result.modifiedCount > 0;
+  if (!previous) throw new AuthenticationError();
+  for (const device of previous.devices) {
+    if (String(device._id) !== current) SocketService.disconnectSession(String(device._id));
+  }
+  return true;
 };
 
-export const addDevice = async (userId: string, device: Omit<IDevice, '_id'>, markAsCurrent: boolean = false): Promise<IDevice> => {
-  const user = await User.findById(userId);
-  if (!user) {
-    throw new Error('User not found');
-  }
-
-  // Check if device already exists by deviceId
-  let existingDevice = device.deviceId ? user.devices.find(d => d.deviceId === device.deviceId) : null;
-  
-  if (existingDevice) {
-    const now = new Date();
-    await User.updateOne(
-      { _id: user._id, 'devices._id': existingDevice._id },
-      {
-        $set: {
-          'devices.$.lastActive': now,
-          'devices.$.isCurrent': true,
-          'devices.$.userAgent': device.userAgent || null,
-          'devices.$.ipAddress': device.ipAddress || null,
-          'devices.$.location': device.location || null,
-        },
-      }
-    );
-
-    return {
-      ...(existingDevice.toObject ? existingDevice.toObject() : existingDevice),
-      lastActive: now,
-      isCurrent: true,
-      userAgent: device.userAgent || null,
-      ipAddress: device.ipAddress || null,
-      location: device.location || null,
-    } as IDevice;
-  }
-
-  // Add new device
-  const isFirstDevice = user.devices.length === 0;
-  const newDevice: IDevice = {
-    ...device,
-    _id: new Types.ObjectId(),
-    isCurrent: markAsCurrent || isFirstDevice,
-    isFirstDevice,
-    isActivated: isFirstDevice, // First device is auto-activated
+// A session id is generated by the server. A client device id only identifies
+// a row for replacement. It cannot establish trust or waive a verification step.
+export const openSession = async (
+  user: IUser,
+  details: Pick<IDevice, 'deviceId' | 'name' | 'type' | 'userAgent' | 'ipAddress'>,
+  verified: boolean
+) => {
+  const previous = details.deviceId && user.devices.find(d => d.deviceId === details.deviceId);
+  const device: IDevice = {
+    ...details, _id: new Types.ObjectId(), lastActive: new Date(),
+    isActivated: verified, isFirstDevice: verified && user.devices.length === 0, isCurrent: false,
   };
-
-  // Do not call user.save() here. Some legacy users stored the profile location
-  // as an empty string, while the current schema stores location as an object.
-  // A whole-document save attempts to write location.city into that string and
-  // prevents otherwise valid logins. Updating only devices is migration-safe.
-  await User.updateOne(
-    { _id: user._id },
-    { $push: { devices: newDevice } }
-  );
-
-  return newDevice;
+  const guard = { _id: user._id, tokenVersion: user.tokenVersion, deletedAt: null, suspendedAt: null };
+  const result = previous
+    ? await User.updateOne({ ...guard, 'devices._id': previous._id }, { $set: { 'devices.$': device } })
+    : await User.updateOne(
+        { ...guard, ...(details.deviceId && { 'devices.deviceId': { $ne: details.deviceId } }) },
+        { $push: { devices: device } }
+      );
+  if (!result.modifiedCount) throw new AuthenticationError('Please sign in again');
+  if (previous) SocketService.disconnectSession(String(previous._id));
+  return device;
 };
 
-export const updateDeviceActivity = async (userId: string, deviceId: string): Promise<IDevice | null> => {
-  const user = await User.findOneAndUpdate(
-    { _id: userId, 'devices._id': new Types.ObjectId(deviceId) },
-    { $set: { 'devices.$.lastActive': new Date() } },
-    { returnDocument: 'after' }
-  );
-  if (!user) return null;
-  return user.devices.find(d => d._id.toString() === deviceId) || null;
-};
-
-export const activateDevice = async (userId: string, deviceId: string): Promise<IDevice | null> => {
-  const user = await User.findById(userId);
-  if (!user) return null;
-  
-  const device = user.devices.find(d => d._id.toString() === deviceId || d.deviceId === deviceId);
-  if (!device) return null;
-  
-  await User.updateOne(
-    { _id: user._id, 'devices._id': device._id },
+export const activateDevice = async (userId: string, sid: string) => {
+  const result = await User.updateOne(
+    { _id: userId, 'devices._id': sid, deletedAt: null, suspendedAt: null },
     { $set: { 'devices.$.isActivated': true } }
   );
-  return {
-    ...(device.toObject ? device.toObject() : device),
-    isActivated: true,
-  } as IDevice;
+  if (!result.matchedCount) throw new AuthenticationError();
 };

@@ -1,0 +1,268 @@
+{
+  "phase": "P3",
+  "comparison": "P2 working copies with prior local changes",
+  "environment": {
+    "platform": "Windows",
+    "node": "22.23.4",
+    "mongodb": "8.2.6 loopback replica",
+    "nativeMobile": "adapters",
+    "liveMedia": "simulated",
+    "production": false
+  },
+  "checks": {
+    "matchedBackendInputs": 347,
+    "backendInputDigest": "94a49103b15666df56a5a580718b052c5553be299be050b3b558c68ae1f84507",
+    "backendBuild": true,
+    "mobileTypecheck": true,
+    "androidExport": true,
+    "backendTests": [
+      127,
+      134
+    ],
+    "mobileTests": [
+      78,
+      102
+    ],
+    "separateIntegrationTests": 2,
+    "finalFailures": 0,
+    "finalSkipped": 0,
+    "finalCancelled": 0
+  },
+  "android": {
+    "before": {
+      "files": 48,
+      "bytes": 14757214,
+      "hermesBytes": 8886355,
+      "fixtureBytes": 0
+    },
+    "after": {
+      "hermesSha256": "4c9619ac5cf4f14fafe0d950d49c26328aa35033f2fdad08e274a2d150c5e5e5",
+      "files": 48,
+      "bytes": 14775289,
+      "hermesBytes": 8904430,
+      "fixtureBytes": 0
+    }
+  },
+  "realtime": {
+    "enabledByDefault": false,
+    "alertsBefore": {
+      "local": 1,
+      "remote": 0,
+      "other": 0
+    },
+    "alertsAfter": {
+      "local": 1,
+      "remote": 1,
+      "other": 0
+    },
+    "missedRecovered": 1,
+    "idleRevocations": 2,
+    "relayResets": 1,
+    "afterReset": 1,
+    "unreadAfterDuplicate": [
+      2,
+      1
+    ],
+    "alertsDuringRefresh": [
+      1,
+      2
+    ],
+    "automaticReconciliations": [
+      0,
+      1
+    ],
+    "retryAfterLogout": false
+  },
+  "ranking": {
+    "enabledByDefault": false,
+    "version": 4,
+    "eligibleRows": 100,
+    "windowBefore": {
+      "returned": 0,
+      "reads": 6,
+      "bytes": 46
+    },
+    "ordinary": {
+      "returned": 20,
+      "creators": 20,
+      "reads": 10,
+      "bytes": 20833
+    },
+    "pairedTrials": 30,
+    "rebuild": {
+      "returned": 20,
+      "creators": 20,
+      "reads": 13,
+      "bytes": 20833,
+      "p50": 73.41,
+      "p95": 81.12,
+      "p99": 81.58
+    },
+    "reuse": {
+      "returned": 20,
+      "creators": 20,
+      "reads": 11,
+      "bytes": 20833,
+      "p50": 63.87,
+      "p95": 76.99,
+      "p99": 78.5
+    },
+    "syntheticShadow": {
+      "holdoutViewers": 40,
+      "yesAt20": [
+        0.25,
+        0.75
+      ],
+      "served": false,
+      "realLift": null
+    }
+  },
+  "live": {
+    "public": false,
+    "joinTicketSeconds": [
+      3600,
+      90
+    ],
+    "forbiddenClientGrants": {
+      "admin": false,
+      "viewerPublish": false,
+      "directData": false
+    },
+    "backend": {
+      "distinct": 3,
+      "peak": 2,
+      "remaining": 0,
+      "finalRecords": 1
+    },
+    "crossProject": {
+      "httpRequests": 20,
+      "requestedHostTracks": 2,
+      "requestedViewerTracks": 0,
+      "distinct": 1,
+      "remaining": 0
+    },
+    "realCostPerViewerMinute": null
+  },
+  "uploads": {
+    "nativeScheduler": false,
+    "storeScenarios": 3,
+    "automaticCompletions": [
+      0,
+      3
+    ],
+    "fixtureSizeMiB": 100,
+    "interruptedPercent": [
+      10,
+      50,
+      95
+    ],
+    "uniquePutsPerRun": 20,
+    "duplicatePuts": 0,
+    "finalizationsPerRun": 1,
+    "battery": null
+  },
+  "operations": {
+    "pairedOrder": [
+      "P2",
+      "P3",
+      "P3",
+      "P2"
+    ],
+    "paired": [
+      [
+        117,
+        222,
+        295
+      ],
+      [
+        106,
+        194,
+        251
+      ],
+      [
+        110,
+        405,
+        451
+      ],
+      [
+        108,
+        202,
+        291
+      ]
+    ],
+    "successfulReadsPerRun": 120,
+    "expected503PerRun": 4,
+    "order": [
+      "Combined",
+      "Separate 1",
+      "Separate 2",
+      "Separate 3"
+    ],
+    "units": [
+      "p50ms",
+      "p95ms",
+      "p99ms"
+    ],
+    "provisionalBudgets": [
+      80,
+      200,
+      500
+    ],
+    "p2": [
+      [
+        114,
+        234,
+        309
+      ],
+      [
+        93,
+        129,
+        198
+      ],
+      [
+        96,
+        150,
+        255
+      ],
+      [
+        65,
+        113,
+        167
+      ]
+    ],
+    "p3": [
+      [
+        122,
+        309,
+        390
+      ],
+      [
+        111,
+        187,
+        323
+      ],
+      [
+        122,
+        207,
+        303
+      ],
+      [
+        104,
+        199,
+        215
+      ]
+    ],
+    "earlierOverlappingRuns": [
+      [
+        183,
+        324,
+        360
+      ],
+      [
+        146,
+        301,
+        472
+      ]
+    ]
+  }
+}

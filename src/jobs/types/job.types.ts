@@ -1,4 +1,4 @@
-import { Types } from 'mongoose';
+import { ClientSession, Types } from 'mongoose';
 import { JobPriority, JobType } from '../constants/job-types';
 
 export const JOB_STATUSES = {
@@ -14,6 +14,7 @@ export type JobStatus = typeof JOB_STATUSES[keyof typeof JOB_STATUSES];
 export const ALL_JOB_STATUSES = Object.values(JOB_STATUSES) as JobStatus[];
 
 export type VideoProcessingPayload = {
+  videoEdit?: import('../../modules/posts/video-edit').VideoEdit;
   postId: string;
   userId: string;
   sourceKey: string;
@@ -21,6 +22,7 @@ export type VideoProcessingPayload = {
   originalName: string;
   contentType: string;
   isReel: boolean;
+  soundId?: string | null;
   soundUrl?: string | null;
   soundVolume?: number;
   originalAudioVolume?: number;
@@ -36,6 +38,7 @@ export type LiveStreamPayload = {
 };
 
 export type PushNotificationPayload = {
+  eventId?: string;
   pushTokens: string[];
   title: string;
   body: string;
@@ -48,9 +51,11 @@ export type JobPayloadMap = {
   'transcode-hls': VideoProcessingPayload;
   'flush-video-views': AnalyticsViewPayload;
   'flush-live-analytics': LiveStreamPayload;
+  'erase-account': { receiptId: string };
   'cleanup-live-state': LiveStreamPayload;
   'recompute-trending-hashtags': EmptyPayload;
   'send-push-notification': PushNotificationPayload;
+  'check-push-receipts': { ticketIds: string[]; sendJobId: string };
 };
 
 export type JobPayload<T extends JobType = JobType> = JobPayloadMap[T];
@@ -84,6 +89,7 @@ export type JobRecordWithId<T extends JobType = JobType> = JobRecord<T> & {
 };
 
 export type CreateJobOptions = {
+  session?: ClientSession;
   queue?: string;
   priority?: JobPriority;
   availableAt?: Date;
@@ -102,6 +108,7 @@ export type ClaimJobOptions = {
 export type JobHandlerContext = {
   workerId: string;
   heartbeat: () => Promise<void>;
+  signal?: AbortSignal;
 };
 
 export type JobHandler = (

@@ -46,6 +46,7 @@ export const renderPrometheusMetrics = (snapshot: OperationsMetricsSnapshot) => 
   appendHelp(lines, 'socialsky_service_up', 'Service dependency status where 1 is connected and 0 is disconnected.');
   appendGauge(lines, 'socialsky_service_up', snapshot.services.database.status === 'connected' ? 1 : 0, { service: 'database' });
 
+  appendGauge(lines, 'socialsky_service_up', snapshot.workerHealth?.healthy ? 1 : 0, { service: 'worker' });
   appendHelp(lines, 'socialsky_api_requests_total', 'Total HTTP requests observed by this process.', 'counter');
   appendGauge(lines, 'socialsky_api_requests_total', snapshot.api.requests);
   appendHelp(lines, 'socialsky_api_failures_total', 'Total HTTP requests with status code 400 or greater observed by this process.', 'counter');
@@ -105,14 +106,14 @@ export const renderPrometheusMetrics = (snapshot: OperationsMetricsSnapshot) => 
     }
 
     appendGauge(lines, 'socialsky_queue_metrics_error', 0, { queue });
-    for (const key of ['waiting', 'active', 'completed', 'failed', 'delayed', 'paused', 'repeatable']) {
+    for (const key of ['waiting', 'active', 'completed', 'failed', 'dead', 'delayed', 'paused', 'repeatable']) {
       appendGauge(lines, 'socialsky_queue_jobs', metric?.[key], { queue, state: key });
     }
     appendGauge(lines, 'socialsky_queue_age_ms', metric?.oldestWaitingAgeMs, { queue, state: 'oldest_waiting' });
     appendGauge(lines, 'socialsky_queue_age_ms', metric?.oldestActiveAgeMs, { queue, state: 'oldest_active' });
   }
 
-  appendHelp(lines, 'socialsky_worker_jobs_total', 'Worker lifecycle counters.', 'counter');
+  appendHelp(lines, 'socialsky_worker_jobs_total', 'Job counts across fresh worker heartbeats. Counts can decrease on restart or expiry.');
   appendHelp(lines, 'socialsky_worker_duration_ms', 'Worker job duration summaries.');
   for (const [worker, rawMetric] of Object.entries(snapshot.workers)) {
     const metric = rawMetric as any;
@@ -134,6 +135,22 @@ export const renderPrometheusMetrics = (snapshot: OperationsMetricsSnapshot) => 
   appendHelp(lines, 'socialsky_socket_events_total', 'Socket.IO events observed by this process.', 'counter');
   for (const [event, count] of Object.entries(snapshot.sockets.events)) {
     appendGauge(lines, 'socialsky_socket_events_total', count, { event });
+  }
+
+  appendHelp(lines, 'socialsky_home_total', 'For You first pages and reserve outcomes.', 'counter');
+  for (const [event, count] of Object.entries(snapshot.home.totals)) {
+    appendGauge(lines, 'socialsky_home_total', count, { event });
+  }
+  for (const [unit, samples] of [
+    ['duration_ms', snapshot.home.durationMs], ['body_bytes', snapshot.home.bodyBytes],
+  ] as const) {
+    const name = 'socialsky_home_' + unit;
+    appendHelp(lines, name, 'For You first page p95 over the most recent local samples.');
+    appendHelp(lines, name + '_samples_total', 'For You samples since startup.', 'counter');
+    for (const [kind, sample] of Object.entries(samples)) {
+      appendGauge(lines, name + '_samples_total', sample.count, { kind });
+      if (sample.count) appendGauge(lines, name, sample.p95, { kind, quantile: '0.95' });
+    }
   }
 
   appendHelp(lines, 'socialsky_playback_events_total', 'Playback telemetry lifecycle counters.', 'counter');

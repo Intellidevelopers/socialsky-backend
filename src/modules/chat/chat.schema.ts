@@ -8,6 +8,7 @@ const ReactionSchema = new Schema({
 
 const MessageSchema = new Schema<IMessage>(
   {
+    tempId: { type: String, select: false },
     chat: {
       type: Schema.Types.ObjectId,
       ref: 'Chat',
@@ -79,6 +80,10 @@ const MessageSchema = new Schema<IMessage>(
 
 const ChatSchema = new Schema<IChat>(
   {
+    pairKey: String,
+    requestState: { type: String, enum: ['pending', 'declined', 'accepted'] },
+    requestRecipient: { type: Schema.Types.ObjectId, ref: 'User' },
+    requestNote: { type: String, maxlength: 240, select: false },
     participants: [
       {
         type: Schema.Types.ObjectId,
@@ -104,7 +109,9 @@ const ChatSchema = new Schema<IChat>(
   { timestamps: true }
 );
 
-// Indexes
+// Only chats created or claimed by the consent flow have a canonical key.
+ChatSchema.index({ pairKey: 1 }, { unique: true, partialFilterExpression: { pairKey: { $type: 'string' } } });
+ChatSchema.index({ requestRecipient: 1, requestState: 1, _id: -1 });
 ChatSchema.index({ participants: 1, isDeleted: 1, updatedAt: -1, _id: -1 });
 MessageSchema.index({ chat: 1, isDeleted: 1, createdAt: -1, _id: -1 });
 MessageSchema.index({ chat: 1, sender: 1, readBy: 1, isDeleted: 1 });

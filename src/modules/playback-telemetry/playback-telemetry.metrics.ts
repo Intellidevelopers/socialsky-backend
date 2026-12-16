@@ -6,6 +6,8 @@ type PlaybackMetricState = {
   rejected: number;
   playbackErrors: number;
   totalRebuffers: number;
+  watchDurationMs: number;
+  skips: number;
   byEventType: Record<PlaybackEventType, number>;
   startupLatencyMs: number[];
   bufferDurationMs: number[];
@@ -24,6 +26,8 @@ const state: PlaybackMetricState = {
   rejected: 0,
   playbackErrors: 0,
   totalRebuffers: 0,
+  watchDurationMs: 0,
+  skips: 0,
   byEventType: {} as Record<PlaybackEventType, number>,
   startupLatencyMs: [],
   bufferDurationMs: [],
@@ -52,13 +56,15 @@ const pushSample = (samples: number[], value: unknown) => {
 };
 
 const recordInputSamples = (input: PlaybackTelemetryInput) => {
-  pushSample(state.startupLatencyMs, input.startupLatencyMs);
-  pushSample(state.bufferDurationMs, input.bufferDurationMs);
+  if (input.eventType === 'VIDEO_FIRST_FRAME') pushSample(state.startupLatencyMs, input.startupLatencyMs);
+  if (input.eventType === 'VIDEO_BUFFERING_ENDED') pushSample(state.bufferDurationMs, input.bufferDurationMs);
   pushSample(state.cdnLatencyMs, input.cdnLatencyMs);
-  pushSample(state.bitrate, input.bitrate);
-  state.totalRebuffers += Number.isFinite(Number(input.rebufferCount))
-    ? Number(input.rebufferCount)
-    : 0;
+  if (input.eventType === 'VIDEO_RENDITION_SWITCHED') pushSample(state.bitrate, input.bitrate);
+  if (input.eventType === 'VIDEO_BUFFERING_STARTED') state.totalRebuffers++;
+  if (input.eventType === 'VIDEO_SESSION_ENDED') {
+    state.watchDurationMs += input.watchDurationMs ?? 0;
+    if (input.outcome === 'skipped') state.skips++;
+  }
 
   state.byEventType[input.eventType] = (state.byEventType[input.eventType] || 0) + 1;
   if (input.eventType === 'VIDEO_PLAYBACK_ERROR') {
@@ -76,16 +82,12 @@ export const recordPlaybackTelemetryAccepted = (input: PlaybackTelemetryInput) =
 export const recordPlaybackTelemetryDuplicate = (input?: PlaybackTelemetryInput) => {
   state.duplicates += 1;
   state.lastDuplicateAt = new Date().toISOString();
-  if (input) recordInputSamples(input);
 };
 
 export const recordPlaybackTelemetryRejected = (input: PlaybackTelemetryInput | undefined, error: unknown) => {
   state.rejected += 1;
   state.lastRejectedAt = new Date().toISOString();
-  state.lastError = error instanceof Error ? error.message : String(error || 'Playback telemetry rejected');
-  if (input) {
-    state.byEventType[input.eventType] = (state.byEventType[input.eventType] || 0) + 1;
-  }
+  state.lastError = 'Playback telemetry rejected';
 };
 
 export const getPlaybackTelemetryMetrics = () => ({
@@ -94,6 +96,8 @@ export const getPlaybackTelemetryMetrics = () => ({
   rejected: state.rejected,
   playbackErrors: state.playbackErrors,
   totalRebuffers: state.totalRebuffers,
+  watchDurationMs: state.watchDurationMs,
+  skips: state.skips,
   byEventType: { ...state.byEventType },
   startupLatencyMs: {
     p50: percentile(state.startupLatencyMs, 50),

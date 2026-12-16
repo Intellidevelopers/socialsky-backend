@@ -1,3 +1,6 @@
+import { canInteract } from '../privacy-safety/interactions';
+import { visibleAuthorIds, filterPeople } from '../../shared/services/audience.service';
+import { NotFoundError } from '../../shared/errors/app-error';
 import { Types } from 'mongoose';
 import { followRepository } from './follow.repository';
 import { FollowQueryDto, FollowStats } from './follow.types';
@@ -10,6 +13,7 @@ export class FollowService {
       throw new Error('You cannot follow yourself');
     }
 
+    if (!(await visibleAuthorIds(String(followerId), [followingId])).has(followingId)) throw new NotFoundError('User unavailable');
     const followingObjectId = new Types.ObjectId(followingId);
     const alreadyFollowing = await followRepository.isFollowing(followerId, followingObjectId);
     
@@ -41,11 +45,12 @@ export class FollowService {
   }
 
   async getFollowers(userId: string, query: FollowQueryDto, requestingUserId?: string) {
+    if (!(await visibleAuthorIds(requestingUserId, [userId])).has(userId)) throw new NotFoundError('User unavailable');
     const { followers, total } = await followRepository.getFollowers(new Types.ObjectId(userId), query);
     const page = Number(query.page) || 1;
     const limit = Number(query.limit) || 10;
 
-    let enrichedData = followers.map((f: any) => f.follower);
+    let enrichedData = await filterPeople(requestingUserId, followers.map((f: any) => f.follower));
 
     if (requestingUserId) {
       const targetIds = enrichedData.map((u: any) => u._id);
@@ -81,11 +86,15 @@ export class FollowService {
   }
 
   async getFollowing(userId: string, query: FollowQueryDto, requestingUserId?: string) {
+    if (!(await visibleAuthorIds(requestingUserId, [userId])).has(userId)) throw new NotFoundError('User unavailable');
+    if (!requestingUserId || !await canInteract('followingList', userId, requestingUserId)) {
+      throw new NotFoundError('Following list unavailable');
+    }
     const { following, total } = await followRepository.getFollowing(new Types.ObjectId(userId), query);
     const page = Number(query.page) || 1;
     const limit = Number(query.limit) || 10;
 
-    let enrichedData = following.map((f: any) => f.following);
+    let enrichedData = await filterPeople(requestingUserId, following.map((f: any) => f.following));
 
     if (requestingUserId) {
       const targetIds = enrichedData.map((u: any) => u._id);

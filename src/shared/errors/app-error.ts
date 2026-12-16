@@ -98,7 +98,14 @@ export const normalizeError = (error: unknown): AppError => {
   if (error instanceof AppError) return error;
 
   const candidate = error as any;
-  const statusCode = Number(candidate?.statusCode || candidate?.status) || 500;
+  if (candidate?.type === 'entity.parse.failed') return new ValidationError('Invalid JSON');
+  if (candidate?.type === 'entity.too.large' || candidate?.name === 'MulterError') {
+    const large = candidate.type === 'entity.too.large' || candidate.code === 'LIMIT_FILE_SIZE';
+    return new AppError({ code: candidate.code || ErrorCode.VALIDATION_ERROR,
+      statusCode: large ? 413 : 400, message: large ? 'Upload or request exceeds the size limit' : 'Invalid upload' });
+  }
+  const status = Number(candidate?.statusCode || candidate?.status);
+  const statusCode = Number.isInteger(status) && status >= 400 && status <= 599 ? status : 500;
   const code =
     candidate?.code && typeof candidate.code === 'string' && candidate.code.length < 80
       ? candidate.code
@@ -114,7 +121,7 @@ export const normalizeError = (error: unknown): AppError => {
     code,
     message: candidate?.message || 'Internal Server Error',
     statusCode,
-    details: candidate?.details,
+
     expose: statusCode < 500,
   });
 };

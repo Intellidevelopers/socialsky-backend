@@ -7,7 +7,7 @@ export class PlaybackTelemetryRepository {
   }
 
   async insertMany(payloads: IPlaybackTelemetry[]) {
-    return PlaybackTelemetry.insertMany(payloads, { ordered: false });
+    return PlaybackTelemetry.insertMany(payloads, { ordered: false, throwOnValidationError: true });
   }
 
   async findByUserEventId(userId: string, eventId: string) {

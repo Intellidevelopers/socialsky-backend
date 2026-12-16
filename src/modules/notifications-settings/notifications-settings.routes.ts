@@ -4,9 +4,7 @@ import * as NotificationsSettingsController from './notifications-settings.contr
 
 const router = Router();
 
-router.use(authenticate);
-
-router.get('/notifications-settings', NotificationsSettingsController.getNotificationsSettings);
-router.patch('/notifications-settings', NotificationsSettingsController.updateNotificationsSettings);
+router.get('/notifications-settings', authenticate, NotificationsSettingsController.getNotificationsSettings);
+router.patch('/notifications-settings', authenticate, NotificationsSettingsController.updateNotificationsSettings);
 
 export default router;

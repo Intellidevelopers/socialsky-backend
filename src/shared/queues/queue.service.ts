@@ -1,3 +1,5 @@
+import { eligiblePushTokens } from '../../modules/notifications-settings/delivery-policy';
+import type { ClientSession } from 'mongoose';
 import { env } from '../../config/env';
 import {
   JOB_PRIORITIES,
@@ -21,16 +23,19 @@ const viewFlushDedupeWindowMs = 5000;
 
 export class QueueService {
   async enqueuePushNotification(job: PushNotificationJob): Promise<void> {
-    await jobService.enqueue(JOB_TYPES.SEND_PUSH_NOTIFICATION, job, {
+    const pushTokens = await eligiblePushTokens(job);
+    if (!pushTokens.length) return;
+    await jobService.enqueue(JOB_TYPES.SEND_PUSH_NOTIFICATION, { ...job, pushTokens }, {
       queue: env.QUEUES.NOTIFICATION_PROCESSING,
       priority: JOB_PRIORITIES.HIGH,
       maxAttempts: 3,
+      dedupeKey: job.eventId ? `push:${job.eventId}` : undefined,
     });
   }
 
   async enqueueVideoProcessing(
     job: VideoProcessingJob,
-    options: { retryCycle?: number; delayMs?: number } = {}
+    options: { retryCycle?: number; delayMs?: number; session?: ClientSession } = {}
   ): Promise<void> {
     const retrySuffix = options.retryCycle ? `:retry:${options.retryCycle}` : '';
     await jobService.enqueue(JOB_TYPES.TRANSCODE_HLS, job, {
@@ -38,11 +43,13 @@ export class QueueService {
       priority: JOB_PRIORITIES.NORMAL,
       maxAttempts: env.JOBS.MEDIA_MAX_ATTEMPTS,
       delayMs: options.delayMs,
+      session: options.session,
       dedupeKey: `video:${job.postId}${retrySuffix}`,
       metadata: {
         postId: job.postId,
         userId: job.userId,
         sourceKey: job.sourceKey,
+        retryCycle: options.retryCycle ?? 0,
       },
     });
   }
