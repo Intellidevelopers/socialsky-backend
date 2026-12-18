@@ -13,6 +13,7 @@ export type Pair = {
 };
 
 export interface Wellbeing {
+  activity?: { affirmation?: number; sound?: number; resource?: number };
   dailyMinutes?: number;
   breakMinutes?: number;
   liveViewing?: boolean;
@@ -31,6 +32,7 @@ const pairSchema = new Schema<Pair>({
 // Embedded and hidden by default. A user has at most one invitation or pair.
 // There is no cross-account time log or content history.
 export const wellbeingSchema = new Schema<Wellbeing>({
+  activity: { affirmation: { type: Number, default: 0 }, sound: { type: Number, default: 0 }, resource: { type: Number, default: 0 } },
   dailyMinutes: { type: Number, enum: [0, ...dailyChoices] },
   breakMinutes: { type: Number, enum: [0, ...breakChoices] },
   liveViewing: Boolean,

@@ -3,6 +3,9 @@ import { ClientSession, Types } from 'mongoose';
 import { User } from '../auth/auth.schema';
 import { AppError, NotFoundError } from '../../shared/errors/app-error';
 import type { Pair } from './family-settings.schema';
+import { Follow } from '../follow/follow.schema';
+import { filterPeople } from '../../shared/services/audience.service';
+import { buildPrefixRange } from '../../shared/search/search-normalize';
 
 const active = { isEmailVerified: true, deletedAt: null, suspendedAt: null };
 const owner = (id: string) => ({ _id: id, ...active });
@@ -19,6 +22,20 @@ const free = () => ({ $or: [
 ] });
 const digest = (code: string) => createHash('sha256').update(code).digest('hex');
 const visible = (pair?: Pair) => pair?.state === 'paired' || (pair?.expiresAt && +pair.expiresAt > Date.now());
+
+// Only return people discoverable to this viewer, including current block and privacy settings.
+export async function suggestions(id: string, query: string) {
+  const range = buildPrefixRange(query);
+  if (query.trim() && !range) return [];
+  const following = range ? null : await Follow.find({ follower: id }).select('following').sort({ _id: -1 }).limit(60).lean();
+  const candidates = await User.find({
+    ...active, _id: following ? { $in: following.map(edge => edge.following), $ne: new Types.ObjectId(id) } : { $ne: new Types.ObjectId(id) },
+    username: { $type: 'string', $ne: '' },
+    ...(range ? { $or: [{ searchUsername: range }, { searchFullName: range }] } : {}),
+  }).select('_id username fullName profilePhoto').sort({ searchUsername: 1, _id: 1 }).limit(60).lean();
+  const visible = await filterPeople(id, candidates, row => String(row._id), true);
+  return visible.slice(0, 20).map(row => ({ id: String(row._id), username: row.username, fullName: row.fullName ?? null, profilePhoto: row.profilePhoto ?? null }));
+}
 
 export type Preferences = {
   dailyMinutes?: number;

@@ -33,6 +33,7 @@ const notificationSchema = new Schema<INotification>(
         'new_reel',
         'live_started',
         'profile_view',
+        'family_pairing',
       ],
       required: true,
     },

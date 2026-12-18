@@ -1,5 +1,6 @@
 import { Chat } from '../chat/chat.schema';
 import { detach as detachPairing } from '../family-settings/family-settings.service';
+import { GuardianPairModel } from '../family-settings/guardian.schema';
 import { Follow } from '../follow/follow.schema';
 import { NotFoundError, ValidationError } from '../../shared/errors/app-error';
 import { User } from '../auth/auth.schema';
@@ -42,6 +43,7 @@ export const blockUser = async (currentUserId: string, targetUserId: string) => 
   ).populate('blockedUsers', '_id fullName username profilePhoto');
   await Promise.all([
     detachPairing(currentUserId, undefined, targetUserId),
+    GuardianPairModel.deleteMany({ $or: [{ guardian: currentUserId, teen: targetUserId }, { guardian: targetUserId, teen: currentUserId }] }),
     Chat.updateMany({ participants: { $all: [currentUserId, targetUserId] }, requestState: 'pending' },
       { $set: { requestState: 'declined' }, $unset: { requestNote: 1, requestRecipient: 1 } }),
     Follow.deleteMany({ $or: [

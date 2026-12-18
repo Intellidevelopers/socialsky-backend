@@ -6,6 +6,7 @@ import { SocketService } from '../../shared/services/socket.service';
 import { alertRecipient } from '../notifications-settings/delivery-policy';
 import { queueService } from '../../shared/queues/queue.service';
 import logger from '../../shared/logger';
+import { guardianNoticeAllowed } from '../family-settings/guardian-access';
 
 export class NotificationService {
   /**
@@ -15,7 +16,7 @@ export class NotificationService {
     try {
       const recipientId = idOf(dto.recipient);
       const senderId = idOf(dto.sender);
-      if (!(await visibleAuthorIds(recipientId, [senderId])).has(senderId)) return;
+      if (dto.type === 'family_pairing' ? !await guardianNoticeAllowed(recipientId, senderId) : !(await visibleAuthorIds(recipientId, [senderId])).has(senderId)) return;
       if (dto.post && !(await visiblePostIds(recipientId, [idOf(dto.post)])).has(idOf(dto.post))) return;
       const recipient = await alertRecipient(recipientId, dto.type, senderId);
       if (!recipient) return;
@@ -105,6 +106,9 @@ export class NotificationService {
           case 'profile_view':
             body = `${senderName} viewed your profile`;
             break;
+          case 'family_pairing':
+            body = `${senderName} ${dto.text || 'sent a Family Pairing update.'}`;
+            break;
           default:
             body = 'You have a new notification';
         }
@@ -141,7 +145,9 @@ export class NotificationService {
       visibleAuthorIds(String(recipientId), rows.map(row => idOf(row.sender))),
       visiblePostIds(String(recipientId), rows.map(row => idOf(row.post))),
     ]);
-    const notifications = rows.filter(row => senders.has(idOf(row.sender)) && (!row.post || posts.has(idOf(row.post))));
+    const familyAllowed = new Set<string>();
+    for (const row of rows) if (row.type === 'family_pairing' && await guardianNoticeAllowed(String(recipientId), idOf(row.sender))) familyAllowed.add(idOf(row.sender));
+    const notifications = rows.filter(row => (row.type === 'family_pairing' ? familyAllowed.has(idOf(row.sender)) : senders.has(idOf(row.sender))) && (!row.post || posts.has(idOf(row.post))));
     const page = Number(query.page) || 1;
     const totalForCompatibility = notifications.length + (pageInfo.hasNextPage ? 1 : 0);
 

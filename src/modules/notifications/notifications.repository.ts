@@ -3,6 +3,7 @@ import { Types } from 'mongoose';
 import { Notification } from './notifications.schema';
 import { INotification } from './notifications.interface';
 import { CreateNotificationDto, NotificationQueryDto } from './notifications.types';
+import { guardianNoticeAllowed } from '../family-settings/guardian-access';
 import {
   buildDescendingKeysetFilter,
   decodeKeysetCursor,
@@ -37,7 +38,8 @@ export class NotificationRepository {
       visibleAuthorIds(String(recipient), [String(row.sender)]),
       visiblePostIds(String(recipient), post ? [String(post)] : []),
     ]);
-    if (!senders.has(String(row.sender)) || (post && !posts.has(String(post)))) return null;
+    const senderAllowed = row.type === 'family_pairing' ? await guardianNoticeAllowed(String(recipient), String(row.sender)) : senders.has(String(row.sender));
+    if (!senderAllowed || (post && !posts.has(String(post)))) return null;
     await Notification.populate(row, [
       { path: 'sender', select: USER_SELECT, options: { lean: true } },
       { path: 'post', select: POST_SELECT, transform: postPreview, options: { lean: true } },

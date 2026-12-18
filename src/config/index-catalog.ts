@@ -9,6 +9,9 @@ interface IndexSpec {
 // Additive indexes for correctness, retention and bounded worker sweeps.
 // Legacy retention and unrelated indexes are deliberately left untouched.
 const required: IndexSpec[] = [
+  { collection: 'guardianpairs', key: { key: 1 }, options: { unique: true } },
+  { collection: 'guardianpairs', key: { guardian: 1 } },
+  { collection: 'guardianpairs', key: { teen: 1 } },
   { collection: 'wallettransactions', key: { user: 1, _id: -1 } },
   { collection: 'adcampaigns', key: { advertiserId: 1, _id: -1 } },
   { collection: 'ratelimits', key: { key: 1 }, options: { unique: true } },

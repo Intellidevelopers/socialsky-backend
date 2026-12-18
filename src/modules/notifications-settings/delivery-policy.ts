@@ -3,6 +3,7 @@ import type { PushNotificationPayload } from '../../jobs/types/job.types';
 import type { INotificationsSettings } from '../auth/auth.interface';
 import { User } from '../auth/auth.schema';
 import type { NotificationType } from '../notifications/notifications.interface';
+import { guardianNoticeAllowed } from '../family-settings/guardian-access';
 
 type AlertType = NotificationType | 'new_story' | 'chat_message' | 'share' | 'story_like' | 'story_reply' | 'welcome';
 type Category = Exclude<keyof INotificationsSettings, 'pauseAll'>;
@@ -21,6 +22,7 @@ const categories: Record<AlertType, Category[]> = {
   chat_message: ['directMessages'], share: ['directMessages'],
   story_like: ['directMessages', 'likes'], story_reply: ['directMessages', 'comments'],
   welcome: [],
+  family_pairing: [],
 };
 
 const active = { isEmailVerified: true, deletedAt: null, suspendedAt: null };
@@ -28,6 +30,7 @@ const active = { isEmailVerified: true, deletedAt: null, suspendedAt: null };
 export async function alertRecipient(recipientId: unknown, type: unknown, senderId?: unknown) {
   if (typeof recipientId !== 'string' || !Types.ObjectId.isValid(recipientId) || typeof type !== 'string') return null;
   if (type === 'new_story' && (typeof senderId !== 'string' || !Types.ObjectId.isValid(senderId))) return null;
+  if (type === 'family_pairing' && (typeof senderId !== 'string' || !await guardianNoticeAllowed(recipientId, senderId))) return null;
   const filter = { _id: recipientId, ...active };
   if (type === 'login') {
     // Login alerts have a separate security preference. Social pause does

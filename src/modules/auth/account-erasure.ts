@@ -2,6 +2,7 @@ import { UploadSession } from '../posts/multipart';
 import { WatchHistoryItem, WatchHistoryEvent } from '../watch-history/watch-history.schema';
 import { randomUUID } from 'node:crypto';
 import { detach as detachPairing } from '../family-settings/family-settings.service';
+import { GuardianPairModel } from '../family-settings/guardian.schema';
 import bcrypt from 'bcrypt';
 import mongoose, { Schema } from 'mongoose';
 import { User } from './auth.schema';
@@ -109,6 +110,7 @@ export async function eraseAccount(receiptId: string): Promise<void> {
 
   await Chat.deleteMany({ participants: id, requestState: { $in: ['pending', 'declined'] } });
   await detachPairing(String(id));
+  await GuardianPairModel.deleteMany({ $or: [{ guardian: id }, { teen: id }] });
   await Follow.deleteMany({ $or: [{ follower: id }, { following: id }] });
   await HashtagFollow.deleteMany({ userId: id });
   await SecurityEmail.deleteMany({ userId: id });

@@ -16,7 +16,8 @@ export type NotificationType =
   | 'new_post'
   | 'new_reel'
   | 'live_started'
-  | 'profile_view';
+  | 'profile_view'
+  | 'family_pairing';
 
 export interface INotification extends Document {
   recipient: Types.ObjectId;   // User who receives the notification
